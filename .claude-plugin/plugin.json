@@ -50,6 +50,7 @@
     "./plugin/skills/workflow/onboard-team",
     "./plugin/skills/workflow/ralph",
     "./plugin/skills/workflow/ralph-initiative",
+    "./plugin/skills/workflow/spike",
     "./plugin/skills/workflow/to-initiative",
     "./plugin/skills/workflow/triage"
   ]

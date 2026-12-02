@@ -6,7 +6,7 @@ repo root in `.claude-plugin/plugin.json`; layout per KAIROS-A-0014).
 ```
 plugin/
 ├── skills/
-│   ├── workflow/     # grill-initiative, to-initiative, decompose, grill-decomposition, triage, onboard-team, implement, ralph, ralph-initiative, cancel-ralph
+│   ├── workflow/     # grill-initiative, to-initiative, decompose, grill-decomposition, triage, onboard-team, implement, spike, ralph, ralph-initiative, cancel-ralph
 │   ├── engineering/  # tdd, diagnosing-bugs, prototype, research, code-review, ...
 │   ├── review/       # architecture-review, diataxis-review
 │   └── meta/         # kairos (router), kairos-vocabulary, grill-me, grilling, handoff, writing-great-skills, bootstrap
@@ -38,8 +38,8 @@ stdio). Each is described below.
   initiative or strategy at once, and never moves it), `to-initiative`, `decompose`,
   `grill-decomposition` (reviews the open tasks of an initiative as a set before a Ralph loop),
   `triage`,
-  `ralph`, `ralph-initiative`, `cancel-ralph` (user-invoked), `implement` (model-invoked per
-  KAIROS-A-0014)
+  `ralph`, `ralph-initiative`, `cancel-ralph` (user-invoked), `implement` and `spike` (model-invoked per
+  KAIROS-A-0014; `spike` runs a research question with a timebox, KAIROS-A-0089)
 - `engineering/` — `grill-with-docs` (user-invoked); `tdd`, `diagnosing-bugs`, `prototype`,
   `research`, `domain-modeling`, `codebase-design`, `code-review` (model-invoked)
 - `review/` — `architecture-review`, `diataxis-review` (user-invoked, driven by the

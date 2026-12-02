@@ -27,5 +27,5 @@
 *Move the task to Completed only when each item is true.*
 
 - [ ] The last note has the answer, or it says "no answer" and gives the reason.
-- [ ] Each item that waited has an `informs` link from the answer, or a new spike that blocks it.
+- [ ] Each item that waited has an `informs` link from this task or from its findings document, or a new spike that blocks it.
 - [ ] The owner of each item that waited knows the answer.

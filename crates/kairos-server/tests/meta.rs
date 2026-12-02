@@ -44,6 +44,7 @@ use kairos_client::types_meta::{
     TemplateMetadataEntry, TemplateSection, UpdateMetadataDefinitionRequest, UpdateMetadataRequest,
     UpdateTemplateRequest,
 };
+use kairos_client::types_search::{SearchFilter, SearchRequest};
 use kairos_client::{EntityKind, Error};
 use kairos_db::models::{BoardLevel, NewOrganizationMember, OrgRole};
 use kairos_db::schema::{boards, organization_members, organizations, users};
@@ -1516,6 +1517,75 @@ async fn meta_endpoints_against_live_stack() {
         .map(|f| (f.slug.as_str(), f.default_value.as_deref(), f.required))
         .collect();
     assert_eq!(fields, [("timebox_end", None, true)]);
+    // A search finds the research initiatives by the mark.
+    let found = bob
+        .search(&SearchRequest {
+            filter: Some(SearchFilter {
+                entity_type: Some(vec!["initiative".into()]),
+                metadata: Some(BTreeMap::from([(
+                    "initiative_kind".to_string(),
+                    "research".to_string(),
+                )])),
+                ..SearchFilter::default()
+            }),
+            ..SearchRequest::default()
+        })
+        .await
+        .expect("searching by initiative_kind");
+    let found_codes: Vec<&str> = found
+        .results
+        .initiatives
+        .iter()
+        .map(|i| i.short_code.as_str())
+        .collect();
+    assert_eq!(found_codes, [initiative_code.as_str()]);
+    // A document from each research template has the text of the template.
+    for slug in ["research_brief", "research_findings"] {
+        let template = bob.get_template(slug).await.expect("a research template");
+        let default_content = kairos_db::default_templates::DEFAULT_TEMPLATES
+            .iter()
+            .find(|t| t.slug == slug)
+            .expect("the default template")
+            .content;
+        let document = alice
+            .create_document(&CreateDocumentRequest {
+                board: initiative_board.to_string(),
+                title: format!("A {slug}"),
+                content: None,
+                template_id: Some(template.id.clone()),
+                parent_short_code: Some(spike.short_code.clone()),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("a document from {slug}: {e}"));
+        assert_eq!(document.content, default_content, "{slug}");
+        if slug == "research_findings" {
+            // The links of a spike (the skill `spike`): open research
+            // blocks the work that waits; after an answer, the findings
+            // document informs an initiative. A task informs a task only.
+            let link = |source: &str, relationship: &str, target: &str| CreateRelationshipRequest {
+                source_short_code: source.to_string(),
+                target_short_code: target.to_string(),
+                relationship: relationship.to_string(),
+            };
+            alice
+                .create_relationship(&link(&spike.short_code, "blocks", &initiative_code))
+                .await
+                .expect("a spike blocks an initiative");
+            alice
+                .create_relationship(&link(&document.short_code, "informs", &initiative_code))
+                .await
+                .expect("the findings inform the initiative");
+            let err = rejection(
+                alice
+                    .create_relationship(&link(&spike.short_code, "informs", &initiative_code))
+                    .await,
+            );
+            assert!(
+                err.to_string().contains("RELATIONSHIP_RULE"),
+                "a spike does not inform an initiative: {err}"
+            );
+        }
+    }
     let err = rejection(
         svc.create_template(&typed("bug-two", "task", Some("bug")))
             .await,
@@ -1812,7 +1882,9 @@ async fn meta_endpoints_against_live_stack() {
         })
         .await
         .expect("action filter");
-    assert_eq!(body.total, 5, "{body:?}");
+    // And 4 for research work (KAIROS-T-0798): the supports edges of the
+    // two research documents, and the blocks and informs links of a spike.
+    assert_eq!(body.total, 9, "{body:?}");
     assert!(
         body.items
             .iter()
@@ -1842,8 +1914,9 @@ async fn meta_endpoints_against_live_stack() {
         .await
         .expect("combined filters, alice");
     assert_eq!(
-        body.total, 4,
-        "alice: two document supports edges + the parent edge + the informs edge: {body:?}"
+        body.total, 8,
+        "alice: two document supports edges + the parent edge + the informs edge, \
+         and 4 for research work (KAIROS-T-0798): {body:?}"
     );
     let body = bob
         .activity(&ActivityQuery {

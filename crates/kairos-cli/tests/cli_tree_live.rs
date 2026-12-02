@@ -1387,6 +1387,32 @@ async fn cli_command_tree_golden_path_live() {
             .is_some_and(|c| c.starts_with("## Objective")),
         "{stdout}"
     );
+    // KAIROS-T-0796, KAIROS-T-0798 (KAIROS-A-0089): `--kind spike` makes a
+    // spike with the spike template.
+    let (code, stdout, stderr) = run_cli(
+        config_dir.path(),
+        &[
+            "tasks",
+            "create",
+            "--team",
+            "platform",
+            "--title",
+            "Can the export hold a million rows",
+            "--kind",
+            "spike",
+            "--json",
+        ],
+    )
+    .await;
+    assert_eq!(code, 0, "tasks create --kind spike failed: {stderr}");
+    let spike: serde_json::Value = serde_json::from_str(&stdout).expect("task DTO JSON");
+    assert_eq!(spike["task_type"], "spike", "{stdout}");
+    assert!(
+        spike["content"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("## Question")),
+        "{stdout}"
+    );
     // An unknown column is refused before the write, and each column is named.
     let (code, _, stderr) = run_cli(
         config_dir.path(),

@@ -799,7 +799,13 @@ fn ResultGroup(
                 let explore = format!("/search/relationships/{}", hit.short_code);
                 let created = hit.created_at.clone();
                 let task_pill = hit.task_type.clone().filter(|t| t != "task").map(|t| {
-                    let color = if t == "bug" { token::BAD } else { token::GOLD };
+                    // The colors of the board card (KAIROS-T-0796: a
+                    // spike is ICE there).
+                    let color = match t.as_str() {
+                        "bug" => token::BAD,
+                        "spike" => token::ICE,
+                        _ => token::GOLD,
+                    };
                     view! { <Pill color=color>{t}</Pill> }
                 });
                 let bucket_pill = (hit.is_bucket == Some(true))

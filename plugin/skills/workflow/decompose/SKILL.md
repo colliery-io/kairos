@@ -62,7 +62,7 @@ Publish in dependency order — blockers first — so every blocking edge names 
 - For each of its blockers: `link_items(source: <blocker short code>, target: <this task's short code>, relationship: blocks)`.
 - Add a `blocks` edge only when a task must wait for another task. Give no edge to tasks that can go in parallel. The graph view shows serial work as a row and parallel work in one column.
 - The `blocks` edges are the order. The body has no order section.
-- A slice that depends on an unknown is not ready to build: nobody knows that the work is possible, or which option is correct. Create a task with `task_type: spike` for the question, and `link_items` with `blocks` from the spike to each task that waits for the answer (KAIROS-A-0089). The spike has the initiative as `parent` only when the initiative is in Active; else it has no parent, because a board policy can refuse its move to Active (KAIROS-A-0040). The `spike` skill runs it.
+- A slice that depends on an unknown is not ready to build: nobody knows that the work is possible, or which option is correct. Create a task with `task_type: spike` for the question, and `link_items` with `blocks` from the spike to each task that waits for the answer (KAIROS-A-0089). The spike has the initiative as `parent`, as the other tasks have. The `spike` skill runs it, and has the one case with no parent.
 
 Columns and blocking edges are native to Kairos — new tasks go to the entry column of the board, and that's where they belong; leave them for the team to pull. The initiative itself stays untouched: decompose only adds children.
 

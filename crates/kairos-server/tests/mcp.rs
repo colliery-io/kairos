@@ -1076,6 +1076,60 @@ async fn mcp_endpoint_against_live_stack() {
     // KAIROS-T-0790: the default template of a support task.
     assert!(text.contains("## Request\n\n*Write the request"), "{text}");
     assert!(text.contains("`update_item`"), "{text}");
+    // KAIROS-T-0796, KAIROS-T-0798 (KAIROS-A-0089): a spike over MCP gets
+    // the spike template, and an unknown type is refused with `spike` in
+    // the list.
+    let text = session
+        .call_ok(
+            "create_item",
+            json!({"item_type": "task", "title": "Can the export hold a million rows", "task_type": "spike"}),
+        )
+        .await;
+    assert!(
+        text.contains("## Question\n\n*Write one question"),
+        "{text}"
+    );
+    let spike_code = extract_code(&text, "ACME-T-");
+    // KAIROS-T-0797: the end of the timebox is a date in metadata. The
+    // create set none; `set_metadata` takes a date and refuses other text.
+    let text = session
+        .call_ok(
+            "set_metadata",
+            json!({"short_code": spike_code, "values": {"timebox_end": "2026-12-31"}}),
+        )
+        .await;
+    assert!(text.contains("2026-12-31"), "{text}");
+    let err = session
+        .call_err(
+            "set_metadata",
+            json!({"short_code": spike_code, "values": {"timebox_end": "next week"}}),
+        )
+        .await;
+    assert!(err.contains("YYYY-MM-DD"), "{err}");
+    let err = session
+        .call_err(
+            "set_metadata",
+            json!({"short_code": spike_code, "values": {"initiative_kind": "research"}}),
+        )
+        .await;
+    assert!(err.contains("does not apply"), "{err}");
+    // KAIROS-T-0798: `list_templates` shows the spike template with its
+    // required field.
+    let text = session
+        .call_ok("list_templates", json!({"slug": "spike"}))
+        .await;
+    assert!(
+        text.contains("Use when the team must answer a question"),
+        "{text}"
+    );
+    assert!(text.contains("timebox_end"), "{text}");
+    let err = session
+        .call_err(
+            "create_item",
+            json!({"item_type": "task", "title": "An epic", "task_type": "epic"}),
+        )
+        .await;
+    assert!(err.contains("spike"), "{err}");
 
     // --- KAIROS-T-0178: a bucket initiative and a dated ADR, over MCP --------
     //
@@ -1580,14 +1634,14 @@ async fn mcp_endpoint_against_live_stack() {
     assert!(text.contains("NOT_FOUND"), "{text}");
 
     // --- NFR-1.3: every mutation above landed in activity_log ---------------
-    // 5 item creates — the initiative, its task, the support task of the
-    // template (KAIROS-T-0788), and (KAIROS-T-0178) the bucket initiative and
-    // the dated ADR. The board create wrote none: it is system-provisioned.
+    // 6 item creates — the initiative, its task, the support task of the
+    // template (KAIROS-T-0788), the spike (KAIROS-T-0796), and
+    // (KAIROS-T-0178) the bucket initiative and the dated ADR. The board create wrote none: it is system-provisioned.
     // Plus 1 transition and 1 delete, all written by the SAME services the
     // API handlers call.
     assert_eq!(
         activity_count(&mut conn, alice, "create"),
-        5,
+        6,
         "item creates"
     );
     assert_eq!(activity_count(&mut conn, alice, "transition"), 1);

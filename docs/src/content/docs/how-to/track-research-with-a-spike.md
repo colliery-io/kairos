@@ -73,8 +73,9 @@ The item that waits shows the spike in its blockers. On a delivery board
 with the policy `blockers_gate`, a task with an open blocker cannot move to
 Active. No policy stops an initiative.
 
-Do not make the spike a child of an initiative that is not in Active. A
-board policy can then refuse the move of the spike to Active.
+Do not make the spike a child of the initiative that it blocks. The spike
+must run before that initiative is in Active. Before that, a board policy
+can refuse the move of a child task to Active.
 
 ## 5. Write a checkpoint at the end of the timebox
 
@@ -93,7 +94,7 @@ it, with the reason.
 
 ```sh
 kairos tasks note ACME-T-0042 --text "Answer: yes. 2 million lines take 9 minutes on the standard worker."
-kairos tasks move ACME-T-0042 Completed
+kairos tasks transition ACME-T-0042 --to Completed
 ```
 
 A spike goes to Completed with an answer or with none. A spike in
@@ -145,7 +146,7 @@ and its columns are the same as for each initiative.
 3. Make a `blocks` link from the research initiative to each initiative
    that waits.
 4. Create one spike for each question, with the research initiative as
-   parent.
+   parent. The spikes start when the research initiative is in Active.
 5. At the end, write one Research Findings document for the initiative.
 
 ## Find the spikes

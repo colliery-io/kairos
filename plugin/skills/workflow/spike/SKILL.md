@@ -18,13 +18,13 @@ Given a short code, `get_item` it and continue at the step that its notes show. 
 2. **Create the spike.** `create_item` with `item_type: task`, `task_type: spike` and `board`: the delivery board of the team that does the work. The create takes no content. It gives back the template as version 1: fill in each section with `update_item` (send version 1). When the work is for a different team, send `from_team`: the task is then a request in the support lane of that team ([CROSS-TEAM-FILING.md](../implement/CROSS-TEAM-FILING.md)).
 3. **Ask again with the item.** `related_work` on the new spike finds work with the same meaning in other words. When it shows an open spike with the same question, tell the user. Do not archive the new spike without the permission of the user.
 4. **Set the timebox.** `set_metadata` with `timebox_end`: a date, `YYYY-MM-DD`. Ask the user for the date when the request gives none. A create does not set it.
-5. **Choose the parent.** A spike has no parent, or its parent is a research initiative that is in Active. Never make it a child of the initiative that it blocks: that initiative is not in Active, and a board policy can then refuse the move of the spike to Active (KAIROS-A-0040).
+5. **Choose the parent.** `parent` on the create, or `set_parent` after it. A spike is a child of an initiative as each task is: the initiative of the work, or a research initiative. One case has no parent: a spike that blocks an initiative is never a child of that initiative. That spike must run before the initiative is in Active, and a board policy can refuse the move of a task to Active while its initiative is not in Active or Monitoring (KAIROS-A-0040).
 6. **Link what waits.** `link_items` with `blocks` from the spike to each item that waits for the answer: a task, or an initiative. Give no edge to work that does not wait.
 7. `transition_item` to Active before the work.
 
 ## Work
 
-Do the work where the spike says: a repository, a notebook, a document. Kairos does not hold the data or the method. `append_note` each finding and each dead end on the spike, and end each note with a `Next step:` line.
+Do the work where the spike says: a repository, a notebook, a document. The work ends at an answer, or at `timebox_end`: then go to "Checkpoint". Kairos does not hold the data or the method. `append_note` each finding and each dead end on the spike, and end each note with a `Next step:` line.
 
 When the spike needs reading (docs, papers, the facts of an API), use the `research` skill with the spike as the item that asks. It writes a `research_findings` document with the spike as parent.
 
@@ -60,7 +60,7 @@ Large research is an initiative. It has many questions, and each question is a s
 2. `set_metadata` with `initiative_kind: research` and `timebox_end`.
 3. Write the brief: `create_item` with `item_type: document`, `template: research_brief`, and `parent`: the initiative. The team that asks and the team that answers agree on it before Ready.
 4. `link_items` with `blocks` from the research initiative to each initiative that waits.
-5. In Decompose, create one spike for each question, with the research initiative as parent. Link the spikes with `blocks` when one must wait for a different one, and give no edge to spikes that can go in parallel.
+5. In Decompose, create one spike for each question, with the research initiative as parent. The spikes start when the research initiative is in Active. Link the spikes with `blocks` when one must wait for a different one, and give no edge to spikes that can go in parallel.
 6. Each spike goes through "Start" to "End". At the end of the initiative, write one `research_findings` document with the initiative as parent, and do steps 4 and 5 of "End" for the items that the initiative blocked.
 
 The columns of the board are the same as for each initiative.
@@ -68,5 +68,4 @@ The columns of the board are the same as for each initiative.
 ## What stays out
 
 - No dataset, run record or result table in Kairos. Give a link.
-- No gate. A team that plans work before the answer takes a risk that Kairos shows and does not stop.
 - No new note format. A checkpoint and an answer are plain notes.

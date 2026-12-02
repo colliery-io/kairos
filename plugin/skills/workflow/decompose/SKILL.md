@@ -57,11 +57,12 @@ The **repository** is an optional link to the repo where an agent implements the
 
 Publish in dependency order — blockers first — so every blocking edge names a real short code. For each approved slice:
 
-- `create_item(item_type: task, task_type: <task|bug|tech_debt|support>, board: <delivery board>, repository: <slug>, parent: <initiative short code>, title: ...)` (omit `repository` when the task has no code). The create takes no content: it writes the template of the task type as version 1 and gives it back. The `parent` edge links the task to its initiative — the body carries no parent section.
+- `create_item(item_type: task, task_type: <task|bug|tech_debt|support|spike>, board: <delivery board>, repository: <slug>, parent: <initiative short code>, title: ...)` (omit `repository` when the task has no code). The create takes no content: it writes the template of the task type as version 1 and gives it back. The `parent` edge links the task to its initiative — the body carries no parent section.
 - Fill in each section of that template with `update_item` (send version 1): see **The body of a task** below. Keep the headings of the template.
 - For each of its blockers: `link_items(source: <blocker short code>, target: <this task's short code>, relationship: blocks)`.
 - Add a `blocks` edge only when a task must wait for another task. Give no edge to tasks that can go in parallel. The graph view shows serial work as a row and parallel work in one column.
 - The `blocks` edges are the order. The body has no order section.
+- A slice that depends on an unknown is not ready to build: nobody knows that the work is possible, or which option is correct. Create a task with `task_type: spike` for the question, and `link_items` with `blocks` from the spike to each task that waits for the answer (KAIROS-A-0089). The spike has the initiative as `parent` only when the initiative is in Active; else it has no parent, because a board policy can refuse its move to Active (KAIROS-A-0040). The `spike` skill runs it.
 
 Columns and blocking edges are native to Kairos — new tasks go to the entry column of the board, and that's where they belong; leave them for the team to pull. The initiative itself stays untouched: decompose only adds children.
 
@@ -87,7 +88,7 @@ A **wide refactor** is one mechanical change — rename a column, retype a share
 
 ### The body of a task
 
-The template of the organization gives the body of a task (KAIROS-A-0087): `create_item` gives it back, and `list_templates` with `slug: task` (or `bug`, `tech_debt`, `support`) shows it. Do not keep a copy of it here. The italic text under each heading says how to fill in the section; replace it.
+The template of the organization gives the body of a task (KAIROS-A-0087): `create_item` gives it back, and `list_templates` with `slug: task` (or `bug`, `tech_debt`, `support`, `spike`) shows it. Do not keep a copy of it here. The italic text under each heading says how to fill in the section; replace it.
 
 - Describe the end-to-end behavior of the slice, not layer-by-layer implementation. Avoid file paths and code snippets: they go stale fast. Exception: point to prototype code that encodes a decision more precisely than prose can.
 - Write the acceptance criteria in Simplified Technical English: [The Simplified Technical English reference](../../../references/simplified-technical-english.md) (KAIROS-S-0009) is the source of truth. A criterion is a testable instruction, so it is procedural text — one instruction per criterion, active voice, present tense, 20 words or fewer, and the domain terms from section 4 rather than a synonym. A criterion nobody can read twice the same way is not a contract.

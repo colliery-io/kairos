@@ -21,6 +21,8 @@ Your **queue** is the board of your team, filtered by the repository of this che
 
 Anything procedural you write while implementing — a how-to or reference page, an error message, CLI help text — follows Simplified Technical English: [The Simplified Technical English reference](../../../references/simplified-technical-english.md) (KAIROS-S-0009). It does **not** apply to your commit message, your code comments, or the reasoning you record on the item; those exist to explain why, and STE cannot. `angreal docs ste` checks the mechanical rules where the project has that task, and `angreal docs ste --code` checks the texts of errors in the code.
 
+**A spike is not code work.** When `get_item` shows a task of the type `spike`, use the `spike` skill for it: a spike is a research question with a timebox, and it ends with an answer in a note (KAIROS-A-0089). The steps of this skill apply to a spike only for code that it changes in a repository.
+
 The task must be workable: acceptance criteria present and independently verifiable, blockers resolved. When it isn't, stop, note the gap on the item, and tell the lead it needs `/kairos:triage` — surface the gap rather than quietly filling it yourself.
 
 `transition_item` to **Active** before the first change. The move gives the task your **claim**: the board and `get_item` show that you (or your agent) work on it. If `get_item` shows a claim of a different person, the task is theirs: ask before you start, and do not take it over. A change to a task with the claim of a different person succeeds. The answer then ends with a `Warning:` line that names the person. Stop, do "Abort", and tell the lead.

@@ -50,6 +50,7 @@ Code index first. Find code with the tools of the `kairos-code` MCP server befor
 **An initiative**
 
 - **Context.** What is true today that makes this work necessary now? Check it against the code and the strategy. Who asks for it? Who does it change, without a request from them? What did people try before, and why did it stop?
+- **Unknowns.** What must be true for this work that nobody checked? Which unknown stops the design: is the work possible, which option is correct, what does it cost? Each such unknown is a risk. It becomes a task of the type `spike`, or a research initiative, with a `blocks` edge to this initiative (KAIROS-A-0089). Write each unknown in the initiative. This skill does not create the spike: at the close, offer the `spike` skill for each one.
 - **Goals and non-goals.** What can a user do after this initiative that they cannot do now? How do you see that a goal is met? If nobody can tell, it is not a goal yet.
   What will people think is in scope that is not? Write each such thing as a non-goal. Which goal stays if the others go?
 - **Design.** What are the parts, and where are they in the code now? What is the interface to what exists: the data, the API, the owner? Walk through the main scenario, then the failure scenario, then the concurrent one. Which term in the design has two meanings?

@@ -32,6 +32,7 @@ Resolve the board with `whoami`/`my_boards` (the user's delivery board) unless t
 2. **Unprioritized bugs** — Bugs without a priority value
 3. **Stale** — Backlog items untouched 90+ days
 4. **Blocked** — items in Blocked, with what each is waiting on
+5. **Spikes past the timebox** — open tasks of the type `spike` whose `timebox_end` is before today, with no checkpoint note after that date
 
 For a bucket, `search` gives the answer in one call. Send the board by slug (`filter.board`). Use `filter.metadata_missing` for a missing value and `filter.updated_before` for an age. For the unprioritized bugs that are also stale: `{"filter": {"board": "<board>", "task_type": ["bug"], "metadata_missing": ["priority"], "updated_before": "<now minus 90 days, RFC 3339>"}}`. `list_metadata_definitions` gives the slugs and the scale of each definition (the values of `priority` in their order), and `list_templates` gives the templates.
 
@@ -64,8 +65,9 @@ Work the backlog through these actions; the ceremony is done only when every one
 2. **Prioritize bugs.** Find each Bug on the board that lacks a priority with one `search` (`task_type: ["bug"]`, `metadata_missing: ["priority"]`), and `set_metadata` a priority on it, on the scale that `list_metadata_definitions` gives. **P0s are pulled immediately** — flagged to the lead in the moment and moved straight to Todo ahead of everything, with expedited acceptance criteria (at minimum the verified reproduction and "no longer reproduces") written as they're pulled; P1–P3 ordered within the backlog.
 3. **Weigh tech debt.** Tech Debt flows on a standing allocation of roughly 20% of team time — as an item check, about 1 in 5 items across Todo and Active. Under the allocation → propose promoting the highest-value debt items, lead confirms, until the ratio holds; over → hold debt in Backlog.
 4. **Archive stale items.** For each Backlog item untouched 90+ days (`search` with `filter.updated_before` = now minus 90 days), propose archival to the lead. On confirmation, `append_note` a short note recording *why* it's being archived — durable reasoning, so a returning request meets the recorded decision instead of re-litigation — then `delete_item` with `confirm: true`. This archives the item: `restore_item` brings it back, and the note and history stay. Never use `purge_task` for this: a purge removes the task for good (it is in the admin profile of the MCP tools, not the default). If the lead wants it kept, `append_note` a parked note with the condition that revives it, and it stays in Backlog.
-5. **Clear the done column.** When the lead asks, `archive_completed` on the board archives each task in its done column (finished and cancelled). Each one can be restored.
-6. **Restock Todo.** Ask the lead once for the target Todo depth (default: one item per team member), then `transition_item` the next highest-priority refined items Backlog → Todo until Todo is at depth.
+5. **Check the spikes.** `search` with `task_type: ["spike"]` on the board gives the spikes. A search cannot compare a date: read `timebox_end` of each open spike (`board_items` with `details: true` shows it) and compare it with today. A spike past its timebox with no checkpoint note needs a decision of the lead: continue with a new date, change direction, or stop. A spike with no `timebox_end` needs a date. The `spike` skill has the checkpoint (KAIROS-A-0089).
+6. **Clear the done column.** When the lead asks, `archive_completed` on the board archives each task in its done column (finished and cancelled). Each one can be restored.
+7. **Restock Todo.** Ask the lead once for the target Todo depth (default: one item per team member), then `transition_item` the next highest-priority refined items Backlog → Todo until Todo is at depth.
 
 ## Cross-team blockers
 

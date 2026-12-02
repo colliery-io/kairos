@@ -522,6 +522,19 @@ pub(crate) fn create_mode(
 /// The bucket value of an initiative that is not a bucket (KAIROS-T-0587).
 const NO_BUCKET: &str = "none";
 
+/// The pill of a task card for its task type: `(label, color token)`. A
+/// plain `task` has none. `spike` is a research question with a timebox
+/// (KAIROS-A-0089).
+fn task_type_pill(task_type: &str) -> Option<(String, &'static str)> {
+    match task_type {
+        "bug" => Some(("bug".to_string(), token::BAD)),
+        "tech_debt" => Some(("tech debt".to_string(), token::GOLD)),
+        "support" => Some(("support".to_string(), token::GOLD)),
+        "spike" => Some(("spike".to_string(), token::ICE)),
+        _ => None,
+    }
+}
+
 /// The options of the Bucket select: none, then the kinds of the server
 /// (`BucketType::ALL`).
 const BUCKET_OPTIONS: [&str; 4] = [NO_BUCKET, "tech_debt", "bug", "ad_hoc"];
@@ -538,7 +551,7 @@ struct CreateForm {
     complexity: String,
     /// [`NO_BUCKET`] | `tech_debt` | `bug` | `ad_hoc` (KAIROS-T-0587).
     bucket_type: String,
-    /// `task` | `bug` | `tech_debt` | `support`.
+    /// `task` | `bug` | `tech_debt` | `support` | `spike`.
     task_type: String,
     /// `auto` | `planned` | `support`. The request dialog has no control
     /// for it, and [`create_body`] does not read it for a request.
@@ -1255,12 +1268,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 )
             }));
             cards.extend(group.tasks.iter().map(|item| {
-                let mut meta = match item.task_type.as_str() {
-                    "bug" => vec![("bug".to_string(), token::BAD)],
-                    "tech_debt" => vec![("tech debt".to_string(), token::GOLD)],
-                    "support" => vec![("support".to_string(), token::GOLD)],
-                    _ => Vec::new(),
-                };
+                let mut meta: Vec<(String, &'static str)> =
+                    task_type_pill(&item.task_type).into_iter().collect();
                 // KAIROS-T-0362: the chip of a cancelled task, first.
                 if item.cancellation.is_some() {
                     meta.insert(0, (CANCELLED_CHIP.to_string(), token::MUTED));
@@ -4280,7 +4289,7 @@ fn CreateItemModal(
                 {matches!(kind, EntityKind::Task).then(|| view! {
                     <Select label="Task type" value=task_type
                         options=vec!["task".into(), "bug".into(), "tech_debt".into(),
-                                     "support".into()]/>
+                                     "support".into(), "spike".into()]/>
                     // KAIROS-T-0077: the Planned/Support lane; "auto"
                     // follows the type (support → Support lane).
                     // COLLIERY-T-0232: a request has no lane to select.
@@ -5216,6 +5225,26 @@ mod tests {
 
     // ---- COLLIERY-T-0232: what the dialog sends ---------------------------
 
+    /// KAIROS-T-0796 (KAIROS-A-0089): a card shows the task type as a
+    /// pill, and a spike has one. A plain task has none.
+    #[test]
+    fn a_task_card_has_a_pill_for_its_task_type() {
+        assert_eq!(task_type_pill("task"), None);
+        assert_eq!(task_type_pill("bug"), Some(("bug".to_string(), token::BAD)));
+        assert_eq!(
+            task_type_pill("tech_debt"),
+            Some(("tech debt".to_string(), token::GOLD))
+        );
+        assert_eq!(
+            task_type_pill("support"),
+            Some(("support".to_string(), token::GOLD))
+        );
+        assert_eq!(
+            task_type_pill("spike"),
+            Some(("spike".to_string(), token::ICE))
+        );
+    }
+
     fn form(task_type: &str, work_class: &str, repository: &str) -> CreateForm {
         CreateForm {
             title: "Export endpoint".to_string(),
@@ -5237,7 +5266,7 @@ mod tests {
     /// (and for some that it cannot).
     #[test]
     fn a_request_is_always_support_in_the_entry_column() {
-        for task_type in ["task", "bug", "tech_debt", "support"] {
+        for task_type in ["task", "bug", "tech_debt", "support", "spike"] {
             for lane in ["auto", "planned", "support", "", "PLANNED", "c-todo"] {
                 for repository in [NO_REPOSITORY, "payments-api"] {
                     let (column, item) = create_body(

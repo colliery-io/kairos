@@ -331,7 +331,7 @@ fn replace_associations(
 /// The item types of a template (KAIROS-T-0787).
 pub(crate) const ITEM_TYPES: [&str; 5] = ["strategy", "initiative", "task", "document", "adr"];
 /// The task types of a task template (KAIROS-T-0787).
-pub(crate) const TASK_TYPES: [&str; 4] = ["task", "bug", "tech_debt", "support"];
+pub(crate) const TASK_TYPES: [&str; 5] = ["task", "bug", "tech_debt", "support", "spike"];
 
 /// Check the item type and the task type of a new template
 /// (KAIROS-T-0787, KAIROS-A-0087): a known item type; a task type for a

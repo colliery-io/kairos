@@ -1075,6 +1075,18 @@ fn unified_search_pipeline() {
     assert_eq!(results.tasks.len(), 100);
     assert!(stats.hydration_queries <= 5);
 
+    // KAIROS-T-0796 (KAIROS-A-0089): the task type `spike` is a value of
+    // `filter.task_type`. It comes last, so that no count above changes.
+    let spike = make_task(
+        &mut conn,
+        delivery_board,
+        "Can the index hold a monorepo",
+        "A research question with a timebox",
+        TaskType::Spike,
+    );
+    let (results, _) = run(&mut conn, json!({"filter": {"task_type": ["spike"]}}));
+    assert_eq!(all_ids(&results), HashSet::from([spike.id]));
+
     // Keep the search module's public error surface exercised end-to-end:
     // an unconstraining request never reaches the database.
     assert!(matches!(

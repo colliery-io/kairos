@@ -847,6 +847,24 @@ That name can start with a digit, such as `3scale-apicast`. Thus the first
 character of the slug of a repository can be a digit. The two rules refuse a
 slug with the form of a UUID.
 
+## spike
+
+A task of the [task type](#task-type) `spike`: one research question with a
+timebox. A team makes a spike when it must answer a question before it can
+design or plan the work. The result is an answer, not code.
+
+A spike has a `blocks` link to each item that waits for the answer. The
+metadata `timebox_end` has the end of its timebox. At that date the team
+writes a checkpoint note: continue, change direction or stop. The answer is
+the last note of the spike. A spike goes to Completed with an answer or
+with no answer.
+
+Kairos records the dependency and does not enforce it. No rule of the
+server reads the answer. A person or an agent changes the links at the end.
+An initiative with the metadata `initiative_kind: research` is the same work
+at a larger size: its tasks are spikes. See
+[Track research work with a spike](../../how-to/track-research-with-a-spike/).
+
 ## strategy
 
 One of the five work-item types, letter `S`. Flight Level 3. May carry a
@@ -861,7 +879,7 @@ task type and a work class, and it can link to one
 
 ## task type
 
-What kind of ticket a task is: `task`, `bug`, `tech_debt`, `support`. Distinct
+What kind of ticket a task is: `task`, `bug`, `tech_debt`, `support`, `spike`. Distinct
 from [work class](#work-class), which is the lane it is counted in.
 
 ## team

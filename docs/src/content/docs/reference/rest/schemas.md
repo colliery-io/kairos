@@ -629,7 +629,7 @@ The server refuses a body with a field that is not in this table ([Errors](../..
 | `metadata_value` | `string`, nullable | no | The value of `metadata_slug` that matches. |
 | `repository` | `string`, nullable | no | Only tasks of this repository: its slug or its id. |
 | `target_id` | `string` | yes | The id of a webhook target of the board. |
-| `task_type` | `string`, nullable | no | Only tasks of this type: `task|bug|tech_debt|support`. |
+| `task_type` | `string`, nullable | no | Only tasks of this type: `task|bug|tech_debt|support|spike`. |
 | `trigger` | `string`, nullable | no | `entered_column` (the default) or `unblocked`. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
@@ -826,7 +826,7 @@ Body of `POST /api/tasks`.
 | `from_team` | `string`, nullable | no | The team that sends the task, by slug or UUID (KAIROS-T-0426). When it is not the team of the board, the task is a request whoever sends it: entry column, support lane. Omit it for today's rule. Kairos does not keep it on the task: name the sending team in the body. |
 | `parent` | `string`, nullable | no | The short code of the parent initiative (KAIROS-T-0572). The server writes the `parent` edge in the transaction of the create: a refused parent leaves no task. A retired code finds its item. In a claims column, `parent_gate` applies (KAIROS-A-0040). |
 | `repository` | `string`, nullable | no | The repository the task links to (slug or UUID, KAIROS-T-0104). An optional link that says where the code is. It can be any live repository, of any team, and it does not choose the board (COLLIERY-T-0217, COLLIERY-A-0023). `repository` is THE reference field name on the wire (KAIROS-T-0115). The old name `repository_id` is refused, as each field that the route does not know (COLLIERY-T-0259). |
-| `task_type` | `string`, nullable | no | `task|bug|tech_debt|support`; defaults to `task`. |
+| `task_type` | `string`, nullable | no | `task|bug|tech_debt|support|spike`; defaults to `task`. |
 | `team_id` | `string`, nullable | no | A team (UUID). It names the team whose delivery board gets the task, when no board is named (COLLIERY-T-0217); a team without exactly one live delivery board is a 422. With a board it must be that board's team (COLLIERY-T-0216): any other team is a 422, never silently ignored. The BOARD decides the team of the task in both cases. |
 | `title` | `string` | yes |  |
 | `work_class` | `string`, nullable | no | Planned/Support lane (`planned|support`, KAIROS-T-0077). Defaults to `support` when `task_type` is `support`, else `planned`. |
@@ -884,7 +884,7 @@ Body of `POST /api/templates` (org admin).
 | `name` | `string` | yes |  |
 | `sections` | array of [`TemplateSection`](#templatesection) | no | The typed sections of the template (KAIROS-T-0729). Default: none. Not sent when empty, so that a server from before the field takes the body. |
 | `slug` | `string` | yes |  |
-| `task_type` | `string`, nullable | no | The task type, for a task template only (`task`, `bug`, `tech_debt`, `support`). Not sent when absent. |
+| `task_type` | `string`, nullable | no | The task type, for a task template only (`task`, `bug`, `tech_debt`, `support`, `spike`). Not sent when absent. |
 | `use_when` | `string` | no | When to use the type. Default: empty. Not sent when empty. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
@@ -1047,7 +1047,7 @@ A dispatch rule of a board. With the trigger `entered_column`, the rule fires wh
 | `repository` | `string`, nullable | no | The slug of the repository; `null`: each repository, and none. |
 | `target` | `string` | yes | The name of the target. |
 | `target_id` | `string` | yes |  |
-| `task_type` | `string`, nullable | no | `task|bug|tech_debt|support`; `null`: each type. |
+| `task_type` | `string`, nullable | no | `task|bug|tech_debt|support|spike`; `null`: each type. |
 | `trigger` | `string` | yes | `entered_column` or `unblocked`. |
 
 ## Document
@@ -2627,7 +2627,7 @@ The `filter` capability. Fields are AND with each other; array values are OR wit
 | `metadata_missing` | `array`, nullable | no | Only items with NO value for each of these metadata definitions, by slug (KAIROS-T-0368): "bugs without a priority" is `["priority"]`. An unknown slug is refused. |
 | `owned_by` | `string`, nullable | no | Only the strategies and the initiatives that this person owns (KAIROS-T-0488): a user id, an email, a user name, or `me`. Other entity types are excluded. An unknown person is refused. |
 | `repository` | `string`, nullable | no | Restrict to the items of this repository (slug or UUID of a live repository — KAIROS-T-0115 made every repository reference on the wire the same shape; the old name `repository_id` is refused, COLLIERY-T-0259). The items of a repository are the tasks that link to it, and the documents and the ADRs that impact it (COLLIERY-T-0269). Strategies and initiatives are excluded. With `team_id`, `task_type` or `work_class`, only tasks match. |
-| `task_type` | `array`, nullable | no | Restrict to tasks of these types (`task|bug|tech_debt|support`; excludes non-task entities). |
+| `task_type` | `array`, nullable | no | Restrict to tasks of these types (`task|bug|tech_debt|support|spike`; excludes non-task entities). |
 | `team` | `string`, nullable | no | Restrict to tasks of this team, by slug or UUID (KAIROS-T-0368; a task-level attribute, other entity types are excluded). Not with `team_id`. |
 | `team_id` | `string`, nullable | no | The old name of `team` (KAIROS-T-0696): a UUID only. Kairos still accepts it; send `team`. Not with `team`. |
 | `updated_after` | `string`, nullable | no | Only items last changed strictly after this instant (RFC 3339, `updated_at`; KAIROS-T-0368). |
@@ -3135,7 +3135,7 @@ A task/bug/tech-debt item (Flight Level 1), as returned by `/api/tasks`.
 | `repository_id` | `string`, nullable | no | The repository this task is issued against (UUID), if bound (KAIROS-T-0104, A-0019). |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-T-{NNNN}`). |
 | `state` | [`TaskState`](#taskstate), nullable | no |  |
-| `task_type` | `string` | yes | `task|bug|tech_debt|support`. |
+| `task_type` | `string` | yes | `task|bug|tech_debt|support|spike`. |
 | `team_id` | `string`, nullable | no | Owning team (UUID), if assigned. |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
@@ -3176,7 +3176,7 @@ A task on a board or in a search (KAIROS-T-0602).
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-T-{NNNN}`). |
 | `snippet` | `string`, nullable | no | About 200 characters of the content, near the first match of `q`. Only on a search hit. |
 | `state` | [`TaskState`](#taskstate), nullable | no |  |
-| `task_type` | `string` | yes | `task|bug|tech_debt|support`. |
+| `task_type` | `string` | yes | `task|bug|tech_debt|support|spike`. |
 | `team_id` | `string`, nullable | no | Owning team (UUID), if assigned. |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
@@ -3346,7 +3346,7 @@ A template, as returned by `GET /api/templates`.
 | `item_type` | `string` | no | The item type (KAIROS-T-0787): `strategy`, `initiative`, `task`, `document` or `adr`. One template for each type except `document`. |
 | `name` | `string` | yes |  |
 | `slug` | `string` | yes |  |
-| `task_type` | `string`, nullable | no | The task type of a task template (`task`, `bug`, `tech_debt`, `support`); absent for each other item type. |
+| `task_type` | `string`, nullable | no | The task type of a task template (`task`, `bug`, `tech_debt`, `support`, `spike`); absent for each other item type. |
 | `updated_at` | `string` | yes | RFC 3339. |
 | `use_when` | `string` | no | When to use the type: one or two sentences (KAIROS-T-0787). |
 
@@ -3365,7 +3365,7 @@ Response of `GET /api/templates/{id}`: the template plus its associated metadata
 | `name` | `string` | yes |  |
 | `sections` | array of [`TemplateSection`](#templatesection) | no | The typed sections of the template, in the order that the admin sent (KAIROS-T-0729). |
 | `slug` | `string` | yes |  |
-| `task_type` | `string`, nullable | no | The task type of a task template (`task`, `bug`, `tech_debt`, `support`); absent for each other item type. |
+| `task_type` | `string`, nullable | no | The task type of a task template (`task`, `bug`, `tech_debt`, `support`, `spike`); absent for each other item type. |
 | `updated_at` | `string` | yes | RFC 3339. |
 | `use_when` | `string` | no | When to use the type: one or two sentences (KAIROS-T-0787). |
 

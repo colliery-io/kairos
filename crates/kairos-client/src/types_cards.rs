@@ -163,7 +163,7 @@ pub struct TaskCard {
     pub board_id: String,
     /// Current column (UUID).
     pub column_id: String,
-    /// `task|bug|tech_debt|support`.
+    /// `task|bug|tech_debt|support|spike`.
     pub task_type: String,
     /// Planned/Support lane (`planned|support`, KAIROS-T-0077).
     pub work_class: String,

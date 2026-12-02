@@ -36,6 +36,7 @@ Ask across the whole set. Name each task by its short code, never by its place i
    - Is an edge missing? For example, task B uses a table that task A adds. If no edge goes from A to B, propose it.
    - Tasks that can go in parallel get no edge. The graph view shows them in one column, and serial work as a row.
    - `/kairos:ralph-initiative` follows these edges. A wrong edge gives a wrong sequence, and a missing edge can run a task before its blocker.
+   - For each task, ask: does the team know that this work is possible? An unknown is a task of the type `spike`: a research question with a timebox, with a `blocks` edge to each task that waits for the answer (KAIROS-A-0089). Recommend that the spike goes first. The `spike` skill runs it.
 3. **Done criteria.** For each acceptance criterion: can the Ralph loop show it with a command and its output, with no person? `implement` needs evidence for each criterion before it moves a task to Completed. "Works well" or "is clean" cannot be shown.
    - Propose a replacement that names a command and its output. Examples: a test that passes, a status code, a file that exists. Read [ACCEPTANCE-CRITERIA.md](../triage/ACCEPTANCE-CRITERIA.md) first.
    - A criterion that really needs a person is a manual check. Propose to move it to a `## Manual checks` list on the initiative. Put the short code of the task on it. Then the loop does not stop on it, and the user does the check after the loop.

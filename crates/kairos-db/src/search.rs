@@ -630,6 +630,7 @@ fn model_task_type(task_type: SearchTaskType) -> TaskType {
         SearchTaskType::Bug => TaskType::Bug,
         SearchTaskType::TechDebt => TaskType::TechDebt,
         SearchTaskType::Support => TaskType::Support,
+        SearchTaskType::Spike => TaskType::Spike,
     }
 }
 

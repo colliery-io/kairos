@@ -97,7 +97,7 @@ pub struct SearchFilter {
     /// `team_id`, `task_type` or `work_class`, only tasks match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
-    /// Restrict to tasks of these types (`task|bug|tech_debt|support`;
+    /// Restrict to tasks of these types (`task|bug|tech_debt|support|spike`;
     /// excludes non-task entities).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_type: Option<Vec<String>>,

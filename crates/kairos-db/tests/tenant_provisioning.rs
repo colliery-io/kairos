@@ -489,10 +489,11 @@ fn tenant_provisioning_lifecycle() {
         "each default template"
     );
     assert_eq!(
-        report.metadata_definitions_copied, 6,
+        report.metadata_definitions_copied, 8,
         "A-0003 ships 3 system metadata definitions (KAIROS-T-0078 retired \
          'Document status' — lifecycle is a documents column), and \
-         KAIROS-A-0070 adds 3 for ADRs"
+         KAIROS-A-0070 adds 3 for ADRs, and KAIROS-A-0089 adds 2 for \
+         research work"
     );
 
     // Every S-0004 tenant table / view / sequence / index exists in org_acme.
@@ -821,9 +822,11 @@ fn tenant_provisioning_lifecycle() {
             "accepted_commit",
             "complexity",
             "document_type",
+            "initiative_kind",
             "priority",
             "revisit_on",
-            "revisit_when"
+            "revisit_when",
+            "timebox_end"
         ]
     );
     // KAIROS-T-0078: entity-type scopes travel with the definitions —
@@ -844,8 +847,11 @@ fn tenant_provisioning_lifecycle() {
             "complexity:strategy",
             "complexity:task",
             "document_type:document",
+            "initiative_kind:initiative",
             "revisit_on:adr",
             "revisit_when:adr",
+            "timebox_end:initiative",
+            "timebox_end:task",
         ]
     );
     assert_eq!(
@@ -853,13 +859,15 @@ fn tenant_provisioning_lifecycle() {
             &mut conn,
             "SELECT count(*) FROM org_acme.metadata_enum_options"
         ),
-        15
+        16
     );
     assert_eq!(
         count(&mut conn, "SELECT count(*) FROM org_acme.template_metadata"),
-        // COLLIERY-T-0269: 7 templates, with "Product Vision".
-        7,
-        "one document_type association per template ('status' retired)"
+        // COLLIERY-T-0269: 7 templates, with "Product Vision". KAIROS-T-0798:
+        // and `timebox_end` on the spike template.
+        8,
+        "one document_type association per document template ('status' retired), \
+         and timebox_end on the spike template"
     );
 
     // ---- provisioning an existing slug: typed error, no partial state -----

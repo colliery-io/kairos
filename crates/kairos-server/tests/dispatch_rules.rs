@@ -378,6 +378,17 @@ async fn a_task_that_enters_the_column_of_a_rule_fires_one_signed_delivery() {
         .await
         .expect_err("no such type");
     assert!(err.to_string().contains("tech_debt"), "{err}");
+    assert!(err.to_string().contains("spike"), "{err}");
+    // KAIROS-T-0796 (KAIROS-A-0089): `spike` is a task type of a rule.
+    let spike_rule = alice
+        .create_dispatch_rule(&slug, &rule("Active", Some("spike")))
+        .await
+        .expect("a rule for spikes");
+    assert_eq!(spike_rule.task_type.as_deref(), Some("spike"));
+    alice
+        .delete_dispatch_rule(&slug, &spike_rule.id)
+        .await
+        .expect("deleting the rule for spikes");
     let err = alice
         .create_dispatch_rule(
             &slug,

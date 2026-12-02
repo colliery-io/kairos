@@ -102,7 +102,7 @@ kairos boards dispatch add-rule platform-delivery \
 
 The filter is optional. Each part that you set must match:
 
-- `--task-type`: `task`, `bug`, `tech_debt` or `support`.
+- `--task-type`: `task`, `bug`, `tech_debt`, `support` or `spike`.
 - `--metadata`: a metadata value, for example `priority=high`.
 - `--repository`: the repository of the task.
 

@@ -394,11 +394,11 @@ async fn team_and_board_administration_over_mcp() {
     let text = admin_mcp
         .ok(
             "save_template",
-            json!({"name": "Spike", "slug": "spike", "content": "## Question",
+            json!({"name": "Probe", "slug": "probe", "content": "## Question",
                    "metadata": [{"definition_slug": "size", "default_value": "S"}]}),
         )
         .await;
-    assert!(text.contains("spike"), "{text}");
+    assert!(text.contains("probe"), "{text}");
     // The template has the field: the definition is in use.
     admin_mcp
         .refused(
@@ -412,14 +412,14 @@ async fn team_and_board_administration_over_mcp() {
     admin_mcp
         .ok(
             "save_template",
-            json!({"template": "spike",
+            json!({"template": "probe",
                    "metadata": [{"definition": "size", "default_value": "M"}]}),
         )
         .await;
     admin_mcp
         .refused(
             "save_template",
-            json!({"template": "spike",
+            json!({"template": "probe",
                    "metadata": [{"definition": "size", "definition_slug": "size"}]}),
             "metadata.definition_slug",
         )
@@ -427,7 +427,7 @@ async fn team_and_board_administration_over_mcp() {
     admin_mcp
         .ok(
             "save_template",
-            json!({"template": "spike", "metadata": []}),
+            json!({"template": "probe", "metadata": []}),
         )
         .await;
     // KAIROS-T-0729: typed sections round-trip through save_template and
@@ -435,13 +435,13 @@ async fn team_and_board_administration_over_mcp() {
     admin_mcp
         .ok(
             "save_template",
-            json!({"template": "spike",
+            json!({"template": "probe",
                    "sections": [{"heading": " Question ", "type": "plain"},
                                 {"heading": "Answer", "type": "free"}]}),
         )
         .await;
     let text = admin_mcp
-        .ok("list_templates", json!({"slug": "spike"}))
+        .ok("list_templates", json!({"slug": "probe"}))
         .await;
     let question = text.find("- section \"Question\": plain").expect(&text);
     let answer = text.find("- section \"Answer\": free").expect(&text);
@@ -482,7 +482,7 @@ async fn team_and_board_administration_over_mcp() {
     let text = admin_mcp
         .refused(
             "save_template",
-            json!({"template": "spike",
+            json!({"template": "probe",
                    "sections": [{"heading": "Criteria", "type": "ace"}]}),
             "sections[0].type",
         )
@@ -491,7 +491,7 @@ async fn team_and_board_administration_over_mcp() {
     admin_mcp
         .refused(
             "save_template",
-            json!({"template": "spike",
+            json!({"template": "probe",
                    "sections": [{"heading": "A", "type": "free"},
                                 {"heading": "A", "type": "plain"}]}),
             "sections[1].heading",
@@ -500,35 +500,35 @@ async fn team_and_board_administration_over_mcp() {
     admin_mcp
         .refused(
             "save_template",
-            json!({"template": "spike",
+            json!({"template": "probe",
                    "sections": [{"heading": "A", "kind": "free"}]}),
             "kind",
         )
         .await;
     let text = admin_mcp
-        .ok("list_templates", json!({"slug": "spike"}))
+        .ok("list_templates", json!({"slug": "probe"}))
         .await;
     assert!(text.contains("- section \"Question\": plain"), "{text}");
     assert!(!text.contains("Criteria"), "{text}");
     admin_mcp
         .ok(
             "save_template",
-            json!({"template": "spike", "sections": []}),
+            json!({"template": "probe", "sections": []}),
         )
         .await;
     let text = admin_mcp
-        .ok("list_templates", json!({"slug": "spike"}))
+        .ok("list_templates", json!({"slug": "probe"}))
         .await;
     assert!(text.contains("- sections: none"), "{text}");
     alice_mcp
         .refused(
             "delete_template",
-            json!({"reference": "spike"}),
+            json!({"reference": "probe"}),
             "FORBIDDEN",
         )
         .await;
     admin_mcp
-        .ok("delete_template", json!({"template": "spike"}))
+        .ok("delete_template", json!({"template": "probe"}))
         .await;
     admin_mcp
         .ok("delete_metadata_definition", json!({"definition": "size"}))
@@ -536,7 +536,7 @@ async fn team_and_board_administration_over_mcp() {
     admin_mcp
         .refused(
             "delete_template",
-            json!({"reference": "spike"}),
+            json!({"reference": "probe"}),
             "NOT_FOUND",
         )
         .await;

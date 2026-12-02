@@ -1,6 +1,6 @@
 # From the user's words to Kairos
 
-Kairos has five item types: `strategy`, `initiative`, `task`, `document` and `adr`. A task has a `task_type`: `task`, `bug`, `tech_debt` or `support`. An initiative can be a bucket with a `bucket_type`: `tech_debt`, `bug` or `ad_hoc`. Nothing else is an item type. When the user uses a word from a different tracker, translate it. Use the Kairos word in the reply ("an epic is an initiative in Kairos: `COLLIERY-I-0012`").
+Kairos has five item types: `strategy`, `initiative`, `task`, `document` and `adr`. A task has a `task_type`: `task`, `bug`, `tech_debt`, `support` or `spike`. An initiative can be a bucket with a `bucket_type`: `tech_debt`, `bug` or `ad_hoc`. Nothing else is an item type. When the user uses a word from a different tracker, translate it. Use the Kairos word in the reply ("an epic is an initiative in Kairos: `COLLIERY-I-0012`").
 
 ## Item types
 
@@ -12,7 +12,7 @@ Kairos has five item types: `strategy`, `initiative`, `task`, `document` and `ad
 | tech debt, refactor, cleanup | task of type tech debt | `task_type: tech_debt` |
 | support request, ops work, "can you help with" | task of type support, in the support lane | `task_type: support` (the lane is `support` by default) |
 | a request to a different team | a task on the delivery board of that team, in the support lane | see `workflow/implement/CROSS-TEAM-FILING.md` |
-| spike, investigation | task | title it "Spike: ..." |
+| spike, investigation, feasibility question, "can we", "is it possible" | task of type spike: a research question with a timebox | `task_type: spike`; see `workflow/spike` |
 | research, findings | document that supports the task | `item_type: document, board: <team board>, parent: <task>`; see `engineering/research` |
 | spec, design doc, PRD, RFC | document that supports an item, from a template | `item_type: document, board: <team board>, parent: <initiative>, template: <name>` |
 | vision, architecture overview of a repository | document that a board owns, and that impacts the repository | `item_type: document, board: <team board>, template: <name>`, then `link_items impacts` |

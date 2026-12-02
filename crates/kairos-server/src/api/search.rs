@@ -615,7 +615,13 @@ fn filter_to_core(
         .map(|types| {
             types
                 .iter()
-                .map(|t| enum_field(t, "filter.task_type", "task, bug, tech_debt, support"))
+                .map(|t| {
+                    enum_field(
+                        t,
+                        "filter.task_type",
+                        "task, bug, tech_debt, support, spike",
+                    )
+                })
                 .collect::<Result<Vec<core_search::SearchTaskType>, _>>()
         })
         .transpose()?;

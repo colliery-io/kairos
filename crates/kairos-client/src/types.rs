@@ -134,7 +134,7 @@ pub struct Task {
     pub board_id: String,
     /// Current column (UUID).
     pub column_id: String,
-    /// `task|bug|tech_debt|support`.
+    /// `task|bug|tech_debt|support|spike`.
     pub task_type: String,
     /// Planned/Support lane (`planned|support`, KAIROS-T-0077) â was this
     /// work planned, or unplanned intake? Orthogonal to `task_type`.
@@ -610,7 +610,7 @@ pub struct CreateTaskRequest {
     /// `Kairos-Warning`, until 0.26.0.
     #[serde(default, skip_serializing)]
     pub content: String,
-    /// `task|bug|tech_debt|support`; defaults to `task`.
+    /// `task|bug|tech_debt|support|spike`; defaults to `task`.
     #[serde(default)]
     pub task_type: Option<String>,
     /// Planned/Support lane (`planned|support`, KAIROS-T-0077). Defaults

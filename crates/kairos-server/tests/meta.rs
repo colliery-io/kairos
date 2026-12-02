@@ -44,6 +44,7 @@ use kairos_client::types_meta::{
     TemplateMetadataEntry, TemplateSection, UpdateMetadataDefinitionRequest, UpdateMetadataRequest,
     UpdateTemplateRequest,
 };
+use kairos_client::types_search::{SearchFilter, SearchRequest};
 use kairos_client::{EntityKind, Error};
 use kairos_db::models::{BoardLevel, NewOrganizationMember, OrgRole};
 use kairos_db::schema::{boards, organization_members, organizations, users};
@@ -1375,6 +1376,216 @@ async fn meta_endpoints_against_live_stack() {
         .await
         .expect("a tech debt task: no template");
     assert_eq!(plain.content, "");
+
+    // KAIROS-T-0796, KAIROS-T-0797, KAIROS-T-0798 (KAIROS-A-0089): a spike
+    // is a task type with its own template. The template names the end of
+    // the timebox as required, with no default: a create stamps no value,
+    // and nothing refuses a spike with no date.
+    let default_spike = kairos_db::default_templates::DEFAULT_TEMPLATES
+        .iter()
+        .find(|t| t.slug == "spike")
+        .expect("the default spike template")
+        .content;
+    let spike = alice
+        .create_task(&new_task("spike", ""))
+        .await
+        .expect("a spike with no repository");
+    assert_eq!(
+        (
+            spike.content.as_str(),
+            spike.version,
+            spike.task_type.as_str(),
+            spike.work_class.as_str()
+        ),
+        (default_spike, 1, "spike", "planned")
+    );
+    let spike_meta = alice
+        .metadata(EntityKind::Task, &spike.short_code)
+        .await
+        .expect("the metadata of the spike");
+    assert!(
+        metadata_value(&spike_meta, "timebox_end").is_none(),
+        "{spike_meta:?}"
+    );
+    let spike_meta = alice
+        .update_metadata(
+            EntityKind::Task,
+            &spike.short_code,
+            &metadata_patch("timebox_end", Some("2026-12-31")),
+        )
+        .await
+        .expect("setting the end of the timebox");
+    let timebox = metadata_value(&spike_meta, "timebox_end").expect("timebox_end value");
+    assert_eq!(
+        (timebox.value.as_str(), timebox.field_type.as_str()),
+        ("2026-12-31", "date")
+    );
+    let err = rejection(
+        alice
+            .update_metadata(
+                EntityKind::Task,
+                &spike.short_code,
+                &metadata_patch("timebox_end", Some("next week")),
+            )
+            .await,
+    );
+    assert!(
+        matches!(err, Error::Validation { status: 422, .. }),
+        "{err}"
+    );
+    // `initiative_kind` marks a research initiative, and no other item.
+    let err = rejection(
+        alice
+            .update_metadata(
+                EntityKind::Task,
+                &spike.short_code,
+                &metadata_patch("initiative_kind", Some("research")),
+            )
+            .await,
+    );
+    match &err {
+        Error::Validation {
+            status: 422,
+            message,
+            ..
+        } => assert!(
+            message.contains("does not apply to an item of the type task"),
+            "{message}"
+        ),
+        other => panic!("expected 422 Validation, got {other}"),
+    }
+    let spike_meta = alice
+        .update_metadata(
+            EntityKind::Initiative,
+            &initiative_code,
+            &metadata_patch("initiative_kind", Some("research")),
+        )
+        .await
+        .expect("marking a research initiative");
+    assert_eq!(
+        metadata_value(&spike_meta, "initiative_kind")
+            .expect("initiative_kind value")
+            .value,
+        "research"
+    );
+    let spike_meta = alice
+        .update_metadata(
+            EntityKind::Initiative,
+            &initiative_code,
+            &metadata_patch("timebox_end", Some("2027-01-15")),
+        )
+        .await
+        .expect("the timebox of a research initiative");
+    assert!(
+        metadata_value(&spike_meta, "timebox_end").is_some(),
+        "{spike_meta:?}"
+    );
+    // An unknown task type is refused, and the refusal lists `spike`.
+    let err = rejection(alice.create_task(&new_task("epic", "")).await);
+    match &err {
+        Error::Validation {
+            status: 422,
+            message,
+            ..
+        } => assert!(message.contains("spike"), "{message}"),
+        other => panic!("expected 422 Validation, got {other}"),
+    }
+    // The three templates of research work, with their types.
+    let research_listed = bob
+        .list_templates(Pagination {
+            limit: Some(100),
+            ..Pagination::default()
+        })
+        .await
+        .expect("listing templates");
+    let typed_as = |slug: &str| {
+        let template = research_listed
+            .items
+            .iter()
+            .find(|t| t.slug == slug)
+            .unwrap_or_else(|| panic!("the template {slug}"));
+        assert!(template.use_when.starts_with("Use when "), "{template:?}");
+        (template.item_type.clone(), template.task_type.clone())
+    };
+    assert_eq!(typed_as("spike"), ("task".into(), Some("spike".into())));
+    assert_eq!(typed_as("research_brief"), ("document".into(), None));
+    assert_eq!(typed_as("research_findings"), ("document".into(), None));
+    let spike_template = bob.get_template("spike").await.expect("the spike template");
+    let fields: Vec<(&str, Option<&str>, bool)> = spike_template
+        .metadata
+        .iter()
+        .map(|f| (f.slug.as_str(), f.default_value.as_deref(), f.required))
+        .collect();
+    assert_eq!(fields, [("timebox_end", None, true)]);
+    // A search finds the research initiatives by the mark.
+    let found = bob
+        .search(&SearchRequest {
+            filter: Some(SearchFilter {
+                entity_type: Some(vec!["initiative".into()]),
+                metadata: Some(BTreeMap::from([(
+                    "initiative_kind".to_string(),
+                    "research".to_string(),
+                )])),
+                ..SearchFilter::default()
+            }),
+            ..SearchRequest::default()
+        })
+        .await
+        .expect("searching by initiative_kind");
+    let found_codes: Vec<&str> = found
+        .results
+        .initiatives
+        .iter()
+        .map(|i| i.short_code.as_str())
+        .collect();
+    assert_eq!(found_codes, [initiative_code.as_str()]);
+    // A document from each research template has the text of the template.
+    for slug in ["research_brief", "research_findings"] {
+        let template = bob.get_template(slug).await.expect("a research template");
+        let default_content = kairos_db::default_templates::DEFAULT_TEMPLATES
+            .iter()
+            .find(|t| t.slug == slug)
+            .expect("the default template")
+            .content;
+        let document = alice
+            .create_document(&CreateDocumentRequest {
+                board: initiative_board.to_string(),
+                title: format!("A {slug}"),
+                content: None,
+                template_id: Some(template.id.clone()),
+                parent_short_code: Some(spike.short_code.clone()),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("a document from {slug}: {e}"));
+        assert_eq!(document.content, default_content, "{slug}");
+        if slug == "research_findings" {
+            // The links of a spike (the skill `spike`): open research
+            // blocks the work that waits; after an answer, the findings
+            // document informs an initiative. A task informs a task only.
+            let link = |source: &str, relationship: &str, target: &str| CreateRelationshipRequest {
+                source_short_code: source.to_string(),
+                target_short_code: target.to_string(),
+                relationship: relationship.to_string(),
+            };
+            alice
+                .create_relationship(&link(&spike.short_code, "blocks", &initiative_code))
+                .await
+                .expect("a spike blocks an initiative");
+            alice
+                .create_relationship(&link(&document.short_code, "informs", &initiative_code))
+                .await
+                .expect("the findings inform the initiative");
+            let err = rejection(
+                alice
+                    .create_relationship(&link(&spike.short_code, "informs", &initiative_code))
+                    .await,
+            );
+            assert!(
+                err.to_string().contains("RELATIONSHIP_RULE"),
+                "a spike does not inform an initiative: {err}"
+            );
+        }
+    }
     let err = rejection(
         svc.create_template(&typed("bug-two", "task", Some("bug")))
             .await,
@@ -1671,7 +1882,9 @@ async fn meta_endpoints_against_live_stack() {
         })
         .await
         .expect("action filter");
-    assert_eq!(body.total, 5, "{body:?}");
+    // And 4 for research work (KAIROS-T-0798): the supports edges of the
+    // two research documents, and the blocks and informs links of a spike.
+    assert_eq!(body.total, 9, "{body:?}");
     assert!(
         body.items
             .iter()
@@ -1701,8 +1914,9 @@ async fn meta_endpoints_against_live_stack() {
         .await
         .expect("combined filters, alice");
     assert_eq!(
-        body.total, 4,
-        "alice: two document supports edges + the parent edge + the informs edge: {body:?}"
+        body.total, 8,
+        "alice: two document supports edges + the parent edge + the informs edge, \
+         and 4 for research work (KAIROS-T-0798): {body:?}"
     );
     let body = bob
         .activity(&ActivityQuery {

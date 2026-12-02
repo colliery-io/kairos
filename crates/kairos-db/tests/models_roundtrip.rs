@@ -200,8 +200,9 @@ async fn models_round_trip() {
         .await
         .expect("selecting system metadata definitions");
     // 3 since KAIROS-T-0078 retired 'Document status' (lifecycle is a
-    // documents column now), and 3 more for ADRs since KAIROS-T-0705.
-    assert_eq!(sys_defs.len(), 6);
+    // documents column now), 3 more for ADRs since KAIROS-T-0705, and 2
+    // more for research work since KAIROS-T-0797.
+    assert_eq!(sys_defs.len(), 8);
     let type_of = |slug: &str| {
         sys_defs
             .iter()
@@ -215,6 +216,8 @@ async fn models_round_trip() {
     assert_eq!(type_of("revisit_when"), FieldType::String);
     assert_eq!(type_of("revisit_on"), FieldType::Date);
     assert_eq!(type_of("accepted_commit"), FieldType::String);
+    assert_eq!(type_of("timebox_end"), FieldType::Date);
+    assert_eq!(type_of("initiative_kind"), FieldType::Enum);
 
     let delivery_default: SystemBoardDefault = s::system_board_defaults::table
         .filter(s::system_board_defaults::board_level.eq(BoardLevel::Delivery))

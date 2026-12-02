@@ -1044,7 +1044,7 @@ are compact and grouped by type.
 | `column` | string | no | — | Items in this column, by name (with `board`) or UUID. A name with no `board`, or a name the board does not have, is refused and the refusal lists the columns. The old name `column_id` is an alias. |
 | `team` | string | no | — | Tasks of this team, by slug or UUID. The old name `team_id` is an alias. |
 | `repository` | string | no | — | The items of this repository: see below. Slug or UUID of a live repository. |
-| `task_type` | array of string | no | all | `task`, `bug`, `tech_debt`, `support`. Must not be an empty array. |
+| `task_type` | array of string | no | all | `task`, `bug`, `tech_debt`, `support`, `spike`. Must not be an empty array. |
 | `work_class` | array of string | no | all | `planned`, `support`. Must not be an empty array. |
 | `is_bucket` | boolean | no | both | Bucket or non-bucket initiatives. |
 | `metadata` | object of string to string | no | — | Conditions keyed by metadata-definition slug. Values allow a trailing `*` glob. Keys must not be blank. |
@@ -1152,7 +1152,7 @@ argument.
 | `parent` | string | no | — | Parent item's short code. Creates the `parent` edge. For a document or an ADR, creates the `supports` edge. |
 | `template` | string | no | — | Documents only. Template id, slug or name: the document type. |
 | `content` | string | no | — | Deprecated, removed in 0.26.0. The content of version 1, in place of the template. Aliases: `body`, `text`. |
-| `task_type` | string | no | `task` | Tasks only. `task`, `bug`, `tech_debt`, `support`. |
+| `task_type` | string | no | `task` | Tasks only. `task`, `bug`, `tech_debt`, `support`, `spike`. |
 | `repository` | string | no | — | Tasks only. Slug or UUID. An optional link that says where the code is. Any live repository, of any team. It does not choose the board. |
 | `work_class` | string | no | see below | Tasks only. `planned`, `support`. |
 | `from_team` | string | no | — | Tasks only. The team that sends the task. Slug or UUID. When it is not the team of the board, the task is a request: entry column, support lane, also for a manager of the board or an org admin. An agent in a board session sends its own team. Kairos does not keep it on the task: name the sending team in the body. |
@@ -3525,7 +3525,7 @@ time. Requires `configure_boards` on the board.
 | `target_id` | string | no | — | A webhook target of the board. |
 | `url` | string | no | — | The URL of a new target (`http` or `https`). |
 | `target_name` | string | no | `Agent runner` | The name of the new target. |
-| `task_type` | string | no | — | Only tasks of this type: `task`, `bug`, `tech_debt` or `support`. |
+| `task_type` | string | no | — | Only tasks of this type: `task`, `bug`, `tech_debt`, `support` or `spike`. |
 | `definition` | string | no | — | Only tasks with this metadata: the slug of a definition. Send it with `metadata_value`. The old name `metadata_slug` is an alias. |
 | `metadata_value` | string | no | — | The value that matches. Case is not significant. |
 | `repository` | string | no | — | Only tasks of this repository: its slug or UUID. |

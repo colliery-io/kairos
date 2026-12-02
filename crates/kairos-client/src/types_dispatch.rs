@@ -86,7 +86,7 @@ pub struct DispatchRule {
     pub target_id: String,
     /// The name of the target.
     pub target: String,
-    /// `task|bug|tech_debt|support`; `null`: each type.
+    /// `task|bug|tech_debt|support|spike`; `null`: each type.
     pub task_type: Option<String>,
     /// The slug of a metadata definition; `null`: no metadata filter.
     pub metadata_slug: Option<String>,
@@ -112,7 +112,7 @@ pub struct CreateDispatchRuleRequest {
     pub column: Option<String>,
     /// The id of a webhook target of the board.
     pub target_id: String,
-    /// Only tasks of this type: `task|bug|tech_debt|support`.
+    /// Only tasks of this type: `task|bug|tech_debt|support|spike`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_type: Option<String>,
     /// Only tasks with this metadata: the slug of a definition. Send it

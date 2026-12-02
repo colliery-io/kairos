@@ -204,7 +204,7 @@ pub struct SearchResultGroups {
 pub struct Hit {
     pub short_code: String,
     pub title: String,
-    /// Tasks only (`task|bug|tech_debt`).
+    /// Tasks only (`task|bug|tech_debt|support|spike`).
     #[serde(default)]
     pub task_type: Option<String>,
     /// Initiatives only (standing buckets, KAIROS-A-0001).

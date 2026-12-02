@@ -43,7 +43,7 @@ pub use search_box::ShellSearchBox;
 const ENTITY_TYPES: [&str; 5] = ["strategy", "initiative", "task", "document", "adr"];
 
 /// The task-type vocabulary (S-0005 `filter.task_type`).
-const TASK_TYPES: [&str; 4] = ["task", "bug", "tech_debt", "support"];
+const TASK_TYPES: [&str; 5] = ["task", "bug", "tech_debt", "support", "spike"];
 
 /// The lane vocabulary (`filter.work_class`, KAIROS-T-0077).
 const WORK_CLASSES: [&str; 2] = ["planned", "support"];

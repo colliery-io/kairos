@@ -165,7 +165,7 @@ pub struct Task {
     /// The version of the item (KAIROS-A-0004): the key of the card
     /// (KAIROS-T-0615).
     pub version: i32,
-    /// `task` | `bug` | `tech_debt` | `support`.
+    /// `task` | `bug` | `tech_debt` | `support` | `spike`.
     pub task_type: String,
     /// `planned` | `support` — the lane axis (KAIROS-T-0077).
     pub work_class: String,
@@ -1342,7 +1342,7 @@ pub struct NewItem {
     /// initiative: the kind of a bucket (`tech_debt`|`bug`|`ad_hoc`), or
     /// `None` for an initiative that is not a bucket (KAIROS-T-0587).
     pub bucket_type: Option<String>,
-    /// task: `task` | `bug` | `tech_debt` | `support`.
+    /// task: `task` | `bug` | `tech_debt` | `support` | `spike`.
     pub task_type: Option<String>,
     /// task: `planned` | `support` lane (KAIROS-T-0077). `None` lets the
     /// server apply its default (support type → support lane).

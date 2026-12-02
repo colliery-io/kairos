@@ -275,6 +275,8 @@ pub enum SearchTaskType {
     TechDebt,
     /// `'support'` (KAIROS-T-0077).
     Support,
+    /// `'spike'` (KAIROS-A-0089).
+    Spike,
 }
 
 impl SearchTaskType {
@@ -285,6 +287,7 @@ impl SearchTaskType {
             SearchTaskType::Bug => "bug",
             SearchTaskType::TechDebt => "tech_debt",
             SearchTaskType::Support => "support",
+            SearchTaskType::Spike => "spike",
         }
     }
 }

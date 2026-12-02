@@ -7,7 +7,7 @@
 //!
 //! The filter has 3 optional parts. Each part that is set must match:
 //!
-//! - the task type (`task`, `bug`, `tech_debt`, `support`);
+//! - the task type (`task`, `bug`, `tech_debt`, `support`, `spike`);
 //! - a metadata value: the slug of a metadata definition and a value; the
 //!   value of the task matches with no case and no space at the ends;
 //! - the repository of the task.
@@ -57,7 +57,7 @@ pub const TRIGGER_UNBLOCKED: &str = "unblocked";
 pub const TRIGGERS: [&str; 2] = [TRIGGER_ENTERED_COLUMN, TRIGGER_UNBLOCKED];
 
 /// The task types that a rule can name.
-pub const TASK_TYPES: [&str; 4] = ["task", "bug", "tech_debt", "support"];
+pub const TASK_TYPES: [&str; 5] = ["task", "bug", "tech_debt", "support", "spike"];
 
 /// A dispatch rule, with the names of its column, target and repository.
 #[derive(Debug, Clone, PartialEq, Eq, QueryableByName)]

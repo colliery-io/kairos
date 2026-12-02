@@ -98,7 +98,7 @@ pub enum TemplatesCommand {
         /// type but document has one template. It does not change later
         #[arg(long, default_value = "document")]
         item_type: String,
-        /// The task type of a task template: task, bug, tech_debt or support
+        /// The task type of a task template: task, bug, tech_debt, support or spike
         #[arg(long)]
         task_type: Option<String>,
         /// When to use the type: one or two sentences

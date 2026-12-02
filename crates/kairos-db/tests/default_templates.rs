@@ -209,3 +209,176 @@ fn the_public_upgrade_replaces_only_unchanged_templates() {
     );
     drop_database(admin_conn, conn, &db);
 }
+
+// ---------------------------------------------------------------------------
+// KAIROS-T-0797, KAIROS-T-0798 (COLLIERY-I-0702, KAIROS-A-0089): the metadata
+// and the templates of research work reach an organization that exists.
+// ---------------------------------------------------------------------------
+
+const TENANT_METADATA_UP: &str =
+    include_str!("../migrations/tenant/2026-12-01-000200_research_metadata/up.sql");
+const TENANT_RESEARCH_UP: &str =
+    include_str!("../migrations/tenant/2026-12-01-000300_research_templates/up.sql");
+const PUBLIC_RESEARCH_UP: &str =
+    include_str!("../migrations/public/2026-12-01-000200_system_research_templates/up.sql");
+
+const RESEARCH_SLUGS: [&str; 3] = ["spike", "research_brief", "research_findings"];
+
+#[derive(QueryableByName)]
+struct Name {
+    #[diesel(sql_type = Text)]
+    name: String,
+}
+
+/// The `name` column of each row of a query, in its order.
+fn names(conn: &mut PgConnection, sql: &str) -> Vec<String> {
+    sql_query(sql)
+        .load::<Name>(conn)
+        .expect("reading names")
+        .into_iter()
+        .map(|row| row.name)
+        .collect()
+}
+
+/// `slug:default:required` of each metadata field of the spike template.
+const SPIKE_FIELDS: &str = "SELECT md.slug || ':' || COALESCE(tm.default_value, 'none') || ':' \
+     || tm.required::text AS name \
+     FROM template_metadata tm \
+     JOIN templates t ON t.id = tm.template_id \
+     JOIN metadata_definitions md ON md.id = tm.metadata_definition_id \
+     WHERE t.slug = 'spike' ORDER BY name";
+
+/// `slug:type:scope` of each scope of the two definitions.
+const RESEARCH_SCOPES: &str = "SELECT md.slug || ':' || md.field_type || ':' || s.entity_type AS name \
+     FROM metadata_definitions md \
+     JOIN metadata_definition_scopes s ON s.metadata_definition_id = md.id \
+     WHERE md.slug IN ('timebox_end', 'initiative_kind') ORDER BY name";
+
+const RESEARCH_OPTIONS: &str = "SELECT md.slug || ':' || o.value AS name \
+     FROM metadata_definitions md \
+     JOIN metadata_enum_options o ON o.metadata_definition_id = md.id \
+     WHERE md.slug = 'initiative_kind' ORDER BY name";
+
+fn assert_research_metadata(conn: &mut PgConnection) {
+    assert_eq!(names(conn, SPIKE_FIELDS), ["timebox_end:none:true"]);
+    assert_eq!(
+        names(conn, RESEARCH_SCOPES),
+        [
+            "initiative_kind:enum:initiative",
+            "timebox_end:date:initiative",
+            "timebox_end:date:task",
+        ]
+    );
+    assert_eq!(names(conn, RESEARCH_OPTIONS), ["initiative_kind:research"]);
+}
+
+/// A new organization has the metadata of research work, and the spike
+/// template names the end of the timebox as required, with no default.
+#[test]
+fn a_new_organization_gets_the_metadata_of_research_work() {
+    let (admin_conn, mut conn, db) = tenant("research_metadata_new");
+    assert_research_metadata(&mut conn);
+    drop_database(admin_conn, conn, &db);
+}
+
+/// The tenant migrations add what an organization from before does not
+/// have, keep a template of the organization, and can run 2 times.
+#[test]
+fn the_research_migrations_add_what_an_organization_does_not_have() {
+    let (admin_conn, mut conn, db) = tenant("research_templates_tenant");
+    sql_query(
+        "DELETE FROM templates WHERE slug IN ('spike', 'research_brief', 'research_findings')",
+    )
+    .execute(&mut conn)
+    .expect("no research templates");
+    sql_query("DELETE FROM metadata_definitions WHERE slug IN ('timebox_end', 'initiative_kind')")
+        .execute(&mut conn)
+        .expect("no research metadata");
+    sql_query(
+        "INSERT INTO templates (name, slug, content, is_system_default, item_type, use_when) \
+         VALUES ('Ours', 'research_findings', '## Ours\n', false, 'document', '')",
+    )
+    .execute(&mut conn)
+    .expect("a template of the organization");
+
+    for _ in 0..2 {
+        conn.batch_execute(TENANT_METADATA_UP)
+            .expect("the metadata migration");
+        conn.batch_execute(TENANT_RESEARCH_UP)
+            .expect("the templates migration");
+        for slug in ["spike", "research_brief"] {
+            assert_eq!(
+                row(&mut conn, "templates", slug),
+                Some(expected(by_slug(slug))),
+                "{slug} added"
+            );
+        }
+        let ours = row(&mut conn, "templates", "research_findings").expect("findings");
+        assert_eq!(
+            ours.content, "## Ours\n",
+            "a template of the organization stays"
+        );
+        assert_research_metadata(&mut conn);
+    }
+    drop_database(admin_conn, conn, &db);
+}
+
+/// A definition that the organization made with the slug of a research
+/// definition stays as it is: no scope, no option, and no field on the
+/// spike template.
+#[test]
+fn a_definition_of_the_organization_keeps_its_slug() {
+    let (admin_conn, mut conn, db) = tenant("research_metadata_own");
+    sql_query("DELETE FROM metadata_definitions WHERE slug IN ('timebox_end', 'initiative_kind')")
+        .execute(&mut conn)
+        .expect("no research metadata");
+    sql_query(
+        "INSERT INTO metadata_definitions (name, slug, field_type, is_system_default) VALUES \
+         ('Our timebox', 'timebox_end', 'string', false), \
+         ('Our kind', 'initiative_kind', 'string', false)",
+    )
+    .execute(&mut conn)
+    .expect("definitions of the organization");
+
+    conn.batch_execute(TENANT_METADATA_UP)
+        .expect("the metadata migration");
+    conn.batch_execute(TENANT_RESEARCH_UP)
+        .expect("the templates migration");
+    assert_eq!(
+        names(
+            &mut conn,
+            "SELECT slug || ':' || name || ':' || field_type AS name FROM metadata_definitions \
+             WHERE slug IN ('timebox_end', 'initiative_kind') ORDER BY name"
+        ),
+        [
+            "initiative_kind:Our kind:string",
+            "timebox_end:Our timebox:string"
+        ]
+    );
+    assert!(names(&mut conn, RESEARCH_SCOPES).is_empty());
+    assert!(names(&mut conn, RESEARCH_OPTIONS).is_empty());
+    assert!(names(&mut conn, SPIKE_FIELDS).is_empty());
+    drop_database(admin_conn, conn, &db);
+}
+
+/// The public migration adds each research template that
+/// `public.system_templates` does not have, and can run 2 times.
+#[test]
+fn the_public_research_migration_adds_the_missing_templates() {
+    let (admin_conn, mut conn, db) = tenant("research_templates_public");
+    sql_query("DELETE FROM public.system_templates WHERE slug IN ('spike', 'research_brief')")
+        .execute(&mut conn)
+        .expect("no spike and no brief");
+    for _ in 0..2 {
+        conn.batch_execute(PUBLIC_RESEARCH_UP)
+            .expect("the public migration");
+        for slug in RESEARCH_SLUGS {
+            assert_eq!(
+                row(&mut conn, "public.system_templates", slug),
+                Some(expected(by_slug(slug))),
+                "{slug}"
+            );
+        }
+    }
+    drop_database(admin_conn, conn, &db);
+}

@@ -1841,7 +1841,7 @@ pub struct TaskCreateArgs {
     /// file (`-` reads stdin), written with an edit after the create
     #[arg(long, value_name = "FILE")]
     pub content_file: Option<PathBuf>,
-    /// The kind of the task: task|bug|tech_debt|support (defaults to
+    /// The kind of the task: task|bug|tech_debt|support|spike (defaults to
     /// task). The old name --type still works
     #[arg(long = "kind", alias = "type", value_name = "KIND")]
     pub task_type: Option<String>,

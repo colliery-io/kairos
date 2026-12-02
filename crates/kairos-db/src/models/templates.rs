@@ -35,7 +35,7 @@ pub struct Template {
     /// for each type except `document`: a document type is a template.
     pub item_type: String,
     /// The task type of a task template (`task`, `bug`, `tech_debt`,
-    /// `support`); `None` for each other item type.
+    /// `support`, `spike`); `None` for each other item type.
     pub task_type: Option<String>,
     /// When to use the type: one or two sentences for people and agents.
     pub use_when: String,

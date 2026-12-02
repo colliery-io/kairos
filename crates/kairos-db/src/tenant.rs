@@ -161,7 +161,12 @@ INSERT INTO public.system_metadata_definitions (name, slug, field_type) VALUES
     -- `adr_revisit_metadata` adds them to the tenants that exist.
     ('Revisit when', 'revisit_when', 'string'),
     ('Revisit on', 'revisit_on', 'date'),
-    ('Accepted commit', 'accepted_commit', 'string')
+    ('Accepted commit', 'accepted_commit', 'string'),
+    -- KAIROS-T-0797, KAIROS-A-0089: the end of the timebox of research work,
+    -- and the mark of a research initiative. The tenant migration
+    -- `research_metadata` adds them to the tenants that exist.
+    ('Timebox end', 'timebox_end', 'date'),
+    ('Initiative kind', 'initiative_kind', 'enum')
 ON CONFLICT (slug) DO NOTHING;
 
 -- KAIROS-T-0078 entity-type scopes: no rows = applies to all types.
@@ -179,7 +184,10 @@ FROM (VALUES
     ('complexity', 'adr'),
     ('revisit_when', 'adr'),
     ('revisit_on', 'adr'),
-    ('accepted_commit', 'adr')
+    ('accepted_commit', 'adr'),
+    ('timebox_end', 'task'),
+    ('timebox_end', 'initiative'),
+    ('initiative_kind', 'initiative')
 ) AS s(slug, entity_type)
 JOIN public.system_metadata_definitions d ON d.slug = s.slug
 ON CONFLICT DO NOTHING;
@@ -201,7 +209,8 @@ FROM (VALUES
     ('document_type', 'architecture', 2),
     ('document_type', 'charter', 3),
     ('document_type', 'social_contract', 4),
-    ('document_type', 'vision', 5)
+    ('document_type', 'vision', 5),
+    ('initiative_kind', 'research', 0)
 ) AS o(slug, value, position)
 JOIN public.system_metadata_definitions d ON d.slug = o.slug
 ON CONFLICT (metadata_definition_id, value) DO NOTHING;
@@ -228,6 +237,15 @@ FROM (VALUES
 ) AS a(template_slug, def_slug, default_value)
 JOIN public.system_templates t ON t.slug = a.template_slug
 JOIN public.system_metadata_definitions d ON d.slug = a.def_slug
+ON CONFLICT (template_id, metadata_definition_id) DO NOTHING;
+
+-- KAIROS-T-0798, KAIROS-A-0089: the spike template names the end of the
+-- timebox as required. It has no default, so a create stamps no value.
+INSERT INTO public.system_template_metadata (template_id, metadata_definition_id, default_value, required)
+SELECT t.id, d.id, NULL, true
+FROM public.system_templates t
+JOIN public.system_metadata_definitions d ON d.slug = 'timebox_end'
+WHERE t.slug = 'spike'
 ON CONFLICT (template_id, metadata_definition_id) DO NOTHING;
 "#;
 
@@ -436,7 +454,8 @@ pub fn provision_tenant_from(
              SELECT md.id, seo.value, seo.position \
              FROM public.system_metadata_enum_options seo \
              JOIN public.system_metadata_definitions smd ON smd.id = seo.metadata_definition_id \
-             JOIN metadata_definitions md ON md.slug = smd.slug",
+             JOIN metadata_definitions md ON md.slug = smd.slug \
+             ON CONFLICT (metadata_definition_id, value) DO NOTHING",
         )
         .execute(conn)?;
         // KAIROS-T-0078: entity-type scopes travel with the definitions.

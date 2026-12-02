@@ -195,7 +195,7 @@ pub struct CreateDispatchRuleParams {
     pub url: Option<String>,
     /// The name of the new target. Default: "Agent runner".
     pub target_name: Option<String>,
-    /// Only tasks of this type: task | bug | tech_debt | support.
+    /// Only tasks of this type: task | bug | tech_debt | support | spike.
     pub task_type: Option<String>,
     /// Only tasks with this metadata: the slug of a definition. Send it with
     /// `metadata_value`. KAIROS-T-0696: the old name `metadata_slug` is an
@@ -456,7 +456,7 @@ pub struct SearchFilterParams {
     /// Restrict to the items of this repository (slug or UUID): the tasks
     /// that link to it, and the documents and the ADRs that impact it.
     pub repository: Option<String>,
-    /// Restrict to task types: task | bug | tech_debt | support.
+    /// Restrict to task types: task | bug | tech_debt | support | spike.
     pub task_type: Option<Vec<String>>,
     /// Restrict to Planned/Support lanes: planned | support
     /// (KAIROS-T-0077).
@@ -539,7 +539,7 @@ pub struct CreateItemParams {
     /// version 1. Send no content: the create writes the template of the
     /// type and gives it back; fill it in with `update_item` or `edit_item`.
     pub content: Option<String>,
-    /// Tasks only: task | bug | tech_debt | support (default task).
+    /// Tasks only: task | bug | tech_debt | support | spike (default task).
     pub task_type: Option<String>,
     /// Tasks only: the repository the task links to (slug or UUID), of any
     /// team. It does not choose the board.
@@ -1629,8 +1629,8 @@ pub struct SaveTemplateParams {
     /// `initiative`, `task`, `document` (the default) or `adr`. Each type
     /// but `document` has one template. The type does not change later.
     pub item_type: Option<String>,
-    /// A new task template only: the task type, `task`, `bug`, `tech_debt`
-    /// or `support`.
+    /// A new task template only: the task type, `task`, `bug`, `tech_debt`,
+    /// `support` or `spike`.
     pub task_type: Option<String>,
     /// When to use the type: one or two sentences (KAIROS-T-0787).
     pub use_when: Option<String>,
@@ -6002,7 +6002,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Make or change a template, as POST and PATCH /api/templates do. With `template` (slug or UUID), the tool changes it: `name`, `slug`, `content`, `use_when`, `metadata` and `sections` (each replaces the value). With no `template`, it makes one: `name` and `slug` are required; `item_type` (`strategy`, `initiative`, `task`, `document` by default, `adr`) and, for a task, `task_type` (`task`, `bug`, `tech_debt`, `support`) give its type, which does not change later. Each type but `document` has one template: a second one is refused. `metadata` is a list of fields: `definition`, optional `default_value`, `required`. `sections` is a list of typed sections: `heading` (the text, no `#`) and `type` (`free`, `plain` or `ears`); an unknown type is refused. Organization admins only."
+        description = "Make or change a template, as POST and PATCH /api/templates do. With `template` (slug or UUID), the tool changes it: `name`, `slug`, `content`, `use_when`, `metadata` and `sections` (each replaces the value). With no `template`, it makes one: `name` and `slug` are required; `item_type` (`strategy`, `initiative`, `task`, `document` by default, `adr`) and, for a task, `task_type` (`task`, `bug`, `tech_debt`, `support`, `spike`) give its type, which does not change later. Each type but `document` has one template: a second one is refused. `metadata` is a list of fields: `definition`, optional `default_value`, `required`. `sections` is a list of typed sections: `heading` (the text, no `#`) and `type` (`free`, `plain` or `ears`); an unknown type is refused. Organization admins only."
     )]
     pub async fn save_template(
         &self,
@@ -10226,7 +10226,11 @@ fn search_to_core(params: &SearchParams) -> Result<core_search::SearchRequest, A
                         types
                             .iter()
                             .map(|t| {
-                                enum_field(t, "filter.task_type", "task, bug, tech_debt, support")
+                                enum_field(
+                                    t,
+                                    "filter.task_type",
+                                    "task, bug, tech_debt, support, spike",
+                                )
                             })
                             .collect::<Result<Vec<core_search::SearchTaskType>, _>>()
                     })

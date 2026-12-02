@@ -115,7 +115,7 @@ pub enum DispatchCommand {
         /// The id of a webhook target of the board
         #[arg(long)]
         target: String,
-        /// Only tasks of this kind: task, bug, tech_debt or support. The old
+        /// Only tasks of this kind: task, bug, tech_debt, support or spike. The old
         /// name --task-type still works
         #[arg(long = "kind", alias = "task-type", value_name = "KIND")]
         task_type: Option<String>,

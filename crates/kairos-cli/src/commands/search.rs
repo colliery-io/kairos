@@ -42,7 +42,7 @@ pub struct SearchArgs {
     /// that link to it, and the documents and the ADRs that impact it
     #[arg(long, value_name = "REPOSITORY")]
     pub repo: Option<String>,
-    /// The kind of a task, repeatable: task|bug|tech_debt|support. The old
+    /// The kind of a task, repeatable: task|bug|tech_debt|support|spike. The old
     /// name --task-type still works
     #[arg(long = "kind", alias = "task-type", value_name = "KIND")]
     pub task_type: Vec<String>,

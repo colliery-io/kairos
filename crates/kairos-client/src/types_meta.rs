@@ -373,7 +373,7 @@ pub struct Template {
     #[serde(default = "document_item_type")]
     pub item_type: String,
     /// The task type of a task template (`task`, `bug`, `tech_debt`,
-    /// `support`); absent for each other item type.
+    /// `support`, `spike`); absent for each other item type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_type: Option<String>,
     /// When to use the type: one or two sentences (KAIROS-T-0787).
@@ -421,7 +421,7 @@ pub struct TemplateDetail {
     #[serde(default = "document_item_type")]
     pub item_type: String,
     /// The task type of a task template (`task`, `bug`, `tech_debt`,
-    /// `support`); absent for each other item type.
+    /// `support`, `spike`); absent for each other item type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_type: Option<String>,
     /// When to use the type: one or two sentences (KAIROS-T-0787).
@@ -484,7 +484,7 @@ pub struct CreateTemplateRequest {
     #[serde(default = "document_item_type")]
     pub item_type: String,
     /// The task type, for a task template only (`task`, `bug`,
-    /// `tech_debt`, `support`). Not sent when absent.
+    /// `tech_debt`, `support`, `spike`). Not sent when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_type: Option<String>,
     /// When to use the type. Default: empty. Not sent when empty.

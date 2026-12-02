@@ -538,7 +538,7 @@ struct CreateForm {
     complexity: String,
     /// [`NO_BUCKET`] | `tech_debt` | `bug` | `ad_hoc` (KAIROS-T-0587).
     bucket_type: String,
-    /// `task` | `bug` | `tech_debt` | `support`.
+    /// `task` | `bug` | `tech_debt` | `support` | `spike`.
     task_type: String,
     /// `auto` | `planned` | `support`. The request dialog has no control
     /// for it, and [`create_body`] does not read it for a request.
@@ -1259,6 +1259,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                     "bug" => vec![("bug".to_string(), token::BAD)],
                     "tech_debt" => vec![("tech debt".to_string(), token::GOLD)],
                     "support" => vec![("support".to_string(), token::GOLD)],
+                    // KAIROS-A-0089: a research question with a timebox.
+                    "spike" => vec![("spike".to_string(), token::ICE)],
                     _ => Vec::new(),
                 };
                 // KAIROS-T-0362: the chip of a cancelled task, first.
@@ -4280,7 +4282,7 @@ fn CreateItemModal(
                 {matches!(kind, EntityKind::Task).then(|| view! {
                     <Select label="Task type" value=task_type
                         options=vec!["task".into(), "bug".into(), "tech_debt".into(),
-                                     "support".into()]/>
+                                     "support".into(), "spike".into()]/>
                     // KAIROS-T-0077: the Planned/Support lane; "auto"
                     // follows the type (support → Support lane).
                     // COLLIERY-T-0232: a request has no lane to select.
@@ -5237,7 +5239,7 @@ mod tests {
     /// (and for some that it cannot).
     #[test]
     fn a_request_is_always_support_in_the_entry_column() {
-        for task_type in ["task", "bug", "tech_debt", "support"] {
+        for task_type in ["task", "bug", "tech_debt", "support", "spike"] {
             for lane in ["auto", "planned", "support", "", "PLANNED", "c-todo"] {
                 for repository in [NO_REPOSITORY, "payments-api"] {
                     let (column, item) = create_body(

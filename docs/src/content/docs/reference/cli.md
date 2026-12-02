@@ -564,7 +564,7 @@ Options specific to one noun:
 | `initiatives` | `--complexity <COMPLEXITY>` | `xs` \| `s` \| `m` \| `l` \| `xl` | none | T-shirt sizing. [`initiatives complexity`](#initiatives-complexity) changes it later. |
 | `initiatives` | `--bucket-type <KIND>` | `tech_debt` \| `bug` \| `ad_hoc` | none | Marks the initiative as a bucket of this kind. |
 | `initiatives` | `--parent <STRATEGY>` | short code | none | The parent strategy. Kairos writes the initiative and the `parent` edge in one transaction: a refused parent leaves no initiative (KAIROS-T-0572). |
-| `tasks` | `--kind <KIND>` | `task` \| `bug` \| `tech_debt` \| `support` | `task` | The kind of the task. The old name `--type` still works. |
+| `tasks` | `--kind <KIND>` | `task` \| `bug` \| `tech_debt` \| `support` \| `spike` | `task` | The kind of the task. The old name `--type` still works. |
 | `tasks` | `--work-class <WORK_CLASS>` | `planned` \| `support` | `support` for support-type tasks, `planned` otherwise; always `support` on a board that the caller does not manage | Planned/Support lane. On a board that the caller does not manage, `planned` is refused with 403. |
 | `tasks` | `--from-team <TEAM>` | slug or UUID | none | The team that sends the task. When it is not the team of the board, the task is a request: entry column, support lane, also for a manager of the board. With it, `planned` and a column other than the entry column are refused with 422. Kairos does not keep it on the task: name the sending team in the body. |
 | `tasks` | `--team <TEAM>` | slug or UUID | none | Team. Without `--board`, the task goes to the delivery board of this team. With `--board`, it must be the team of that board. |
@@ -1423,7 +1423,7 @@ Filters:
 | `--column <COLUMN>` | name or UUID | none | Restrict to items in this column. A name needs `--board`; an unknown name is refused with the columns of the board (KAIROS-T-0552). |
 | `--team <TEAM>` | slug or UUID | none | Restrict to tasks assigned to this team. |
 | `--repo <REPOSITORY>` | slug or UUID | none | Restrict to the items of this repository: the tasks that link to it, and the documents and the ADRs that impact it. |
-| `--kind <KIND>` | `task` \| `bug` \| `tech_debt` \| `support` | all | The kind of a task. Repeatable. The old name `--task-type` still works. |
+| `--kind <KIND>` | `task` \| `bug` \| `tech_debt` \| `support` \| `spike` | all | The kind of a task. Repeatable. The old name `--task-type` still works. |
 | `--work-class <WORK_CLASS>` | `planned` \| `support` | all | Lane filter. Repeatable. |
 | `--is-bucket <BOOL>` | `true` \| `false` | both | Restrict to bucket or non-bucket initiatives. |
 | `--metadata <KEY=VALUE>` | `slug=value` | none | Metadata condition. Repeatable. Values support trailing-`*` globs, e.g. `component=auth*`. |
@@ -1687,7 +1687,7 @@ nothing and exit 1.
 | `--trigger <TRIGGER>` | string | `entered_column` | `entered_column`: a task enters the column. `unblocked`: the last open blocker of a task closes (the event `task.unblocked`). |
 | `--column <COLUMN>` | name or UUID | required for `entered_column` | The column. For `unblocked`, the column the task must be in; with none, each column that is not done. |
 | `--target <TARGET>` | UUID | required | A target of the board. |
-| `--kind <KIND>` | string | none | Only tasks of this kind: `task`, `bug`, `tech_debt` or `support`. The old name `--task-type` still works. |
+| `--kind <KIND>` | string | none | Only tasks of this kind: `task`, `bug`, `tech_debt`, `support` or `spike`. The old name `--task-type` still works. |
 | `--metadata <SLUG=VALUE>` | string | none | Only tasks with this metadata value, for example `priority=high`. |
 | `--repo <REPOSITORY>` | slug or UUID | none | Only tasks of this repository. The old name `--repository` still works. |
 
@@ -2641,7 +2641,7 @@ kairos templates delete <TEMPLATE> --confirm [OPTIONS]
 | `--name <NAME>` | string | required on `create` | The name. |
 | `--slug <SLUG>` | string | required on `create` | The slug. |
 | `--item-type <TYPE>` | string | `document` | On `create`: `strategy`, `initiative`, `task`, `document` or `adr`. Each type but `document` has one template; a second one is refused. The type does not change later. |
-| `--task-type <TYPE>` | string | none | On `create` of a task template: `task`, `bug`, `tech_debt` or `support`. |
+| `--task-type <TYPE>` | string | none | On `create` of a task template: `task`, `bug`, `tech_debt`, `support` or `spike`. |
 | `--use-when <TEXT>` | string | empty | When to use the type: one or two sentences. Agents get it at the start of a session. |
 | `--content <TEXT>` | string | empty | The markdown of a new item of the template: a create of the type writes it as version 1. |
 | `--field <FIELD>` | string | none | A metadata field: `SLUG`, `SLUG=DEFAULT`, `SLUG!` or `SLUG=DEFAULT!`. The `!` makes the field required. Repeat it. On `update`, the values replace the list. |

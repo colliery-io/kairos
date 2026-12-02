@@ -82,7 +82,7 @@ pub struct Delivery {
 }
 
 /// The task types of a rule; the first is no filter.
-const TASK_TYPES: [&str; 5] = ["any type", "task", "bug", "tech_debt", "support"];
+const TASK_TYPES: [&str; 6] = ["any type", "task", "bug", "tech_debt", "support", "spike"];
 
 /// The triggers of a rule, in words: the first is `entered_column`.
 const TRIGGERS: [&str; 2] = ["enters the column", "is unblocked"];

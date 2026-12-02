@@ -12,6 +12,10 @@
 //!   the content of [`DefaultTemplate::replaces`] (nobody changed it) gets the
 //!   new content; a changed one stays; a missing type is added. The tests of
 //!   this module check that the migrations have the same text as the files.
+//! - The templates of research work (KAIROS-T-0798: `spike`,
+//!   `research_brief`, `research_findings`) are in the migrations
+//!   `system_research_templates` (public) and `research_templates` (tenant),
+//!   which add them where they are missing.
 
 /// One default template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +36,7 @@ pub struct DefaultTemplate {
 }
 
 /// The default templates, in the order of the list of the web.
-pub const DEFAULT_TEMPLATES: [DefaultTemplate; 18] = [
+pub const DEFAULT_TEMPLATES: [DefaultTemplate; 21] = [
     DefaultTemplate {
         slug: "task",
         name: "Task",
@@ -67,6 +71,16 @@ pub const DEFAULT_TEMPLATES: [DefaultTemplate; 18] = [
         task_type: Some("support"),
         use_when: "Use when a person or a team asks for help, and nobody has decided what to do yet.",
         content: include_str!("../default_templates/support.md"),
+        replaces: None,
+    },
+    // KAIROS-T-0798, KAIROS-A-0089: a research question with a timebox.
+    DefaultTemplate {
+        slug: "spike",
+        name: "Spike",
+        item_type: "task",
+        task_type: Some("spike"),
+        use_when: "Use when the team must answer a question before it can design or plan the work. The work has a timebox.",
+        content: include_str!("../default_templates/spike.md"),
         replaces: None,
     },
     DefaultTemplate {
@@ -156,6 +170,25 @@ pub const DEFAULT_TEMPLATES: [DefaultTemplate; 18] = [
         content: include_str!("../default_templates/postmortem.md"),
         replaces: None,
     },
+    // KAIROS-T-0798: the documents of research work.
+    DefaultTemplate {
+        slug: "research_brief",
+        name: "Research Brief",
+        item_type: "document",
+        task_type: None,
+        use_when: "Use when research is large, or when one team asks a different team for an answer. Write it before the work starts.",
+        content: include_str!("../default_templates/research_brief.md"),
+        replaces: None,
+    },
+    DefaultTemplate {
+        slug: "research_findings",
+        name: "Research Findings",
+        item_type: "document",
+        task_type: None,
+        use_when: "Use when research is done. Give the answer first, then how sure the team is and what the answer changes.",
+        content: include_str!("../default_templates/research_findings.md"),
+        replaces: None,
+    },
     DefaultTemplate {
         slug: "team_charter",
         name: "Team Charter",
@@ -233,6 +266,34 @@ mod tests {
         "../migrations/public/2026-11-25-000200_system_templates_with_guidance/up.sql"
     );
 
+    const TENANT_RESEARCH_UP: &str =
+        include_str!("../migrations/tenant/2026-12-01-000300_research_templates/up.sql");
+    const PUBLIC_RESEARCH_UP: &str =
+        include_str!("../migrations/public/2026-12-01-000200_system_research_templates/up.sql");
+
+    /// The templates of KAIROS-T-0798 are in the new migrations only: the
+    /// released ones do not change.
+    #[test]
+    fn the_research_templates_are_in_their_own_migrations() {
+        for slug in ["spike", "research_brief", "research_findings"] {
+            let template = DEFAULT_TEMPLATES
+                .iter()
+                .find(|t| t.slug == slug)
+                .expect("a default template");
+            let content = sql_literal(template.content);
+            for (name, old, new) in [
+                ("tenant", TENANT_UP, TENANT_RESEARCH_UP),
+                ("public", PUBLIC_UP, PUBLIC_RESEARCH_UP),
+            ] {
+                assert!(new.contains(&content), "{name}: {slug} is in the new one");
+                assert!(
+                    !old.contains(&content),
+                    "{name}: {slug} is not in the old one"
+                );
+            }
+        }
+    }
+
     /// One template for each fixed type, and each fixed type has one.
     #[test]
     fn each_fixed_type_has_one_template() {
@@ -241,6 +302,7 @@ mod tests {
             ("task", Some("bug")),
             ("task", Some("tech_debt")),
             ("task", Some("support")),
+            ("task", Some("spike")),
             ("initiative", None),
             ("strategy", None),
             ("adr", None),
@@ -322,13 +384,16 @@ mod tests {
     }
 
     /// The migrations have the text of the files: a change of a file needs
-    /// a new migration (the old ones are released and do not change).
+    /// a new migration (the old ones are released and do not change). A
+    /// template of KAIROS-T-0798 is in the migrations `research_templates`.
     #[test]
     fn the_migrations_have_the_text_of_the_files() {
+        let tenant = format!("{TENANT_UP}{TENANT_RESEARCH_UP}");
+        let public = format!("{PUBLIC_UP}{PUBLIC_RESEARCH_UP}");
         for template in DEFAULT_TEMPLATES {
             let content = sql_literal(template.content);
             let use_when = sql_literal(template.use_when);
-            for (name, migration) in [("tenant", TENANT_UP), ("public", PUBLIC_UP)] {
+            for (name, migration) in [("tenant", tenant.as_str()), ("public", public.as_str())] {
                 assert!(
                     migration.contains(&content),
                     "{name} migration: the content of {}",

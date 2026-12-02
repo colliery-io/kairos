@@ -136,6 +136,8 @@ text_enum! {
         Bug => "bug",
         TechDebt => "tech_debt",
         Support => "support",
+        // KAIROS-A-0089: a research question with a timebox.
+        Spike => "spike",
     }
 }
 
@@ -352,7 +354,7 @@ mod tests {
 
     #[test]
     fn task_type_round_trip_and_rejection() {
-        assert_text_enum!(TaskType, ["task", "bug", "tech_debt", "support"]);
+        assert_text_enum!(TaskType, ["task", "bug", "tech_debt", "support", "spike"]);
     }
 
     #[test]

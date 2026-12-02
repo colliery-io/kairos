@@ -155,6 +155,7 @@ test('requests: a member who does not manage a delivery board sends a request to
       'bug',
       'tech_debt',
       'support',
+      'spike',
     ]);
     const picker = modal.locator('[data-testid="create-repository"] select');
     await expect(picker).toBeVisible();

@@ -72,6 +72,7 @@ export default defineConfig({
 							items: [
 								page('how-to/set-up-a-board', 'Set up a board'),
 								page('how-to/move-work-between-boards', 'Move work between boards'),
+								page('how-to/track-research-with-a-spike', 'Track research work with a spike'),
 								page('how-to/wind-down-a-team', 'Wind down a team'),
 								page('how-to/find-archived-work', 'Find archived work'),
 								page('how-to/read-your-notifications', 'Read your notifications'),

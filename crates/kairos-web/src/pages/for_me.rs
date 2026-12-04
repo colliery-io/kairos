@@ -1,12 +1,13 @@
 //! The "for me" page at `/` (KAIROS-T-0490, COLLIERY-I-0624): the work of
 //! the signed-in person, from `GET /api/me/work`.
 //!
-//! Two lanes: Initiatives (the strategies and the initiatives that the
-//! person owns) and Tasks (the tasks that the person or an agent key of the
+//! Three lanes: Initiatives (the strategies and the initiatives that the
+//! person owns), Tasks (the tasks that the person or an agent key of the
 //! person claims, the tasks under the initiatives of the person, and the
-//! tasks that these block). Each lane has three columns: Todo, Active and
-//! Blocked. The server decides the state of each item; the page only puts
-//! each card in its column.
+//! tasks that these block) and Created by me (KAIROS-T-0804: the items
+//! that the person created; collapsed when the page loads). Each lane has
+//! three columns: Todo, Active and Blocked. The server decides the state
+//! of each item; the page only puts each card in its column.
 //!
 //! A card links to its item, and names its board, its claimant or owner,
 //! and its open blockers. The page reads the work again on each item event
@@ -72,6 +73,9 @@ pub struct WorkItem {
 pub struct MyWork {
     pub initiatives: Vec<WorkItem>,
     pub tasks: Vec<WorkItem>,
+    /// KAIROS-T-0804: absent from the answer of a stand-up.
+    #[serde(default)]
+    pub created: Vec<WorkItem>,
 }
 
 const WORK: &str = "/api/me/work";
@@ -186,22 +190,58 @@ fn WorkCard(item: WorkItem) -> impl IntoView {
 }
 
 /// One lane: a heading and the three columns of [`COLUMNS`].
+///
+/// With `open`, the heading is a button that opens and closes the lane
+/// (KAIROS-T-0804). The page holds the signal, so the lane stays open or
+/// closed when the page reads the work again.
 #[component]
 pub(super) fn WorkLane(
     #[prop(into)] title: String,
     testid: &'static str,
     items: Vec<WorkItem>,
+    #[prop(optional)] open: Option<RwSignal<bool>>,
 ) -> impl IntoView {
     let count = items.len();
     let columns = columns_of(&items);
+    let shown = move || open.is_none_or(|open| open.get());
+    let heading = match open {
+        None => view! {
+            <Group gap="xs">
+                <Text bright=true bold=true>{title}</Text>
+                <Text dimmed=true size="xs">{count.to_string()}</Text>
+            </Group>
+        }
+        .into_any(),
+        Some(open) => {
+            let label = StoredValue::new(title.clone());
+            view! {
+                <button
+                    type="button"
+                    class="kairos-board__lane-toggle"
+                    data-testid="lane-toggle"
+                    aria-expanded=move || open.get().to_string()
+                    aria-label=move || {
+                        let verb = if open.get() { "Collapse" } else { "Expand" };
+                        format!("{verb} the lane {}", label.get_value())
+                    }
+                    on:click=move |_| open.update(|o| *o = !*o)
+                >
+                    <Group gap="xs">
+                        <span aria-hidden="true">{move || if open.get() { "▾" } else { "▸" }}</span>
+                        <Text bright=true bold=true>{title}</Text>
+                        <Text dimmed=true size="xs">{count.to_string()}</Text>
+                    </Group>
+                </button>
+            }
+            .into_any()
+        }
+    };
     view! {
-        <section data-testid=testid>
+        <section data-testid=testid data-open=move || shown().to_string()>
             <Stack gap="xs">
-                <Group gap="xs">
-                    <Text bright=true bold=true>{title}</Text>
-                    <Text dimmed=true size="xs">{count.to_string()}</Text>
-                </Group>
-                <div class="kairos-board">
+                {heading}
+                <div class="kairos-board"
+                    style:display=move || if shown() { "" } else { "none" }>
                     {COLUMNS.iter().zip(columns).map(|((state, heading), cards)| {
                         let size = cards.len().to_string();
                         view! {
@@ -320,25 +360,42 @@ pub fn ForMePage() -> impl IntoView {
     let live_guard: StoredValue<Option<super::boards::live::LiveBoardGuard>, LocalStorage> =
         StoredValue::new_local(Some(guard));
     on_cleanup(move || live_guard.set_value(None));
+    // KAIROS-T-0804: the lane "Created by me" is closed when the page
+    // loads. The page holds the state, so a read of the work keeps it.
+    let created_open = RwSignal::new(false);
 
     view! {
         <PageHeader title="For me" sub="The initiatives that you own, and the tasks that you or \
                                         your agents claim, the tasks under your initiatives, and \
-                                        the tasks that these block. Done items do not show."/>
+                                        the tasks that these block. Also the items that you \
+                                        created. Done items do not show."/>
         <div data-testid="for-me">
             {move || match my_work.get() {
                 None => view! { <Loading/> }.into_any(),
                 Some(Err(error)) => view! {
                     <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                 }.into_any(),
+                // The items that the person created are not work that the
+                // person holds: with no initiative and no task, the page
+                // says so, and the lane "Created by me" still shows.
                 Some(Ok(work)) if work.initiatives.is_empty() && work.tasks.is_empty() => {
-                    view! { <NoWork/> }.into_any()
+                    view! {
+                        <Stack gap="lg">
+                            <NoWork/>
+                            {(!work.created.is_empty()).then(|| view! {
+                                <WorkLane title="Created by me" testid="for-me-created"
+                                    items=work.created open=created_open/>
+                            })}
+                        </Stack>
+                    }.into_any()
                 }
                 Some(Ok(work)) => view! {
                     <Stack gap="lg">
                         <WorkLane title="Initiatives" testid="for-me-initiatives"
                             items=work.initiatives/>
                         <WorkLane title="Tasks" testid="for-me-tasks" items=work.tasks/>
+                        <WorkLane title="Created by me" testid="for-me-created"
+                            items=work.created open=created_open/>
                     </Stack>
                 }.into_any(),
             }}

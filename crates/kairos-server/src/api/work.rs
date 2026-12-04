@@ -54,12 +54,18 @@ pub(crate) fn work_for(
     to_wire(conn, work)
 }
 
-/// The two lanes as the wire type, with the names of the people. One query.
+/// The lanes as the wire type, with the names of the people. One query.
 pub(crate) fn to_wire(
     conn: &mut diesel::pg::PgConnection,
     work: my_work::MyWork,
 ) -> Result<MyWork, ApiError> {
-    let names = names_of(conn, work.initiatives.iter().chain(work.tasks.iter()))?;
+    let names = names_of(
+        conn,
+        work.initiatives
+            .iter()
+            .chain(work.tasks.iter())
+            .chain(work.created.iter()),
+    )?;
     Ok(MyWork {
         initiatives: work
             .initiatives
@@ -68,6 +74,11 @@ pub(crate) fn to_wire(
             .collect(),
         tasks: work
             .tasks
+            .into_iter()
+            .map(|item| item_to_wire(item, &names))
+            .collect(),
+        created: work
+            .created
             .into_iter()
             .map(|item| item_to_wire(item, &names))
             .collect(),
@@ -306,7 +317,7 @@ pub(crate) async fn get_standup_unclaimed(
     Ok(Json(work))
 }
 
-/// The work of the caller, in two lanes.
+/// The work of the caller, in three lanes.
 ///
 /// - Initiatives: the strategies and the initiatives that the caller owns.
 /// - Tasks: the claims of the caller and of the agent keys of the caller.
@@ -320,7 +331,7 @@ pub(crate) async fn get_standup_unclaimed(
     path = "/api/me/work",
     tag = "me",
     responses(
-        (status = 200, description = "The two lanes of the work of the caller", body = MyWork),
+        (status = 200, description = "The lanes of the work of the caller", body = MyWork),
         (status = 401, description = "Missing/invalid token", body = kairos_client::types::ErrorEnvelope),
         (status = 403, description = "Not a member of the organization", body = kairos_client::types::ErrorEnvelope),
     ),
@@ -375,7 +386,11 @@ fn item_line(item: &WorkItem) -> String {
 /// The work as text: each lane, then each state, then each item.
 pub(crate) fn render_text(work: &MyWork) -> String {
     let mut out = String::from("# Your work\n");
-    for (lane, items) in [("Initiatives", &work.initiatives), ("Tasks", &work.tasks)] {
+    for (lane, items) in [
+        ("Initiatives", &work.initiatives),
+        ("Tasks", &work.tasks),
+        ("Created by me", &work.created),
+    ] {
         out.push_str(&format!("\n## {lane} ({})\n", items.len()));
         if items.is_empty() {
             out.push_str("(none)\n");

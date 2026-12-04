@@ -3561,7 +3561,7 @@ impl KairosMcp {
 
     // KAIROS-T-0489: the work of the person of the key.
     #[tool(
-        description = "Your work, in two lanes. Initiatives: the strategies and initiatives you own. Tasks: the tasks you or your agent keys claim, the Todo, Active and Blocked tasks under initiatives you own (claimed by anyone or nobody), and the tasks these block. Each item has a state (Todo, Active, Blocked), its board and column, its claimant or owner, and its open blockers. Done items are not shown. `search` with `claimed_by`, `owned_by` or `created_by` finds more."
+        description = "Your work, in three lanes. Initiatives: the strategies and initiatives you own. Tasks: the tasks you or your agent keys claim, the Todo, Active and Blocked tasks under initiatives you own (claimed by anyone or nobody), and the tasks these block. Created by me: the strategies, initiatives and tasks you or your agent keys created, whoever owns or claims them; an item can also be in a different lane. Each item has a state (Todo, Active, Blocked), its board and column, its claimant or owner, and its open blockers. Done items are not shown. `search` with `claimed_by`, `owned_by` or `created_by` finds more."
     )]
     pub async fn my_work(
         &self,

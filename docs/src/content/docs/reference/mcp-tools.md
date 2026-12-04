@@ -218,13 +218,16 @@ Refuses: `VALIDATION` for a `board_level` outside that vocabulary.
 
 ### `my_work`
 
-Your work, in two lanes. The web page at `/` and `kairos me` show the same
+Your work, in three lanes. The web page at `/` and `kairos me` show the same
 work. REST: `GET /api/me/work`.
 
 - Initiatives: the strategies and the initiatives that you own.
 - Tasks: the tasks that you or your agent keys claim. The tasks in Todo,
   Active or Blocked under an initiative that you own, claimed by anyone or by
   nobody. The tasks that one of these tasks blocks.
+- Created by me: the strategies, the initiatives and the tasks that you or
+  your agent keys created, whoever owns or claims them. An item can be in
+  this lane and in a different lane.
 
 Each item has a state: Todo, Active or Blocked. An item with an open blocker
 has the state Blocked. An item in a column named Blocked has it too. An open
@@ -250,6 +253,11 @@ item is in your work. The tool does not show an item in a done column.
 ### Blocked
 - WEB-T-0013 — Receipt (web / Todo; no claim) [under_my_initiative, blocked_by_my_work]
   blocked by WEB-T-0012 — Card form
+
+## Created by me (1)
+
+### Active
+- WEB-T-0012 — Card form (web / Active; claimed by Robin (agent)) [claimed, created]
 ```
 
 No arguments.

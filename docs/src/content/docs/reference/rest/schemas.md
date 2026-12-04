@@ -2055,6 +2055,7 @@ An agent key that the caller muted (KAIROS-T-0737).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `created` | array of [`WorkItem`](#workitem) | no | The strategies, the initiatives and the tasks that the caller (or an agent key of the caller) created, whoever owns or claims them, by short code (KAIROS-T-0804). An item can also be in a different lane. Empty in the work of a stand-up, and absent from the answer of an older server. |
 | `initiatives` | array of [`WorkItem`](#workitem) | yes | The strategies and the initiatives that the caller owns, by short code. |
 | `tasks` | array of [`WorkItem`](#workitem) | yes | The tasks that the caller (or an agent key of the caller) has the claim on; the tasks in Todo, Active or Blocked under an initiative that the caller owns; and the tasks that one of these blocks. By short code. |
 
@@ -3844,7 +3845,7 @@ One item of the work. No item is in a done column.
 | `entity_type` | `string` | yes | `strategy`, `initiative` or `task`. |
 | `id` | `string` | yes | Entity id (UUID). |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |
-| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `under_my_initiative`, `blocked_by_my_work`, and `unclaimed` (the last stop of a stand-up). |
+| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `under_my_initiative`, `blocked_by_my_work`, `created`, and `unclaimed` (the last stop of a stand-up). |
 | `short_code` | `string` | yes |  |
 | `state` | `string` | yes | `todo`, `active` or `blocked`. Blocked: the item has an open blocker, or it is in a column named Blocked. |
 | `title` | `string` | yes |  |

@@ -56,7 +56,11 @@ fn holder(item: &WorkItem) -> String {
 /// state.
 pub fn render(work: &MyWork) -> String {
     let mut out = String::new();
-    for (lane, items) in [("Initiatives", &work.initiatives), ("Tasks", &work.tasks)] {
+    for (lane, items) in [
+        ("Initiatives", &work.initiatives),
+        ("Tasks", &work.tasks),
+        ("Created by me", &work.created),
+    ] {
         out.push_str(&format!("{lane} ({}):\n", items.len()));
         if items.is_empty() {
             out.push_str("  (none)\n");
@@ -140,8 +144,10 @@ mod tests {
         let text = render(&MyWork {
             initiatives: Vec::new(),
             tasks: vec![active, blocked],
+            created: Vec::new(),
         });
         assert!(text.contains("Initiatives (0):\n  (none)\n"), "{text}");
+        assert!(text.contains("Created by me (0):\n  (none)\n"), "{text}");
         let active_at = text.find("  Active:").expect("Active");
         let blocked_at = text.find("  Blocked:").expect("Blocked");
         assert!(active_at < blocked_at, "{text}");

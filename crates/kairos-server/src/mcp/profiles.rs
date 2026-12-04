@@ -17,7 +17,7 @@ use rmcp::model::Tool;
 pub(super) const WORK: [&str; 52] = [
     "whoami",
     "my_boards",
-    // KAIROS-T-0489: the work of the person, in two lanes.
+    // KAIROS-T-0489: the work of the person, in three lanes.
     "my_work",
     "board_items",
     "search",

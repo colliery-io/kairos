@@ -1322,12 +1322,16 @@ source has no such edge, or no reference with that URI.
 
 ### `kairos me`
 
-Your work has two lanes: the initiatives that you own, and your tasks. Your
-tasks are:
+Your work has three lanes: the initiatives that you own, your tasks, and the
+items that you created. Your tasks are:
 
 - the tasks that you or your agent keys claim;
 - the tasks in Todo, Active or Blocked under an initiative that you own;
 - the tasks that one of these tasks blocks.
+
+The lane "Created by me" shows the strategies, the initiatives and the tasks
+that you or your agent keys created. It shows them if another person owns or
+claims them. An item can be in this lane and in a different lane.
 
 Each lane shows the items in three groups: Todo, Active and Blocked. An item
 with an open blocker goes in Blocked. An item in a column named Blocked goes

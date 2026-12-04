@@ -1,7 +1,7 @@
 //! The work of a person (KAIROS-T-0489, COLLIERY-I-0624): one query for the
 //! "for me" page, the MCP tool `my_work` and the CLI `kairos me`.
 //!
-//! # The two lanes
+//! # The lanes
 //!
 //! - **Initiatives**: the strategies and the initiatives that the person
 //!   owns (`item_owners`).
@@ -13,6 +13,10 @@
 //!     anyone or by nobody;
 //!   - the tasks that one of the tasks above blocks (a `blocks` edge from
 //!     it), in any column that is not done.
+//! - **Created** (KAIROS-T-0804): the strategies, the initiatives and the
+//!   tasks that the person created, whoever owns or claims them. An item
+//!   that an agent key of the person created names the person as its
+//!   creator, so it counts. An item can also be in a different lane.
 //!
 //! An item in a done column (`board_columns.is_done`) or archived is not in
 //! the work. A cancelled task is in a done column.
@@ -103,6 +107,8 @@ pub enum WorkReason {
     BlockedByMyWork,
     /// The stand-up: a task of the team that no one claims.
     Unclaimed,
+    /// The person (or an agent key of the person) created the item.
+    Created,
 }
 
 impl WorkReason {
@@ -114,6 +120,7 @@ impl WorkReason {
             WorkReason::UnderMyInitiative => "under_my_initiative",
             WorkReason::BlockedByMyWork => "blocked_by_my_work",
             WorkReason::Unclaimed => "unclaimed",
+            WorkReason::Created => "created",
         }
     }
 }
@@ -151,13 +158,16 @@ pub struct WorkItem {
     pub blockers: Vec<Blocker>,
 }
 
-/// The work of a person: the two lanes, each by short code.
+/// The work of a person: the lanes, each by short code.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MyWork {
     /// The strategies and the initiatives that the person owns.
     pub initiatives: Vec<WorkItem>,
     /// The tasks of the person (module docs).
     pub tasks: Vec<WorkItem>,
+    /// The items that the person created (module docs). Empty in the work
+    /// of a stand-up.
+    pub created: Vec<WorkItem>,
 }
 
 /// A row of [`cards`]: an item with its board and column.
@@ -313,6 +323,19 @@ fn in_flight(card: &CardRow) -> bool {
         || named(&card.column_name, "Blocked")
 }
 
+/// The live strategies, initiatives and tasks that `user` created. One
+/// query.
+fn created_by(conn: &mut PgConnection, user: Uuid) -> Result<Vec<Uuid>, DieselError> {
+    let rows: Vec<IdRow> = sql_query(
+        "SELECT id FROM strategies WHERE created_by = $1 AND deleted_at IS NULL \
+         UNION ALL SELECT id FROM initiatives WHERE created_by = $1 AND deleted_at IS NULL \
+         UNION ALL SELECT id FROM tasks WHERE created_by = $1 AND deleted_at IS NULL",
+    )
+    .bind::<SqlUuid, _>(user)
+    .load(conn)?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
+}
+
 /// The work of `user` (module docs). A fixed number of queries, whatever
 /// the size of the work.
 pub fn my_work(conn: &mut PgConnection, user: Uuid) -> Result<MyWork, DieselError> {
@@ -380,9 +403,27 @@ pub fn my_work(conn: &mut PgConnection, user: Uuid) -> Result<MyWork, DieselErro
         }
     }
 
+    // The items that the person created. An item can be in a different
+    // lane too: this lane gets its own copy of the reasons, and only this
+    // lane says `created`.
+    let created_ids = created_by(conn, user)?;
+    let created_cards = cards(conn, &created_ids)?;
+    let mut created_reasons = reasons.clone();
+    for card in &created_cards {
+        created_reasons
+            .entry(card.id)
+            .or_default()
+            .insert(WorkReason::Created);
+    }
+
     let initiatives = assemble(conn, owned_cards, &mut reasons)?;
     let tasks = assemble(conn, task_cards, &mut reasons)?;
-    Ok(MyWork { initiatives, tasks })
+    let created = assemble(conn, created_cards, &mut created_reasons)?;
+    Ok(MyWork {
+        initiatives,
+        tasks,
+        created,
+    })
 }
 
 /// The cards as items of the work, sorted by short code: their blockers,
@@ -515,7 +556,11 @@ fn stop_work(
 
     let initiatives = assemble(conn, initiative_cards, &mut reasons)?;
     let tasks = assemble(conn, task_cards, &mut reasons)?;
-    Ok(MyWork { initiatives, tasks })
+    Ok(MyWork {
+        initiatives,
+        tasks,
+        created: Vec::new(),
+    })
 }
 
 #[derive(QueryableByName)]

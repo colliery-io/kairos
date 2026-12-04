@@ -6,7 +6,9 @@
 //      the card shows the blocker;
 //   3. a task that alice claims over the API shows with no reload (live
 //      refresh on item events);
-//   4. a card opens its item; the "For me" link of the top bar comes back.
+//   4. a card opens its item; the "For me" link of the top bar comes back;
+//   5. KAIROS-T-0804: the lane "Created by me" is closed at load, and its
+//      header opens and closes it.
 //
 // The tasks are new for each run (timestamped titles), so a retry starts
 // clean.
@@ -65,7 +67,10 @@ test('the For me page shows the work of alice, live', async ({ page }) => {
     relationship: 'blocks',
   });
 
-  const card = (code: string) => page.locator(`[data-testid="work-card"][data-code="${code}"]`);
+  // KAIROS-T-0804: a task of alice is also in the lane "Created by me", so
+  // a card is read in the Tasks lane.
+  const card = (code: string) =>
+    page.locator(`[data-testid="for-me-tasks"] [data-testid="work-card"][data-code="${code}"]`);
   const column = (state: string) =>
     page.locator(`[data-testid="for-me-tasks"] [data-column="${state}"]`);
 
@@ -123,6 +128,10 @@ test('a person with no work gets the empty For me page', async ({ page }) => {
   }
   const left = await work();
   expect(left.initiatives.length + left.tasks.length, JSON.stringify(left)).toBe(0);
+  // KAIROS-T-0804: earlier specs leave items that carol created. They are
+  // not work that she holds: the page is still empty, with the lane
+  // "Created by me" under the message, closed.
+  const created: number = (left.created ?? []).length;
 
   await page.goto('/');
   await page.waitForSelector('#login', { timeout: 30_000 });
@@ -133,4 +142,43 @@ test('a person with no work gets the empty For me page', async ({ page }) => {
     'You have no work in Kairos now.',
     { timeout: 30_000 },
   );
+  const lane = page.locator('[data-testid="for-me-created"]');
+  if (created > 0) {
+    await expect(lane).toHaveAttribute('data-open', 'false');
+  } else {
+    await expect(lane).toHaveCount(0);
+  }
+});
+
+// KAIROS-T-0804: the lane "Created by me" holds what alice created, also a
+// task in a different lane; it is closed when the page loads, and its
+// header opens and closes it.
+test('the For me page has a closed lane of the items that alice created', async ({ page }) => {
+  const alice = await mintToken();
+  const board = await loadBoard(GUI, alice, (b) => b.slug === 'platform-delivery');
+  const todo = board.columnId.get('Todo');
+  const active = board.columnId.get('Active');
+  if (!todo || !active) throw new Error('platform-delivery has no Todo or Active column');
+  const run = Date.now();
+  const claimed = await task(alice, board.id, `E2E created claimed ${run}`, [todo, active]);
+  const backlog = await task(alice, board.id, `E2E created backlog ${run}`, []);
+
+  await login(page);
+  const lane = page.locator('[data-testid="for-me-created"]');
+  const toggle = lane.locator('[data-testid="lane-toggle"]');
+  await expect(lane).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(lane.locator(`[data-code="${backlog}"]`)).toBeHidden();
+
+  await toggle.click();
+  await expect(lane).toHaveAttribute('data-open', 'true');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(lane.locator(`[data-code="${backlog}"]`)).toBeVisible();
+  await expect(lane.locator(`[data-code="${claimed}"]`)).toBeVisible();
+  await expect(
+    page.locator(`[data-testid="for-me-tasks"] [data-code="${claimed}"]`),
+  ).toBeVisible();
+
+  await toggle.click();
+  await expect(lane).toHaveAttribute('data-open', 'false');
 });

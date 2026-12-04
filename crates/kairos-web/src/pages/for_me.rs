@@ -375,10 +375,19 @@ pub fn ForMePage() -> impl IntoView {
                 Some(Err(error)) => view! {
                     <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                 }.into_any(),
-                Some(Ok(work)) if work.initiatives.is_empty()
-                    && work.tasks.is_empty()
-                    && work.created.is_empty() => {
-                    view! { <NoWork/> }.into_any()
+                // The items that the person created are not work that the
+                // person holds: with no initiative and no task, the page
+                // says so, and the lane "Created by me" still shows.
+                Some(Ok(work)) if work.initiatives.is_empty() && work.tasks.is_empty() => {
+                    view! {
+                        <Stack gap="lg">
+                            <NoWork/>
+                            {(!work.created.is_empty()).then(|| view! {
+                                <WorkLane title="Created by me" testid="for-me-created"
+                                    items=work.created open=created_open/>
+                            })}
+                        </Stack>
+                    }.into_any()
                 }
                 Some(Ok(work)) => view! {
                     <Stack gap="lg">

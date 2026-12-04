@@ -22,6 +22,13 @@ pub struct MyWork {
     /// that the caller owns; and the tasks that one of these blocks. By
     /// short code.
     pub tasks: Vec<WorkItem>,
+    /// The strategies, the initiatives and the tasks that the caller (or an
+    /// agent key of the caller) created, whoever owns or claims them, by
+    /// short code (KAIROS-T-0804). An item can also be in a different lane.
+    /// Empty in the work of a stand-up, and absent from the answer of an
+    /// older server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub created: Vec<WorkItem>,
 }
 
 /// One item of the work. No item is in a done column.
@@ -37,8 +44,8 @@ pub struct WorkItem {
     /// blocker, or it is in a column named Blocked.
     pub state: String,
     /// Why the item is in the work: `owned`, `claimed`,
-    /// `under_my_initiative`, `blocked_by_my_work`, and `unclaimed` (the
-    /// last stop of a stand-up).
+    /// `under_my_initiative`, `blocked_by_my_work`, `created`, and
+    /// `unclaimed` (the last stop of a stand-up).
     pub reasons: Vec<String>,
     /// The board of the item.
     pub board: WorkBoard,

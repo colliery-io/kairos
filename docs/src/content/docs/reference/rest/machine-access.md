@@ -241,7 +241,7 @@ its person.
 
 ### `GET /api/me/work`
 
-The work of the caller, in two lanes.
+The work of the caller, in three lanes.
 
 - Initiatives: the strategies and the initiatives that the caller owns.
 - Tasks: the claims of the caller and of the agent keys of the caller.
@@ -253,7 +253,7 @@ blockers. The answer has no item in a done column.
 
 | Response | Body | Meaning |
 |---|---|---|
-| `200` | [`MyWork`](../schemas/#mywork) | The two lanes of the work of the caller |
+| `200` | [`MyWork`](../schemas/#mywork) | The lanes of the work of the caller |
 | `401` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing/invalid token |
 | `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Not a member of the organization |
 

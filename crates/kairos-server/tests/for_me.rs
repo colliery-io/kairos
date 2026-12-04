@@ -16,6 +16,12 @@
 //! - Unclaimed Todo tasks not under my initiatives do not show.
 //! - Done items do not show.
 //!
+//! KAIROS-T-0804: the lane "Created by me".
+//!
+//! - It holds the live, not-done items that alice or her agent key created,
+//!   also when they are in a different lane.
+//! - Only this lane gives the reason `created`.
+//!
 //! Runs against the LIVE compose stack (`angreal services up`). Each test
 //! owns a scratch database.
 
@@ -644,6 +650,12 @@ async fn my_work_gives_the_lanes_and_the_states() {
     // A task that mine blocks, in Backlog.
     let waits = w.task(&w.bob, "Waits for mine").await;
     w.link(&mine, &waits, "blocks").await;
+    // KAIROS-T-0804: created by alice's agent key, in Backlog; and one that
+    // alice created and finished.
+    let by_agent = w.task(&w.agent, "Created by the agent").await;
+    let created_done = w.task(&w.alice, "Created and finished").await;
+    w.walk(&w.alice, &created_done, &["Todo", "Active", "Completed"])
+        .await;
 
     // --- REST, by alice and by her agent key: the same work.
     let work = w.alice.my_work().await.expect("my work");
@@ -715,6 +727,28 @@ async fn my_work_gives_the_lanes_and_the_states() {
     assert_eq!(t.column_name, "Backlog");
     assert_eq!(t.blockers[0].short_code, mine);
 
+    // --- KAIROS-T-0804: what alice and her agent key created, not done.
+    assert_eq!(
+        lane_codes(&work.created),
+        set(&[&mine, &agents, &by_agent]),
+        "the done one and bob's do not show"
+    );
+    let t = item(&work.created, &mine);
+    assert_eq!(
+        t.reasons,
+        vec!["claimed".to_string(), "created".to_string()]
+    );
+    let t = item(&work.created, &by_agent);
+    assert_eq!(
+        (t.state.as_str(), t.column_name.as_str()),
+        ("todo", "Backlog")
+    );
+    assert_eq!(t.reasons, vec!["created".to_string()]);
+    assert!(
+        !work.created.iter().any(|i| i.short_code == created_done),
+        "{created_done} is done"
+    );
+
     // --- bob: his initiative, his claim, and the stranger under it.
     let bobs = w.bob.my_work().await.expect("bob's work");
     assert_eq!(lane_codes(&bobs.initiatives), set(&[&bobs_initiative]));
@@ -734,6 +768,8 @@ async fn my_work_gives_the_lanes_and_the_states() {
     assert!(text.starts_with("# Your work"), "{text}");
     assert!(text.contains("## Initiatives (2)"), "{text}");
     assert!(text.contains("## Tasks (6)"), "{text}");
+    assert!(text.contains("## Created by me (3)"), "{text}");
+    assert!(!text.contains(created_done.as_str()), "{text}");
     assert!(text.contains(&format!("  blocked by {blocker} ")), "{text}");
     assert!(text.contains("(agent)"), "{text}");
     for absent in [&done_initiative, &backlog_under, &done_under, &stranger] {

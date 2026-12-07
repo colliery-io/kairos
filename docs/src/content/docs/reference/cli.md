@@ -154,7 +154,7 @@ A command can also use a key in place of the login.
 | `KAIROS_KEY`, then `KAIROS_MCP_KEY` | An agent key (it acts as you) or a service-account key. When one is set, each command that reaches the API sends it as the bearer. The key wins over a login. |
 | `KAIROS_URL` | The deployment, when `--url` is not given. `login` and `logout` also read it. With a key and no URL, the CLI uses the only cached deployment. Otherwise it exits with code 2. |
 | `KAIROS_QUIET` | `1` stops the warning of a key that hides a login. |
-| `KAIROS_TIMEOUT` | The time in seconds that a command waits for an answer. The default is 60. A connection gets 5 seconds. A value that is not a positive integer stops the command with exit code 1. |
+| `KAIROS_TIMEOUT` | The time in seconds that a command waits for an answer. The default is 60. A connection gets 5 seconds. The download and the upload of a code index do not use it: each gets 600 seconds. A value that is not a positive integer stops the command with exit code 1. |
 | `KAIROS_UPDATE_CHECK` | `0` turns off the daily version check (see [`kairos self-update`](#kairos-self-update)). |
 | `KAIROS_AUTO_UPDATE` | `1` makes the daily check install the newer version of the server instead of printing a line. It does not install from an `http://` deployment. |
 | `KAIROS_RELEASES_URL` | The base URL of the published releases, for a mirror. When you set it, `self-update` takes each checksum from it. It gives the tarballs of `--version` and `--latest`. The default is the GitHub releases. |

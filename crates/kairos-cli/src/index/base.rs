@@ -97,26 +97,44 @@ impl Base {
     }
 
     async fn download_once(&self) -> Result<Vec<u8>, String> {
-        match tokio::time::timeout(
+        download_file(
+            &self.client,
+            &self.repository,
+            &self.commit,
             DOWNLOAD_TIMEOUT,
-            self.client
-                .download_code_index(&self.repository, &self.commit),
         )
         .await
-        {
-            Ok(Ok(bytes)) => Ok(bytes),
-            Ok(Err(e)) => Err(e.to_string()),
-            Err(_) => Err(format!(
-                "the download did not end in {} s",
-                DOWNLOAD_TIMEOUT.as_secs()
-            )),
-        }
     }
 
     /// `<commit>@<updated_at>`: the mark of this index as the checkout
     /// index records it (KAIROS-T-0755).
     pub fn mark(&self) -> String {
         format!("{}@{}", self.commit, self.updated_at)
+    }
+}
+
+/// One download of the index file of `commit`, limited by `limit` for the
+/// whole request, the body included (KAIROS-T-0806). The client's own
+/// request timeout (60 s by default) is replaced, not added: an index of
+/// 100 MB streams for longer than that.
+async fn download_file(
+    client: &KairosClient,
+    repository: &str,
+    commit: &str,
+    limit: Duration,
+) -> Result<Vec<u8>, String> {
+    match client
+        .clone()
+        .with_timeout(limit)
+        .download_code_index(repository, commit)
+        .await
+    {
+        Ok(bytes) => Ok(bytes),
+        Err(ApiError::Transport(e)) if e.is_timeout() => Err(format!(
+            "the download did not end in {} s",
+            limit.as_secs_f64()
+        )),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -577,6 +595,68 @@ fn changed_since(root: &Path, commit: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A server that answers each request at once with the head, then sends
+    /// the body of `parts` parts of 1 KB, one part after each `gap`.
+    async fn slow_body_server(parts: usize, gap: Duration) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut request = [0u8; 4096];
+                    let _ = socket.read(&mut request).await;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/vnd.sqlite3\r\n\
+                         content-length: {}\r\nconnection: close\r\n\r\n",
+                        parts * 1024
+                    );
+                    if socket.write_all(head.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    for _ in 0..parts {
+                        tokio::time::sleep(gap).await;
+                        if socket.write_all(&[7u8; 1024]).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    /// KAIROS-T-0806: a body that streams for longer than the client's
+    /// request timeout, and less than the download limit, is downloaded in
+    /// full.
+    #[tokio::test]
+    async fn the_download_limit_replaces_the_request_timeout() {
+        let url = slow_body_server(6, Duration::from_millis(100)).await;
+        let client = KairosClient::with_static_token(url, "test-token")
+            .with_timeout(Duration::from_millis(200));
+        let commit = "a".repeat(40);
+        let bytes = download_file(&client, "repo", &commit, Duration::from_secs(10))
+            .await
+            .expect("the download ends");
+        assert_eq!(bytes.len(), 6 * 1024);
+    }
+
+    /// KAIROS-T-0806: a download over its limit names the limit, not a
+    /// failed connection.
+    #[tokio::test]
+    async fn a_download_over_its_limit_names_the_limit() {
+        let url = slow_body_server(6, Duration::from_millis(100)).await;
+        let client = KairosClient::with_static_token(url, "test-token");
+        let commit = "a".repeat(40);
+        let err = download_file(&client, "repo", &commit, Duration::from_millis(250))
+            .await
+            .expect_err("the download is cut");
+        assert_eq!(err, "the download did not end in 0.25 s");
+    }
 
     /// KAIROS-T-0755: a download that fails is tried once more after each
     /// wait; the error of the last try names the count of the tries.

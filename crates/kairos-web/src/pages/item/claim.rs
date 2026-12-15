@@ -18,7 +18,7 @@
 //! authority: a refusal shows in the panel. After an action the page reads
 //! the item again, so the panel shows the new claim.
 
-use aurora_dark::components::{Alert, Button, Group, Panel, Select, Stack, Text};
+use aurora_dark::components::{Alert, Button, Combobox, Group, Panel, Stack, Text};
 use aurora_dark::frame::ConfirmDialog;
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
@@ -58,7 +58,7 @@ pub(crate) const NO_CLAIM: &str =
     "No claim. A person who can move the task can claim it or hand it off.";
 
 /// The first choice of the hand-off picker: no person.
-const CHOOSE: &str = "Choose a person";
+const CHOOSE: &str = "Type a name or an email";
 
 /// May the signed-in person hand off or release the claim? The holder
 /// may, and a person who can move the task may. Pure, host-tested.
@@ -299,8 +299,11 @@ fn ClaimControls(
                     let options = holder.with_value(|holder| hand_off_options(&list, holder));
                     view! {
                         <Group align="end" gap="sm" wrap=true>
-                            <Select label="Hand off to" placeholder=CHOOSE option_pairs=options
-                                value=to/>
+                            // KAIROS-T-0808: the list filters as the user types.
+                            <span data-testid="claim-hand-off-select">
+                                <Combobox label="Hand off to" placeholder=CHOOSE options=options
+                                    value=to/>
+                            </span>
                             <Button size="xs"
                                 disabled=move || busy.get() || to.with(String::is_empty)
                                 on_click=Callback::new(move |_| asking.set(true))>

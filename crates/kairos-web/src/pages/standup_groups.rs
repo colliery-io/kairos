@@ -12,8 +12,8 @@
 //!   and its people. Only the creator gets the Delete button.
 
 use aurora_dark::components::{
-    Alert, Button, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Select, Stack, Text,
-    TextInput,
+    Alert, Button, Combobox, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Stack,
+    Text, TextInput,
 };
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
@@ -418,8 +418,8 @@ fn EditGroup(group: StandupGroup, reload_group: RwSignal<u32>) -> impl IntoView 
                         }).collect_view()}
                     </Group>
                     <Group align="end" gap="sm" wrap=true>
-                        <Select label="Add a person" option_pairs=options value=picked
-                            placeholder="Pick a member"/>
+                        <Combobox label="Add a person" options=options value=picked
+                            placeholder="Type a name"/>
                         <Button variant="default" on_click=Callback::new(on_add)
                             loading=busy>"Add"</Button>
                     </Group>

@@ -260,6 +260,9 @@ async fn the_people_routes_give_the_user_name_of_list_members_against_live_stack
         vec![(carol_id.to_string(), carol_name.clone())],
         "{members}"
     );
+    // KAIROS-T-0809: each member says its kind, so the web leaves a service
+    // account out of the owner hand-off.
+    assert_eq!(members[0]["kind"], json!("human"), "{members}");
     let (is_error, text) = mcp_call(
         &base,
         &bob_token,

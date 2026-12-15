@@ -18,7 +18,7 @@
 //! own, or one that they added (`can_remove`; `DELETE
 //! .../watchers/{user}`).
 
-use aurora_dark::components::{Alert, Button, Group, Panel, Select, Stack, Text};
+use aurora_dark::components::{Alert, Button, Combobox, Group, Panel, Stack, Text};
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
 use serde::Deserialize;
@@ -309,8 +309,8 @@ fn WatcherList(code: String, archived: Signal<bool>, reload: RwSignal<u32>) -> i
                             view! {
                                 <Group align="end" gap="sm" wrap=true>
                                     <span data-testid="watcher-add-select">
-                                        <Select label="Add a watcher" placeholder="Choose a person"
-                                            option_pairs=options value=chosen/>
+                                        <Combobox label="Add a watcher" placeholder="Type a name or an email"
+                                            options=options value=chosen/>
                                     </span>
                                     <span data-testid="watcher-add">
                                         <Button size="xs"

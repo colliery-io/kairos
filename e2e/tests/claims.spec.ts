@@ -72,12 +72,14 @@ test('a task is claimed, handed off, released, cancelled and deleted', async ({
   });
 
   await test.step('Hand off gives the claim to bob', async () => {
-    const picker = claim.locator('select');
+    const picker = claim.getByRole('combobox', { name: 'Hand off to' });
     const handOff = claim.getByRole('button', { name: 'Hand off', exact: true });
     // The picker starts with no person, so Hand off waits for a choice.
     await expect(picker).toHaveValue('');
     await expect(handOff).toBeDisabled();
-    await picker.selectOption({ label: 'bob (bob@kairos.test)' });
+    // KAIROS-T-0808: the user types, and the list keeps the people who match.
+    await picker.fill('bob');
+    await claim.getByRole('option', { name: 'bob (bob@kairos.test)' }).click();
     await handOff.click();
     const dialog = page.getByRole('dialog', { name: `Hand off ${code}?` });
     await expect(dialog).toContainText('Kairos gives the claim to bob (bob@kairos.test).');

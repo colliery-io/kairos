@@ -45,8 +45,8 @@
 use std::collections::HashMap;
 
 use aurora_dark::components::{
-    Alert, Anchor, Button, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Select,
-    Stack, Table, Text, TextInput,
+    Alert, Anchor, Button, Combobox, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill,
+    Select, Stack, Table, Text, TextInput,
 };
 use aurora_dark::data::{CodeBlock, Pagination, RelativeTime};
 use aurora_dark::frame::{ConfirmDialog, use_toaster};
@@ -775,7 +775,10 @@ pub fn ActivityPage() -> impl IntoView {
                             let loaded = members.get().and_then(|r| r.ok()).unwrap_or_default();
                             let mut options = vec![ALL.to_string()];
                             options.extend(loaded.iter().map(member_option));
-                            view! { <Select label="Actor" options=options value=actor_input/> }
+                            // KAIROS-T-0808: the list filters as the user types.
+                            let options: Vec<(String, String)> =
+                                options.into_iter().map(|o| (o.clone(), o)).collect();
+                            view! { <Combobox label="Actor" options=options value=actor_input/> }
                         }}
                         <Select label="Action" options=action_options value=action_input/>
                         {move || {

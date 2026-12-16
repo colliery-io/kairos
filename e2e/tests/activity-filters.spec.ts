@@ -62,7 +62,13 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
   await transitionTask(GUI, alice, mine, board.columnId.get('Todo')!);
   const apply = () => page.getByRole('button', { name: 'Apply', exact: true }).click();
   const item = page.getByLabel('Item (code or words)');
-  const actor = page.getByLabel('Actor');
+  const actor = page.getByRole('combobox', { name: 'Actor' });
+  // KAIROS-T-0808: the Actor filter is searched, then picked.
+  const pickActor = async (text: string, option: string) => {
+    await actor.fill(text);
+    // The listbox of the combobox: the native selects have options too.
+    await page.getByRole('listbox').getByRole('option', { name: option, exact: true }).click();
+  };
   const action = page.getByLabel('Action');
 
   try {
@@ -91,7 +97,7 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
     await test.step('Actor: bob only; Actor and Item: the create of his task', async () => {
       await action.selectOption('(all)');
       await item.fill('');
-      await actor.selectOption({ label: 'bob <bob@kairos.test>' });
+      await pickActor('bob', 'bob <bob@kairos.test>');
       await apply();
       // Each row is of bob, and the create of his task is one of them.
       await expect
@@ -113,7 +119,7 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
     });
 
     await test.step('Since a day to come: no entry agrees', async () => {
-      await actor.selectOption('(all)');
+      await pickActor('(all)', '(all)');
       const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
       await page.getByLabel('Since (UTC)').fill(tomorrow);
       await apply();

@@ -9,14 +9,16 @@
 //!   item that has no owner.
 //! - Hand off: the owner or an org admin gives the item to a different
 //!   member of the board (a grant on it). An org admin also sets the owner
-//!   of an item with no owner with it.
+//!   of an item with no owner with it. The picker filters as the user types
+//!   (KAIROS-T-0808), lists only the people with a grant on the board, and
+//!   says so (KAIROS-T-0809): an org admin with no grant is not listed.
 //! - Release: the owner gives up the item.
 //! - Clear: an org admin removes the owner of a different person.
 //!
 //! The owner stays in each column and gives no right. The server stays the
 //! authority: a refusal shows in the panel.
 
-use aurora_dark::components::{Alert, Button, Group, Panel, Select, Stack, Text};
+use aurora_dark::components::{Alert, Anchor, Button, Combobox, Group, Panel, Stack, Text};
 use aurora_dark::frame::ConfirmDialog;
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
@@ -31,7 +33,13 @@ struct Member {
     user_id: String,
     email: String,
     display_name: String,
+    /// `human` or `service_account`. An older server does not send it.
+    #[serde(default)]
+    kind: String,
 }
+
+/// The kind of a service account (`kairos_db::models::USER_KIND_*`).
+const SERVICE_ACCOUNT: &str = "service_account";
 
 /// The text of the owner: who, and since when. Pure, host-tested.
 pub(crate) fn owner_text(owner: &Owner) -> String {
@@ -81,12 +89,13 @@ pub(crate) fn is_board_member(me: &crate::api::Whoami, board_slug: &str) -> bool
         .any(|board| board.board_slug == board_slug && !board.grants.is_empty())
 }
 
-/// The members the item can go to: each member of the board that is not
-/// the owner, as `(user id, label)`. Pure, host-tested.
+/// The members the item can go to: each person with a grant on the board
+/// who is not the owner, as `(user id, label)`. A service account cannot
+/// own an item (KAIROS-T-0809), so it is not listed. Pure, host-tested.
 fn hand_off_options(members: &[Member], owner: Option<&str>) -> Vec<(String, String)> {
     members
         .iter()
-        .filter(|m| Some(m.user_id.as_str()) != owner)
+        .filter(|m| Some(m.user_id.as_str()) != owner && m.kind != SERVICE_ACCOUNT)
         .map(|m| {
             (
                 m.user_id.clone(),
@@ -97,6 +106,20 @@ fn hand_off_options(members: &[Member], owner: Option<&str>) -> Vec<(String, Str
 }
 
 /// The question of the hand-off dialog for the chosen member `to`.
+/// What the hand-off says about its list (KAIROS-T-0809): the list has the
+/// people with a grant on the board, or nobody can take the item. Pure,
+/// host-tested.
+fn hand_off_hint(board_name: &str, empty: bool) -> String {
+    if empty {
+        format!(
+            "Nobody can take this item. A new owner needs a grant on the board {board_name}, \
+             and no other person has one."
+        )
+    } else {
+        format!("Only the people with a grant on the board {board_name} can own this item.")
+    }
+}
+
 /// Pure, host-tested.
 fn hand_off_question(members: &[Member], to: &str) -> String {
     match members.iter().find(|m| m.user_id == to) {
@@ -161,6 +184,16 @@ pub fn OwnerPanel(
                                 Some(Ok(Some(board))) => Some(board.slug),
                                 _ => None,
                             }
+                            board_name=match board.get() {
+                                Some(Ok(Some(board))) => board.name,
+                                _ => "of the item".to_string(),
+                            }
+                            can_grant=match (board.get(), whoami.and_then(|r| r.get())) {
+                                (Some(Ok(Some(board))), Some(Ok(me))) => {
+                                    crate::pages::admin::gating::may_administer_board(&me, &board.slug)
+                                }
+                                _ => false,
+                            }
                             owner=owner.with(|o| o.as_ref().map(|o| o.user_id.clone()))
                             powers=powers.get()
                             on_moved
@@ -179,11 +212,22 @@ fn OwnerControls(
     code: String,
     /// The board of the item: a new owner is a member of it.
     board_slug: Option<String>,
+    /// The name of the board, for the text of the hand-off.
+    board_name: String,
+    /// May the signed-in person give grants on the board? The hand-off then
+    /// links to the members of the board.
+    can_grant: bool,
     owner: Option<String>,
     powers: OwnerPowers,
     on_moved: Callback<String>,
 ) -> impl IntoView {
     let auth = use_auth();
+    let grants_href = board_slug
+        .as_ref()
+        .filter(|_| can_grant)
+        .map(|slug| format!("/admin/boards/{slug}"));
+    let board_name = StoredValue::new(board_name);
+    let grants_href = StoredValue::new(grants_href);
     let title = format!("Hand off {code}?");
     let code = StoredValue::new(code);
     let owner = StoredValue::new(owner);
@@ -279,16 +323,31 @@ fn OwnerControls(
                 }.into_any(),
                 Some(Ok(list)) => {
                     let options = owner.with_value(|o| hand_off_options(&list, o.as_deref()));
-                    view! {
+                    let hint = hand_off_hint(&board_name.get_value(), options.is_empty());
+                    let link = grants_href.get_value().map(|href| view! {
+                        <Anchor href=href>"Give a grant on the board"</Anchor>
+                    });
+                    let picker = (!options.is_empty()).then(|| view! {
                         <Group align="end" gap="sm" wrap=true>
-                            <Select label="Hand off to" placeholder="Choose a member"
-                                option_pairs=options value=to/>
+                            <span data-testid="owner-hand-off-select">
+                                <Combobox label="Hand off to" placeholder="Type a name or an email"
+                                    options=options value=to/>
+                            </span>
                             <Button size="xs"
                                 disabled=move || busy.get() || to.with(String::is_empty)
                                 on_click=Callback::new(move |_| asking.set(true))>
                                 "Hand off"
                             </Button>
                         </Group>
+                    });
+                    view! {
+                        <Stack gap="xs">
+                            {picker}
+                            <Text size="xs" dimmed=true>
+                                <span data-testid="owner-hand-off-hint">{hint}</span>
+                            </Text>
+                            {link}
+                        </Stack>
                     }.into_any()
                 }
             })}
@@ -371,11 +430,13 @@ mod tests {
                 user_id: "u1".to_string(),
                 email: "robin@example.test".to_string(),
                 display_name: "Robin".to_string(),
+                kind: "human".to_string(),
             },
             Member {
                 user_id: "u2".to_string(),
                 email: "sam@example.test".to_string(),
                 display_name: "Sam".to_string(),
+                kind: "human".to_string(),
             },
         ];
         assert_eq!(
@@ -389,5 +450,40 @@ mod tests {
             "Kairos makes Sam (sam@example.test) the owner."
         );
         assert_eq!(hand_off_question(&members, ""), "Choose a member first.");
+    }
+
+    /// KAIROS-T-0809: a service account cannot own an item, so the list
+    /// leaves it out; an older server sends no kind, and the member stays.
+    #[test]
+    fn the_options_leave_out_a_service_account() {
+        let member = |id: &str, kind: &str| Member {
+            user_id: id.to_string(),
+            email: format!("{id}@example.test"),
+            display_name: id.to_string(),
+            kind: kind.to_string(),
+        };
+        let members = vec![
+            member("u1", "human"),
+            member("svc", "service_account"),
+            member("u3", ""),
+        ];
+        let ids: Vec<String> = hand_off_options(&members, None)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids, vec!["u1".to_string(), "u3".to_string()]);
+    }
+
+    /// KAIROS-T-0809: the hand-off names the board of its list, and says
+    /// when nobody can take the item.
+    #[test]
+    fn the_hint_names_the_board() {
+        assert_eq!(
+            hand_off_hint("Initiatives", false),
+            "Only the people with a grant on the board Initiatives can own this item."
+        );
+        let empty = hand_off_hint("Initiatives", true);
+        assert!(empty.starts_with("Nobody can take this item."), "{empty}");
+        assert!(empty.contains("board Initiatives"), "{empty}");
     }
 }

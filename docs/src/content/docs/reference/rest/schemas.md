@@ -347,6 +347,7 @@ A board member and their capability grants (`GET /api/boards/{id}/members` eleme
 | `capabilities` | array of `string` | yes | The user's capability grants on this board (sorted). |
 | `display_name` | `string` | yes |  |
 | `email` | `string` | yes |  |
+| `kind` | `string` | no | `human` or `service_account` (KAIROS-T-0809): only a person can own an item. An older server does not send it. |
 | `user_id` | `string` | yes | `public.users.id` (UUID). |
 | `user_name` | `string` | no | The user name: write `@<user name>` to mention the person (KAIROS-T-0665). An older server does not send it. |
 

@@ -665,6 +665,10 @@ pub struct BoardMember {
     /// (KAIROS-T-0665). An older server does not send it.
     #[serde(default)]
     pub user_name: String,
+    /// `human` or `service_account` (KAIROS-T-0809): only a person can own
+    /// an item. An older server does not send it.
+    #[serde(default)]
+    pub kind: String,
     /// The user's capability grants on this board (sorted).
     pub capabilities: Vec<String>,
 }

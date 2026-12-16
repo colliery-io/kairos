@@ -66,7 +66,8 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
   // KAIROS-T-0808: the Actor filter is searched, then picked.
   const pickActor = async (text: string, option: string) => {
     await actor.fill(text);
-    await page.getByRole('option', { name: option, exact: true }).click();
+    // The listbox of the combobox: the native selects have options too.
+    await page.getByRole('listbox').getByRole('option', { name: option, exact: true }).click();
   };
   const action = page.getByLabel('Action');
 

@@ -79,7 +79,7 @@ test('a task is claimed, handed off, released, cancelled and deleted', async ({
     await expect(handOff).toBeDisabled();
     // KAIROS-T-0808: the user types, and the list keeps the people who match.
     await picker.fill('bob');
-    await claim.getByRole('option', { name: 'bob (bob@kairos.test)' }).click();
+    await claim.getByRole('listbox').getByRole('option', { name: 'bob (bob@kairos.test)' }).click();
     await handOff.click();
     const dialog = page.getByRole('dialog', { name: `Hand off ${code}?` });
     await expect(dialog).toContainText('Kairos gives the claim to bob (bob@kairos.test).');

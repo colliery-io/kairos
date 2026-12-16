@@ -413,9 +413,12 @@ fn text_calls(
                 continue;
             }
         }
+        // The path starts after the last character that is not part of one.
+        // That character can have more than 1 byte (`·`, `−`), so the start
+        // is the length of the text without its path tail, not `rfind() + 1`.
         let path_start = text[..offset]
-            .rfind(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | ':' | '.')))
-            .map_or(0, |i| i + 1);
+            .trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | ':' | '.'))
+            .len();
         let written = text[path_start..offset + name.len()]
             .trim_start_matches([':', '.'])
             .to_string();
@@ -716,6 +719,29 @@ mod tests {
             [
                 ("check".to_string(), "check".to_string(), 4),
                 ("valid".to_string(), "rules::valid".to_string(), 4),
+            ]
+        );
+    }
+
+    /// A call whose name follows a character of more than 1 byte (`·`, `−`,
+    /// `→`) in the text of a macro. The path of the call starts after the
+    /// whole character: a cut in the middle of it panics.
+    #[test]
+    fn a_call_after_a_multibyte_character_in_a_macro_is_found() {
+        let parser = LanguageParser::new().unwrap();
+        let code = "proptest! {\n    /// the sum of |q|·u(m) over the positions\n    check(x − g(x));\n    a::b→c(x);\n}\n";
+        let tree = parser.parse_to_tree(Path::new("a.rs"), code).unwrap();
+        let got: Vec<(String, String, usize)> = rust_macro_calls(&tree, code.as_bytes())
+            .into_iter()
+            .map(|c| (c.name, c.written, c.line))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("u".to_string(), "u".to_string(), 2),
+                ("check".to_string(), "check".to_string(), 3),
+                ("g".to_string(), "g".to_string(), 3),
+                ("c".to_string(), "c".to_string(), 4),
             ]
         );
     }

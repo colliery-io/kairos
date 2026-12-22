@@ -11,6 +11,8 @@ Actively build and sharpen the project's domain model as you design. This is the
 
 The glossary is a repo file; the decisions are Kairos ADRs.
 
+Work with no repository keeps its terms in Kairos. A strategy, or a design that crosses repositories, has a Glossary document (the template `glossary`) with the strategy or the design as its parent. `/kairos:design-strategy` and `/kairos:design-doc` write it, a term at the moment that its meaning settles. The Dictionary of the organization holds the terms of the organization as a whole.
+
 Most repos have a single context — one `CONTEXT.md` at the root:
 
 ```

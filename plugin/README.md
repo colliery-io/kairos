@@ -6,7 +6,7 @@ repo root in `.claude-plugin/plugin.json`; layout per KAIROS-A-0014).
 ```
 plugin/
 ├── skills/
-│   ├── workflow/     # grill-initiative, to-initiative, decompose, grill-decomposition, triage, onboard-team, implement, spike, ralph, ralph-initiative, cancel-ralph
+│   ├── workflow/     # design-strategy, design-doc, grill-initiative, to-initiative, decompose, grill-decomposition, triage, onboard-team, implement, spike, ralph, ralph-initiative, cancel-ralph
 │   ├── engineering/  # tdd, diagnosing-bugs, prototype, research, code-review, ...
 │   ├── review/       # architecture-review, diataxis-review
 │   └── meta/         # kairos (router), kairos-vocabulary, grill-me, grilling, handoff, writing-great-skills, bootstrap
@@ -34,8 +34,11 @@ stdio). Each is described below.
   (KAIROS-A-0024). Do not share a service-account key for Claude Code. That server lists
   the work profile of the MCP tools; for the administration tools, see "The admin tools"
   below.
-- `workflow/` — `grill-initiative` (an interview that writes each settled answer into the
-  initiative or strategy at once, and never moves it), `to-initiative`, `decompose`,
+- `workflow/` — `design-strategy` (writes a strategy and its documents from the templates, and
+  plans its initiatives in an order with `blocks` edges), `design-doc` (writes the design doc set
+  of a capability, a system or an initiative: a draft, a grill against the guidance, ADR
+  candidates, a last grill as a reader), `grill-initiative` (an interview that writes each
+  settled answer into the initiative at once, and never moves it), `to-initiative`, `decompose`,
   `grill-decomposition` (reviews the open tasks of an initiative as a set before a Ralph loop),
   `triage`,
   `ralph`, `ralph-initiative`, `cancel-ralph` (user-invoked), `implement` and `spike` (model-invoked per

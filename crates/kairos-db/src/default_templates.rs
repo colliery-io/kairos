@@ -16,6 +16,14 @@
 //!   `research_brief`, `research_findings`) are in the migrations
 //!   `system_research_templates` (public) and `research_templates` (tenant),
 //!   which add them where they are missing.
+//! - The templates of the design doc set (KAIROS-T-0810: `prd`,
+//!   `design_doc`, `adr`, `architecture_framing`) and the `strategy`
+//!   template (KAIROS-T-0811) changed after 0.24.0. The migrations
+//!   `system_templates_design_pack` (public) and `templates_design_pack`
+//!   (tenant) replace a template that has the text of 0.24.0
+//!   ([`REPLACED_0_24`]); a changed one stays. The same migrations add the
+//!   documents of a strategy ([`STRATEGY_DOCUMENT_SLUGS`]) where they are
+//!   missing.
 
 /// One default template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +44,7 @@ pub struct DefaultTemplate {
 }
 
 /// The default templates, in the order of the list of the web.
-pub const DEFAULT_TEMPLATES: [DefaultTemplate; 21] = [
+pub const DEFAULT_TEMPLATES: [DefaultTemplate; 25] = [
     DefaultTemplate {
         slug: "task",
         name: "Task",
@@ -106,7 +114,7 @@ pub const DEFAULT_TEMPLATES: [DefaultTemplate; 21] = [
         name: "ADR",
         item_type: "adr",
         task_type: None,
-        use_when: "Use when you make a decision that is hard to change later, or that other teams must follow.",
+        use_when: "Use when you make a decision that is hard to change later, or that other teams must follow. A decision that crosses teams or systems must have one.",
         content: include_str!("../default_templates/adr.md"),
         replaces: None,
     },
@@ -115,7 +123,7 @@ pub const DEFAULT_TEMPLATES: [DefaultTemplate; 21] = [
         name: "Design Doc",
         item_type: "document",
         task_type: None,
-        use_when: "Use when you design a new system or a large feature. Start here: this document says which other documents the design needs.",
+        use_when: "Use when you design a new system, a large capability, or a large refactor that needs coordination. The test: does the work need agreement before anyone builds? Start here: this document says which other documents the design needs.",
         content: include_str!("../default_templates/design_doc.md"),
         replaces: None,
     },
@@ -244,6 +252,98 @@ pub const DEFAULT_TEMPLATES: [DefaultTemplate; 21] = [
             "# Dictionary\n\nThe terms of the organization. Write one row for each term. The organization has one dictionary, on the board strategy.\n\n| Word | Part of speech | Meaning |\n|---|---|---|\n",
         ),
     },
+    // KAIROS-T-0811 (COLLIERY-I-0726): the documents of a strategy.
+    DefaultTemplate {
+        slug: "platform_design",
+        name: "Platform Design",
+        item_type: "document",
+        task_type: None,
+        use_when: "Use when a strategy has many capabilities, and the teams must see what each one owns and how they connect.",
+        content: include_str!("../default_templates/platform_design.md"),
+        replaces: None,
+    },
+    DefaultTemplate {
+        slug: "principles",
+        name: "Principles",
+        item_type: "document",
+        task_type: None,
+        use_when: "Use when a strategy has rules that each design below it must follow.",
+        content: include_str!("../default_templates/principles.md"),
+        replaces: None,
+    },
+    DefaultTemplate {
+        slug: "open_questions",
+        name: "Open Questions",
+        item_type: "document",
+        task_type: None,
+        use_when: "Use when a strategy has questions that cross its capabilities, and each ruling must stay on record.",
+        content: include_str!("../default_templates/open_questions.md"),
+        replaces: None,
+    },
+    DefaultTemplate {
+        slug: "glossary",
+        name: "Glossary",
+        item_type: "document",
+        task_type: None,
+        use_when: "Use when a strategy or a design has its own terms. The terms of the organization as a whole go in the Dictionary.",
+        content: include_str!("../default_templates/glossary.md"),
+        replaces: None,
+    },
+];
+
+/// The slugs of the templates that KAIROS-T-0811 added: the documents of a
+/// strategy. The migrations `design_pack` add them where they are missing.
+pub const STRATEGY_DOCUMENT_SLUGS: [&str; 4] = [
+    "platform_design",
+    "principles",
+    "open_questions",
+    "glossary",
+];
+
+/// A default template as 0.24.0 released it, for a template that changed
+/// after (KAIROS-T-0810). The upgrade replaces only a template with this
+/// content, and a "use when" with this line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplacedTemplate {
+    pub slug: &'static str,
+    /// The content of 0.24.0.
+    pub content: &'static str,
+    /// The "use when" of 0.24.0, when the line changed after.
+    pub use_when: Option<&'static str>,
+}
+
+/// The templates that changed after 0.24.0, with their text of 0.24.0.
+pub const REPLACED_0_24: [ReplacedTemplate; 5] = [
+    ReplacedTemplate {
+        slug: "prd",
+        content: include_str!("../default_templates/replaced/0.24/prd.md"),
+        use_when: None,
+    },
+    ReplacedTemplate {
+        slug: "design_doc",
+        content: include_str!("../default_templates/replaced/0.24/design_doc.md"),
+        use_when: Some(
+            "Use when you design a new system or a large feature. Start here: this document says which other documents the design needs.",
+        ),
+    },
+    ReplacedTemplate {
+        slug: "adr",
+        content: include_str!("../default_templates/replaced/0.24/adr.md"),
+        use_when: Some(
+            "Use when you make a decision that is hard to change later, or that other teams must follow.",
+        ),
+    },
+    ReplacedTemplate {
+        slug: "architecture_framing",
+        content: include_str!("../default_templates/replaced/0.24/architecture_framing.md"),
+        use_when: None,
+    },
+    // KAIROS-T-0811: the strategy takes the shape of an executive summary.
+    ReplacedTemplate {
+        slug: "strategy",
+        content: include_str!("../default_templates/replaced/0.24/strategy.md"),
+        use_when: None,
+    },
 ];
 
 /// The SQL literal of a text, as the migrations of KAIROS-T-0790 write it:
@@ -270,6 +370,79 @@ mod tests {
         include_str!("../migrations/tenant/2026-12-01-000300_research_templates/up.sql");
     const PUBLIC_RESEARCH_UP: &str =
         include_str!("../migrations/public/2026-12-01-000200_system_research_templates/up.sql");
+
+    const TENANT_DESIGN_PACK_UP: &str =
+        include_str!("../migrations/tenant/2026-12-21-000100_templates_design_pack/up.sql");
+    const PUBLIC_DESIGN_PACK_UP: &str =
+        include_str!("../migrations/public/2026-12-21-000100_system_templates_design_pack/up.sql");
+
+    /// KAIROS-T-0811: the documents of a strategy are in the new migrations
+    /// only, as an insert that a slug of the table stops.
+    #[test]
+    fn the_design_pack_migrations_add_the_documents_of_a_strategy() {
+        for slug in STRATEGY_DOCUMENT_SLUGS {
+            let template = DEFAULT_TEMPLATES
+                .iter()
+                .find(|t| t.slug == slug)
+                .expect("a default template");
+            assert_eq!(template.item_type, "document", "{slug}");
+            let row = format!(
+                "('{}', '{slug}', {}, ",
+                template.name,
+                sql_literal(template.content)
+            );
+            for (name, released, migration) in [
+                ("tenant", TENANT_UP, TENANT_DESIGN_PACK_UP),
+                ("public", PUBLIC_UP, PUBLIC_DESIGN_PACK_UP),
+            ] {
+                assert!(migration.contains(&row), "{name}: the row of {slug}");
+                assert!(!released.contains(&row), "{name}: {slug} is new");
+            }
+        }
+    }
+
+    /// KAIROS-T-0810: the new migrations replace the text of 0.24.0 with
+    /// the text of the files, and the released migrations keep the text of
+    /// 0.24.0.
+    #[test]
+    fn the_design_pack_migrations_replace_the_text_of_0_24() {
+        for replaced in REPLACED_0_24 {
+            let slug = replaced.slug;
+            let template = DEFAULT_TEMPLATES
+                .iter()
+                .find(|t| t.slug == slug)
+                .expect("a default template");
+            assert_ne!(template.content, replaced.content, "{slug}: no change");
+            let new = sql_literal(template.content);
+            let old = sql_literal(replaced.content);
+            for (name, released, migration) in [
+                ("tenant", TENANT_UP, TENANT_DESIGN_PACK_UP),
+                ("public", PUBLIC_UP, PUBLIC_DESIGN_PACK_UP),
+            ] {
+                assert!(released.contains(&old), "{name}: 0.24.0 has {slug}");
+                assert!(migration.contains(&new), "{name}: the new {slug}");
+                assert!(
+                    migration.contains(&format!("AND content = {old};")),
+                    "{name}: the match on the old {slug}"
+                );
+                if let Some(old_use_when) = replaced.use_when {
+                    assert_ne!(template.use_when, old_use_when, "{slug}: no change");
+                    assert!(
+                        migration.contains(&format!(
+                            "SET use_when = {} WHERE slug = '{slug}'",
+                            sql_literal(template.use_when)
+                        )),
+                        "{name}: the new use_when of {slug}"
+                    );
+                    assert!(
+                        migration
+                            .contains(&format!("AND use_when = {};", sql_literal(old_use_when))),
+                        "{name}: the match on the old use_when of {slug}"
+                    );
+                }
+            }
+        }
+    }
 
     /// The templates of KAIROS-T-0798 are in the new migrations only: the
     /// released ones do not change.
@@ -385,11 +558,12 @@ mod tests {
 
     /// The migrations have the text of the files: a change of a file needs
     /// a new migration (the old ones are released and do not change). A
-    /// template of KAIROS-T-0798 is in the migrations `research_templates`.
+    /// template of KAIROS-T-0798 is in the migrations `research_templates`,
+    /// and a template of KAIROS-T-0810 in the migrations `design_pack`.
     #[test]
     fn the_migrations_have_the_text_of_the_files() {
-        let tenant = format!("{TENANT_UP}{TENANT_RESEARCH_UP}");
-        let public = format!("{PUBLIC_UP}{PUBLIC_RESEARCH_UP}");
+        let tenant = format!("{TENANT_UP}{TENANT_RESEARCH_UP}{TENANT_DESIGN_PACK_UP}");
+        let public = format!("{PUBLIC_UP}{PUBLIC_RESEARCH_UP}{PUBLIC_DESIGN_PACK_UP}");
         for template in DEFAULT_TEMPLATES {
             let content = sql_literal(template.content);
             let use_when = sql_literal(template.use_when);

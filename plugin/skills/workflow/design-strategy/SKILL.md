@@ -1,0 +1,117 @@
+---
+name: design-strategy
+description: Write a strategy and its documents from the templates — the strategy, the Platform Design, the Principles, the Glossary and the Open Questions — then plan its initiatives in an order. Pass a strategy short code, or a title for a new strategy.
+argument-hint: "<strategy short code> | \"<title of a new strategy>\""
+disable-model-invocation: true
+---
+
+# Design a strategy
+
+The arguments are: `$ARGUMENTS`
+
+A strategy is a bet on a direction for many months. Write it as a set of Kairos items: the strategy, and the documents that support it. Then plan the initiatives that serve it. The items are the record: a compaction loses the conversation, but not the items.
+
+A strategy is long. It does not have each initiative at the start. Run this skill again when the strategy changes or gets new initiatives: it reads what exists and adds to it.
+
+**Never call `transition_item`.** The user moves the items.
+
+## 1. Find or create the strategy
+
+- **A short code** (`PREFIX-S-NNNN`): `get_item` it, and each document and ADR that supports it. Then read its initiatives: `search` with `traverse: {from: <strategy>, relationships: [parent, blocks], direction: both, depth: 2}`.
+- **A title**: confirm the title and the board with the user. `my_boards` with `board_level: strategy` gives the board. Then `create_item {item_type: strategy, board: <strategy board>, title: ...}`. Send `hypothesis` only when the user gave one. From then on, name the strategy only by its short code.
+- **No argument**: ask the user which strategy. Do not guess.
+
+In a done column, do not grill: offer a new strategy.
+
+## 2. The set
+
+| Item | Template | What it holds |
+|---|---|---|
+| The strategy | `strategy` | why it exists, what it does, the table of capabilities, the measures, the risks, the table of its documents |
+| Platform Design | `platform_design` | the map: each capability, what it owns, its interfaces, each boundary today and to be |
+| Principles | `principles` | the rules that each design below the strategy follows |
+| Glossary | `glossary` | the terms of the strategy |
+| Open Questions | `open_questions` | each open question with its owner, and each ruling |
+
+Make a document when the strategy needs it, not before: `create_item {item_type: document, template: <slug>, board: <team_board>, parent: <strategy>, title: ...}`, then `update_item` (send version 1). `parent` writes the `supports` edge. Write its short code in the table "Documents of the strategy". A strategy with one capability needs no Platform Design.
+
+A **capability** is a job that must be done. It is a row of the strategy and an entry of the Platform Design. It is not an item, and it is not a team or a system. One initiative or many initiatives build it.
+
+The order of the work is not a document. It is the initiatives of the strategy and their `blocks` edges (step 6).
+
+## 3. Draft, then grill the draft
+
+Ground first: [GROUND.md](../../meta/kairos/GROUND.md). Write its "Read: ..." sentence before the draft.
+
+Follow [DRAFT-GRILL.md](../../meta/grilling/DRAFT-GRILL.md): read the templates, take in the material, write the thin draft, grill it against the guidance, close with one line for each section.
+
+The order: why it exists, the capabilities, the Platform Design, the Principles, the measures and the risks, then "What it does". An answer goes into its section of the strategy or of the document. It does not go under a Decisions heading.
+
+The failure modes that give most of the questions:
+
+- **A problem that is a feeling.** Each problem of "Why it exists" is a fact of today that a reader can check. Ask for the number or the example.
+- **A capability that is a system or a team.** Ask: what is the job, when the system of today is gone? The systems of today go in the last column of the table of the strategy, and in no other place.
+- **Two owners of one thing.** A definition, a status or a set of data with two homes. Ask which capability owns it. The others read it from the owner.
+- **A boundary with no row.** An arrow of the diagram with no row in the table, or a row that says nothing about how fast or which side starts.
+- **A principle that chooses nothing.** Ask which two good options it chooses between, and what it forbids.
+- **A measure with no target or no date.** The measures show if the hypothesis is true. Ask what number, by when.
+- **A term with two meanings, or two terms with one meaning.** Propose one. Write it to the Glossary at once, and name the term that it replaced.
+- **A work plan inside the map.** A phase, a date or an order in the Platform Design. It goes to step 6.
+
+## 4. States and rulings
+
+A strategy is written over weeks, by more than one person. So each statement that has no ruling yet shows its state, in the text, in capitals:
+
+- `SUGGESTED`: a proposal that waits for a ruling. Yours are of this kind until the user rules.
+- `OPEN`: no answer yet. Name the owner.
+- `PLACEHOLDER`: nobody wrote it yet. Name the owner.
+- `TO CONFIRM`: written, but nobody checked it.
+
+When a person rules, remove the state and write who ruled and the date: "(Robin, 2026-12-21)".
+
+A question that crosses capabilities goes in the Open Questions document, under Open, with its owner. When the owner rules:
+
+1. Move it under Resolved, with the ruling, who ruled, the date, and the place that it changes.
+2. Change that place: the strategy, the Platform Design, the Principles or the Glossary.
+3. When a later ruling changes an earlier one, add "Amended (who, date): ..." below the earlier one. Do not write the earlier one again.
+4. Offer an ADR only when the ruling is hard to change later, or other teams must follow it: "Record this decision" of the `domain-modeling` skill, with `parent` the strategy. Write its short code in the ruling.
+
+When a capability decision changes a boundary or an interface, change the Platform Design in the same session.
+
+## 5. The hypothesis
+
+The strategy has one `hypothesis`: what must be true for the bet to pay. `get_item` shows it. It often settles late, with the measures.
+
+When it settles or changes, write it with the next content update: `update_item` with `hypothesis`. An empty text clears it. A server that refuses the argument `hypothesis` is older than this skill: tell the user the new text, and go on.
+
+## 6. Plan the initiatives
+
+Do this step only when the user asks. It can run many times.
+
+1. **Read what exists.** The initiatives that are children of the strategy, their columns and their `blocks` edges (the `search` of step 1). Do not change an existing initiative without a question to the user.
+2. **Propose.** For each capability, ask: which objectives take it from today to the Platform Design? Each objective is one initiative (KAIROS-T-0780). Show each proposed initiative as a quoted title marked "not yet created", with the initiatives that must finish first. Do not name them "phase 1" or "I1" (the `kairos-vocabulary` skill). Propose only what the strategy can say now: a later run adds the others.
+3. **Ask.** Is each one a single objective? Is each `blocks` edge real: can the later initiative not start before the earlier one is done? Which ones can go in parallel? Iterate until the user approves.
+4. **Create**, blockers first: `create_item {item_type: initiative, board: <initiative_board>, parent: <strategy>, title: ...}`. The board is `initiative_board` of the wiring (the SessionStart context, or `kairos config show`), else `my_boards`. The initiative goes to the entry column of its board. Fill in its Context and its Goals & Non-Goals from the strategy with `update_item` (send version 1): name the capability and the part of the Platform Design that it builds. Call `set_team` when the user names the team.
+5. **Order**: `link_items {source: <blocker>, target: <the initiative>, relationship: blocks}`. Give no edge to initiatives that can go in parallel. The edges are the order: write no order section, no date and no phase.
+6. **Report** the initiatives in the order of their edges, by short code and title, and each one that waits for a ruling.
+
+A design of one capability is the job of `/kairos:design-doc <strategy short code>`: offer it for each capability that needs a design before its initiatives start.
+
+## 7. Grill the set as a reader
+
+Follow [READER-GRILL.md](../../meta/grilling/READER-GRILL.md) with these roots, in this order:
+
+1. Why does the strategy exist? Each problem is a fact of today.
+2. What will be different? A reader can name each capability and its job.
+3. Who owns what? Each shared thing has one owner, and each boundary has a row.
+4. What do the words mean? Each term that a reader needs is in the Glossary.
+5. How do we know that it works? Each measure has a target and a date, and the hypothesis agrees with them.
+6. What has no ruling yet? Each such statement has a state and an owner.
+7. What comes first? The initiatives and their `blocks` edges give an order that a reader can follow.
+
+## 8. Close
+
+1. `get_item` the strategy and each document, and read each in full.
+2. Give the verdict of step 7, the short code of each document, each statement that waits for a ruling with its owner, and the initiatives in order.
+3. A document starts as a draft. When the user agrees with the text, `set_lifecycle` with `lifecycle: published` publishes it.
+4. Tell the user the column of the strategy. Do not move it.

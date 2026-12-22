@@ -43,6 +43,7 @@ mod delete;
 mod editor;
 mod end;
 mod external;
+mod hypothesis;
 mod item_owner;
 mod live;
 pub(crate) mod markdown;
@@ -82,6 +83,7 @@ use end::{
     BackDialog, CancelDialog, CancelledBanner, InitiativeBackDialog, PurgeDialog, ReopenDialog,
 };
 use external::ExternalRefsPanel;
+use hypothesis::HypothesisPanel;
 use item_owner::OwnerPanel;
 use metadata::MetadataPanel;
 use notes::NotesPanel;
@@ -779,6 +781,11 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 })}
                 <MetadataPanel family code=code.get_value() read_only=edit_read_only
                     read_only_reason=edit_reason reload=metadata_reload seen=metadata_seen/>
+                // KAIROS-T-0816: the hypothesis of a strategy, and its edit.
+                {(family == Family::Strategy).then(|| view! {
+                    <HypothesisPanel code=code.get_value() current board
+                        created_by=created_by.clone() archived on_saved/>
+                })}
                 // KAIROS-T-0508: the URIs that the item names, with a label.
                 <ExternalRefsPanel family code=code.get_value() board
                     created_by=created_by.clone() archived/>

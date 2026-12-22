@@ -889,6 +889,34 @@ pub async fn update_content(
     patch_versioned(auth, &path, &body).await
 }
 
+/// Body of the update of a strategy with its hypothesis (mirror of:
+/// `kairos_client::types::UpdateStrategyRequest`).
+#[derive(Debug, Serialize)]
+struct UpdateStrategyBody<'a> {
+    content: &'a str,
+    version: i32,
+    hypothesis: &'a str,
+}
+
+/// `PATCH /api/strategies/{short_code}` with the hypothesis
+/// (KAIROS-T-0812, KAIROS-T-0816): the content stays as the page has it,
+/// and an empty `hypothesis` clears the hypothesis. A stale version is
+/// [`SaveError::Conflict`], and the server changes nothing.
+pub async fn update_strategy_hypothesis(
+    auth: Auth,
+    code: &str,
+    content: &str,
+    version: i32,
+    hypothesis: &str,
+) -> Result<ItemDetail, SaveError> {
+    let body = UpdateStrategyBody {
+        content,
+        version,
+        hypothesis,
+    };
+    patch_versioned(auth, &format!("/api/strategies/{code}"), &body).await
+}
+
 /// The A-0004 versioned PATCH, generically: 409 parses `details.current`
 /// into [`SaveError::Conflict`] for the merge UI; every other status maps
 /// like a normal call. Shared by item content saves and team-page saves

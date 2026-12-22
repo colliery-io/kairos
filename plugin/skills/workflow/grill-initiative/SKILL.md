@@ -1,7 +1,7 @@
 ---
 name: grill-initiative
-description: A relentless interview that sharpens a Kairos initiative (or a strategy) and writes each settled answer into the item at once. Pass an initiative or strategy short code, or a title for a new initiative.
-argument-hint: "<initiative or strategy short code> | \"<title of a new initiative>\""
+description: A relentless interview that sharpens a Kairos initiative and writes each settled answer into the item at once. Pass an initiative short code, or a title for a new initiative. A strategy is /kairos:design-strategy.
+argument-hint: "<initiative short code> | \"<title of a new initiative>\""
 disable-model-invocation: true
 ---
 
@@ -9,13 +9,14 @@ disable-model-invocation: true
 
 The arguments are: `$ARGUMENTS`
 
-Run the `grilling` skill against one Kairos initiative or strategy. Read `grilling` first: it gives the interview loop, one question at a time, and that loop does not change here. This skill says which item you sharpen, which questions to ask, and where each answer goes.
+Run the `grilling` skill against one Kairos initiative. Read `grilling` first: it gives the interview loop, one question at a time, and that loop does not change here. This skill says which item you sharpen, which questions to ask, and where each answer goes.
 
 The item is the record of the interview. A compaction loses the conversation, but not the item.
 
 ## 1. Find or create the item
 
-- **A short code** (`PREFIX-I-NNNN` or `PREFIX-S-NNNN`): call `get_item`. If it does not find the item, tell the user and stop. Then read:
+- **A strategy short code** (`PREFIX-S-NNNN`): this skill does not grill a strategy. `/kairos:design-strategy <short code>` writes a strategy and its documents, and plans its initiatives. Tell the user, and stop.
+- **A short code** (`PREFIX-I-NNNN`): call `get_item`. If it does not find the item, tell the user and stop. Then read:
   - each document that supports it (for example the PRD), with `get_item`;
   - the parent strategy of an initiative;
   - the ADRs that support it;
@@ -32,12 +33,10 @@ Read the column from `get_item`. The default columns of an initiative board are 
 | Column | What to grill |
 |---|---|
 | The entry column (Discovery) | The context, the unknowns that are a risk, the goals and the non-goals. Is the problem clear enough to design? Is the initiative one objective, and does its work stay inside it (KAIROS-T-0780)? Name each dependency on another initiative as a `blocks` edge between the two. |
-| The design columns (Design) | The design, the alternatives, the plan and the tests. |
+| The design columns (Design) | The design, the alternatives, the plan and the tests. When the work needs agreement before anyone builds (a new system, a large capability, a large refactor), offer `/kairos:design-doc <short code>`: it writes the design as a set of documents. |
 | After the design (Decompose, Ready) | Only what the user asks to open again. Tell the user that a changed answer can make the existing tasks wrong. |
 | Active, Monitoring | Only what the user asks. The work has started. |
 | A done column (Completed) | Do not grill. Ask no design question. Offer a new initiative. |
-
-For a strategy, the default columns are Draft, Review, Active, Monitoring and Completed. Grill in Draft and Review. In a done column, offer a new strategy.
 
 **Never call `transition_item`.** The user moves the item.
 
@@ -47,8 +46,6 @@ Each branch below is a root of the design tree. Look up each fact before you ask
 
 Code index first. Find code with the tools of the `kairos-code` MCP server before you read a file. `code_search` finds what the code does; `symbol` finds one name. `callers` and `references` find its uses; `path` finds how one symbol reaches another. Then read only the files that they name. grep is for literal text only: a log line, a config key, an error message. After you change code, run `kairos index update`.
 
-**An initiative**
-
 - **Context.** What is true today that makes this work necessary now? Check it against the code and the strategy. Who asks for it? Who does it change, without a request from them? What did people try before, and why did it stop?
 - **Unknowns.** What must be true for this work that nobody checked? Which unknown stops the design: is the work possible, which option is correct, what does it cost? Each such unknown is a risk. It becomes a task of the type `spike`, or a research initiative, with a `blocks` edge to this initiative (KAIROS-A-0089). Write each unknown in the initiative. This skill does not create the spike: at the close, offer the `spike` skill for each one.
 - **Goals and non-goals.** What can a user do after this initiative that they cannot do now? How do you see that a goal is met? If nobody can tell, it is not a goal yet.
@@ -57,15 +54,6 @@ Code index first. Find code with the tools of the `kairos-code` MCP server befor
 - **Alternatives.** What is the simplest thing that can work, and why is it not enough? For each rejected alternative: which fact or value rules it out?
 - **Plan.** Which first vertical slice proves the approach? What must be true before decomposition starts? Which other initiatives, teams or repositories does it depend on?
 - **Tests.** How does the user know that it works? How does the code know? What would be bad to ship broken? Which check needs a person, and who does it?
-
-**A strategy**
-
-- **Purpose.** Who is it for, and what changes for them?
-- **Current state.** What exists now? What works and must not break?
-- **Future state.** What is different when the strategy succeeds? What is not part of it?
-- **Success criteria.** What do you measure or see? `get_item` shows the `hypothesis` of the strategy: start from it. The kairos MCP tools do not change that field after `create_item`. Write the settled criteria under the Decisions heading, and tell the user when the `hypothesis` no longer agrees with them.
-- **Principles.** When two good options conflict, which value wins? Ask for a real tie-breaker, not a slogan.
-- **Constraints.** What is fixed: people, time, platform, compatibility, regulation? Which constraints are real, and which are assumptions?
 
 An answer that is a separate capability is a candidate initiative. Name it as a quoted title marked "not yet created" (the `kairos-vocabulary` skill). Do not give it a code or "phase 2". Write it on the item, and do not grow the item to hold it.
 

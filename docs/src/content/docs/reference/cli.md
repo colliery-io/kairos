@@ -321,6 +321,7 @@ differ.
 | `lane` | no | no | yes | no | no |
 | `set-parent` | no | yes | yes | no | no |
 | `complexity` | no | yes | no | no | no |
+| `hypothesis` | yes | no | no | no | no |
 | `lifecycle` | no | no | no | yes | no |
 | `metadata` | yes | yes | yes | yes | yes |
 | `archive` (alias `delete`) | yes | yes | yes | yes | yes |

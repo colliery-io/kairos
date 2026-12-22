@@ -14,10 +14,13 @@ Kairos has five item types: `strategy`, `initiative`, `task`, `document` and `ad
 | a request to a different team | a task on the delivery board of that team, in the support lane | see `workflow/implement/CROSS-TEAM-FILING.md` |
 | spike, investigation, feasibility question, "can we", "is it possible" | task of type spike: a research question with a timebox | `task_type: spike`; see `workflow/spike` |
 | research, findings | document that supports the task | `item_type: document, board: <team board>, parent: <task>`; see `engineering/research` |
-| spec, design doc, PRD, RFC | document that supports an item, from a template | `item_type: document, board: <team board>, parent: <initiative>, template: <name>` |
+| spec, design doc, PRD, RFC | document that supports an item, from a template | `item_type: document, board: <team board>, parent: <initiative>, template: <name>`; `workflow/design-doc` writes the full set |
+| program design, platform design, capability map, principles of a program | document that supports a strategy | `template: platform_design`, `principles` or `open_questions`, `parent: <strategy>`; see `workflow/design-strategy` |
+| glossary, the terms of a project | Glossary document of a strategy or a design | `template: glossary`, `parent: <strategy or initiative>`. The Dictionary is for the terms of the organization |
+| capability, workstream of a program | not an item | a row of the strategy and an entry of its Platform Design; initiatives build it |
 | vision, architecture overview of a repository | document that a board owns, and that impacts the repository | `item_type: document, board: <team board>, template: <name>`, then `link_items impacts` |
 | decision record, "why we did it" | ADR | `item_type: adr`; see `engineering/domain-modeling/ADR-FORMAT.md` |
-| roadmap, OKR, north star, theme | strategy | `item_type: strategy`, with a `hypothesis` |
+| roadmap, OKR, north star, theme, yearly plan | strategy | `item_type: strategy`, with a `hypothesis`; `workflow/design-strategy` writes it and plans its initiatives |
 | a bucket, "a place for the small bugs", standing work | initiative that is a bucket | `item_type: initiative, bucket_type: tech_debt \| bug \| ad_hoc` |
 | sub-task, checklist item, step | an acceptance criterion of a task | not an item |
 | sprint, milestone, release, phase 2, batch 1 | no item | an order between tasks: a `blocks` edge |

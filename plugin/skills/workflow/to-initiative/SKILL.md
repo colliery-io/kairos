@@ -4,6 +4,8 @@ description: Turn the current conversation into a Kairos initiative with an atta
 disable-model-invocation: true
 ---
 
+This skill makes an initiative and a PRD. The full design doc set (the cover, the System Context, the Architecture Framing with its ADR candidates) is `/kairos:design-doc`, run on the initiative after this skill. A strategy is `/kairos:design-strategy`.
+
 Everything this skill needs is already in the conversation — stress-testing a half-formed plan is `/kairos:grill-me`, run before this skill, not during it.
 
 ## Process

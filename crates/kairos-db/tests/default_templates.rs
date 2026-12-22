@@ -21,7 +21,9 @@ use diesel::prelude::*;
 use diesel::sql_query;
 use diesel::sql_types::{Nullable, Text};
 
-use kairos_db::default_templates::{DEFAULT_TEMPLATES, DefaultTemplate, REPLACED_0_24};
+use kairos_db::default_templates::{
+    DEFAULT_TEMPLATES, DefaultTemplate, REPLACED_0_24, STRATEGY_DOCUMENT_SLUGS,
+};
 use kairos_db::{provision_tenant, run_public_migrations};
 
 const DEFAULT_DATABASE_URL: &str = "postgres://kairos:kairos@localhost:41432/kairos";
@@ -287,7 +289,7 @@ fn the_tenant_design_pack_upgrade_replaces_the_text_of_0_24() {
         let design_doc = row(&mut conn, "templates", "design_doc").expect("design_doc");
         assert_eq!(design_doc.content, by_slug("design_doc").content);
         assert_eq!(design_doc.use_when, "Use when we say so.");
-        for slug in ["prd", "architecture_framing"] {
+        for slug in ["prd", "architecture_framing", "strategy"] {
             assert_eq!(
                 row(&mut conn, "templates", slug),
                 Some(expected(by_slug(slug))),
@@ -313,6 +315,54 @@ fn the_public_design_pack_upgrade_replaces_the_text_of_0_24() {
         assert_design_pack(&mut conn, "public.system_templates", "prd");
     }
     drop_database(admin_conn, conn, &db);
+}
+
+/// KAIROS-T-0811: the migrations add the documents of a strategy where
+/// they are missing, one time, and leave a template of the organization
+/// that has the slug.
+#[test]
+fn the_design_pack_migrations_add_the_documents_of_a_strategy() {
+    let (admin_conn, mut conn, db) = tenant("default_templates_strategy_documents");
+    for (table, migration) in [
+        ("templates", TENANT_DESIGN_PACK_UP),
+        ("public.system_templates", PUBLIC_DESIGN_PACK_UP),
+    ] {
+        sql_query(format!(
+            "DELETE FROM {table} WHERE slug IN ('platform_design', 'principles', 'open_questions')"
+        ))
+        .execute(&mut conn)
+        .expect("an organization of 0.24.0 has none of them");
+        sql_query(format!(
+            "UPDATE {table} SET content = '## Our words\n' WHERE slug = 'glossary'"
+        ))
+        .execute(&mut conn)
+        .expect("a glossary of the organization");
+        for _ in 0..2 {
+            conn.batch_execute(migration).expect("the migration");
+            for slug in STRATEGY_DOCUMENT_SLUGS {
+                let found = row(&mut conn, table, slug).expect("the template");
+                if slug == "glossary" {
+                    assert_eq!(found.content, "## Our words\n", "{table}: it stays");
+                } else {
+                    assert_eq!(found, expected(by_slug(slug)), "{table}: {slug}");
+                }
+                let count: Count = sql_query(format!(
+                    "SELECT count(*) AS count FROM {table} WHERE slug = $1"
+                ))
+                .bind::<Text, _>(slug)
+                .get_result(&mut conn)
+                .expect("the count");
+                assert_eq!(count.count, 1, "{table}: one {slug}");
+            }
+        }
+    }
+    drop_database(admin_conn, conn, &db);
+}
+
+#[derive(QueryableByName)]
+struct Count {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    count: i64,
 }
 
 // ---------------------------------------------------------------------------

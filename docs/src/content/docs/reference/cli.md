@@ -560,7 +560,7 @@ Options specific to one noun:
 
 | Noun | Option | Type | Default | Description |
 |---|---|---|---|---|
-| `strategies` | `--hypothesis <HYPOTHESIS>` | string | none | The strategy's hypothesis. |
+| `strategies` | `--hypothesis <HYPOTHESIS>` | string | none | The strategy's hypothesis. [`strategies hypothesis`](#strategies-hypothesis) changes it later. |
 | `initiatives` | `--complexity <COMPLEXITY>` | `xs` \| `s` \| `m` \| `l` \| `xl` | none | T-shirt sizing. [`initiatives complexity`](#initiatives-complexity) changes it later. |
 | `initiatives` | `--bucket-type <KIND>` | `tech_debt` \| `bug` \| `ad_hoc` | none | Marks the initiative as a bucket of this kind. |
 | `initiatives` | `--parent <STRATEGY>` | short code | none | The parent strategy. Kairos writes the initiative and the `parent` edge in one transaction: a refused parent leaves no initiative (KAIROS-T-0572). |
@@ -813,6 +813,28 @@ after the call:
 
 ```text
 ACME-T-0001 is in the planned lane.
+```
+
+### `strategies hypothesis`
+
+```
+kairos strategies hypothesis <SHORT_CODE> [HYPOTHESIS] [OPTIONS]
+```
+
+| Argument / Option | Type | Default | Description |
+|---|---|---|---|
+| `<SHORT_CODE>` | string | required | The strategy's short code. |
+| `[HYPOTHESIS]` | string | none | The new hypothesis. |
+| `--clear` | flag | off | Clear the hypothesis. |
+
+Sets the hypothesis of a strategy, or clears it. Give the hypothesis or
+`--clear`, not the two. The command reads the strategy, and sends its content
+and its version with the new hypothesis. A concurrent edit gets 409: run the
+command again. The edit rule applies.
+
+```
+$ kairos strategies hypothesis ACME-S-0001 "Enterprise demand exists"
+ACME-S-0001 has the hypothesis: Enterprise demand exists
 ```
 
 ### `initiatives complexity`

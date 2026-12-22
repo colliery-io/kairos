@@ -592,6 +592,9 @@ pub struct UpdateItemParams {
     /// The version this edit is based on (from get_item). A stale version
     /// returns CONFLICT with the current version + content to reconcile.
     pub version: i32,
+    /// Strategies only: the new hypothesis (omit to keep the current one;
+    /// an empty text clears it).
+    pub hypothesis: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -3473,7 +3476,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. You can edit an item that you created, or with `manage_<type>` on its board."
+        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. On a strategy, `hypothesis` changes the hypothesis under the same version check: an empty text clears it, and no `hypothesis` keeps it. You can edit an item that you created, or with `manage_<type>` on its board."
     )]
     pub async fn update_item(
         &self,
@@ -6610,15 +6613,40 @@ pub fn update_item_text(
         item.item_type,
         &params.content,
     )?;
+    // KAIROS-T-0812: the hypothesis is of a strategy only. Refuse it for
+    // each other type before any write, and name the field.
+    if params.hypothesis.is_some() && item.item_type != ItemType::Strategy {
+        return Err(ApiError::validation(format!(
+            "The argument hypothesis applies to strategies only, and {} is not a strategy. \
+             Send the call again without hypothesis.",
+            item.short_code
+        ))
+        .with_details(json!({ "field": "hypothesis" })));
+    }
     let update = items::ContentUpdate {
         new_title: params.title.as_deref(),
         new_content: &params.content,
         expected_version: params.version,
     };
-    match items::update_item_content(conn, item.item_type, item.id, update, user) {
+    let written = match params.hypothesis.as_deref() {
+        Some(hypothesis) => items::update_strategy_content(
+            conn,
+            item.id,
+            update,
+            items::hypothesis_change(Some(hypothesis)),
+            user,
+        ),
+        None => items::update_item_content(conn, item.item_type, item.id, update, user),
+    };
+    match written {
         Ok(new_version) => Ok(format!(
-            "Updated {} to version {new_version}.",
-            item.short_code
+            "Updated {} to version {new_version}.{}",
+            item.short_code,
+            match items::hypothesis_change(params.hypothesis.as_deref()) {
+                None => "",
+                Some(None) => " The hypothesis is cleared.",
+                Some(Some(_)) => " The hypothesis is set.",
+            }
         )),
         Err(e) => Err(map_update_error(&item.short_code, e)),
     }

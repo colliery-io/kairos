@@ -90,11 +90,15 @@ Update strategy content (KAIROS-A-0004 optimistic concurrency).
 The edit rule applies (COLLIERY-T-0228). The caller created the
 strategy, holds `manage_strategies` on its board, or is an organization admin.
 
+`hypothesis` changes the hypothesis of the strategy under the same
+version check (KAIROS-T-0812). An empty text clears it. A request with
+no `hypothesis` keeps it.
+
 | Parameter | In | Required | Type | Description |
 |---|---|---|---|---|
 | `short_code` | path | yes | `string` | Strategy short code |
 
-Request body (required): `application/json`, [`UpdateContentRequest`](../schemas/#updatecontentrequest)
+Request body (required): `application/json`, [`UpdateStrategyRequest`](../schemas/#updatestrategyrequest)
 
 | Response | Body | Meaning |
 |---|---|---|

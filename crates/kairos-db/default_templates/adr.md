@@ -2,7 +2,7 @@
 
 ## Context
 
-*Say which problem makes this decision necessary now. Give facts. Do not argue for an option here.*
+*Say which problem makes this decision necessary now. Name the failure of the approach of today, and the teams that it affects. Give facts. Do not argue for an option here.*
 
 ## Decision
 
@@ -33,6 +33,12 @@
 - 
 
 ### Neutral
+
+- 
+
+### Obligations on other teams
+
+*Optional: delete this heading when there is none. List each change that this decision makes mandatory for a different team, and name the team. A person who speaks for that team is part of the decision before the ADR moves to Decided.*
 
 - 
 

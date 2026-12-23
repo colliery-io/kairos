@@ -28,7 +28,7 @@
 
 ### Principles
 
-*Write the rules that choose between two good solutions. Make them specific to this system: a general rule of engineering is not a principle. When the strategy has a Principles document, write its code and add only what is specific here.*
+*Write the rules that choose between two good solutions. Make them specific to this system: a general rule of engineering is not a principle. When the strategy has a Principles document, write its code and add only what is specific here. When a design choice comes from the value or a measure of the strategy, name it.*
 
 - **Principle**: what it means in practice.
 

@@ -4,6 +4,16 @@
 
 **[Problem].** 
 
+## Business value
+
+*Say who gets the value: a customer, a team, the business. Say what changes for them in money, time or risk. Give the number of today and the number that you expect. When you have no number, write PLACEHOLDER and name the owner.*
+
+*Say what it costs to do nothing for one more year. Say what the organization stops paying for when the strategy works.*
+
+- **Who gets it**: 
+- **What changes for them**: 
+- **The cost of doing nothing**: 
+
 ## What it does
 
 *Say the direction in a few sentences: what the organization will do, and what it will stop doing. Name each capability and say what it does. Then give the rules that hold for all of them.*
@@ -18,11 +28,21 @@
 
 ## Measures
 
-*For each measure, give a target and a date. The measures show if the hypothesis is true.*
+*The measures show if the hypothesis is true. Write a small number of them: three to five. Each one has a number of today, a target, a date, and a person who reads it.*
 
-| Measure | Target | Date |
-|---|---|---|
-|  |  |  |
+*Write a result, not an activity. A result: "the time from a request to a price is less than 2 seconds". An activity: "the new service is live".*
+
+*Write one early measure for each late one. A late measure, such as revenue, moves after many months. An early measure shows the direction in weeks.*
+
+*Say which result tells you that the hypothesis is false. Say what the organization does then: stop, or change the direction.*
+
+| Measure | Today | Target | Date | Source | Owner |
+|---|---|---|---|---|---|
+|  |  |  |  |  |  |
+
+**The hypothesis is false when**: 
+
+**Review**: how often the owners read the measures, and where.
 
 ## Risks
 
@@ -48,6 +68,8 @@
 
 - [ ] Each problem is a fact of today.
 - [ ] Each capability has a row.
-- [ ] Each measure has a target and a date.
+- [ ] The business value names who gets it, and a number.
+- [ ] Each measure has a number of today, a target, a date, a source and an owner.
+- [ ] The strategy says which result shows that the hypothesis is false.
 - [ ] Each document of the strategy exists, and the table has its code.
 - [ ] The people who own the strategy reviewed and approved it.

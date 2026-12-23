@@ -1486,23 +1486,19 @@ mod tests {
             }
             _ => panic!("expected tasks create"),
         }
-        // KAIROS-T-0793 (KAIROS-A-0088): `--content` on create is deprecated
-        // and parses until 0.26.0.
-        assert!(
-            Cli::try_parse_from([
-                "kairos",
-                "tasks",
-                "create",
-                "--board",
-                "b-1",
-                "--title",
-                "x",
-                "--content",
-                "body",
-            ])
-            .is_ok(),
-            "--content on create is deprecated, not gone"
-        );
+        // KAIROS-T-0794 (KAIROS-A-0088): a create has no `--content` and no
+        // `--content-file` since 0.26.0. `edit` has them.
+        for flag in ["--content", "--content-file"] {
+            for noun in ["strategies", "initiatives", "tasks", "documents", "adrs"] {
+                assert!(
+                    Cli::try_parse_from([
+                        "kairos", noun, "create", "--board", "b-1", "--title", "x", flag, "body",
+                    ])
+                    .is_err(),
+                    "{noun} create {flag} is gone"
+                );
+            }
+        }
 
         let cli = Cli::try_parse_from([
             "kairos",

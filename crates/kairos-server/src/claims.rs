@@ -423,27 +423,30 @@ pub fn note_deprecated(header: &str, mcp: &str) {
     }
 }
 
-/// The removal release of `content` on a create (KAIROS-A-0088: three minor
-/// releases from 0.23.0).
+/// The release that removed `content` on a create (KAIROS-T-0794;
+/// KAIROS-A-0088: three minor releases after 0.23.0).
 pub const CONTENT_ON_CREATE_REMOVED_IN: &str = "0.26.0";
 
-/// Note `content` on a create (KAIROS-T-0793): deprecated by KAIROS-A-0087,
-/// removed in [`CONTENT_ON_CREATE_REMOVED_IN`].
-pub fn note_content_on_create() {
-    note_deprecated(
-        &format!(
-            "Deprecated: content on a create (KAIROS-A-0087). It is removed in \
-             {CONTENT_ON_CREATE_REMOVED_IN}. Create with no content: the create writes the \
-             template of the type as version 1. Then send the text with the update of the \
-             item, version 1."
-        ),
-        &format!(
-            "Warning: deprecated: `content` on `create_item` (KAIROS-A-0087). It is removed in \
-             {CONTENT_ON_CREATE_REMOVED_IN}. Create with no content: the create writes the \
-             template of the type as version 1 and gives it back. Then fill it in with \
-             `update_item` (send version 1) or `edit_item`."
-        ),
-    );
+/// The refusal of `content` on a create (KAIROS-T-0794, KAIROS-A-0087): a
+/// create writes the template of the type, and takes no content. `mcp`:
+/// the text names the tools, not the REST update.
+pub fn content_on_create_refused(mcp: bool) -> crate::error::ApiError {
+    let text = if mcp {
+        format!(
+            "The argument content is not an argument of `create_item` since \
+             {CONTENT_ON_CREATE_REMOVED_IN} (KAIROS-A-0087). Create with no content: the \
+             create writes the template of the type as version 1 and gives it back. Then \
+             fill it in with `update_item` (send version 1) or `edit_item`."
+        )
+    } else {
+        format!(
+            "The field content is not a field of a create since \
+             {CONTENT_ON_CREATE_REMOVED_IN} (KAIROS-A-0087). Create with no content: the \
+             create writes the template of the type as version 1. Then send the text with \
+             the update of the item, version 1."
+        )
+    };
+    crate::error::ApiError::validation(text).with_details(serde_json::json!({ "field": "content" }))
 }
 
 /// Note a new child task of the item `parent_id` (KAIROS-T-0779): when the

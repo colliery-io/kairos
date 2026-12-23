@@ -1,8 +1,9 @@
-//! KAIROS-T-0793 (KAIROS-A-0088): `content` on a create is deprecated and
-//! works until 0.26.0. REST takes it as version 1 and answers with a
-//! `Kairos-Warning`; MCP `create_item` takes it (and its alias `body`) and
-//! the answer has a `Warning:` line. A create with no content gets no
-//! warning. Both name 0.26.0 and the update.
+//! KAIROS-T-0794 (KAIROS-A-0088): `content` on a create is gone in 0.26.0.
+//! The shim of KAIROS-T-0793 took it with a warning in 0.23, 0.24 and 0.25.
+//! REST refuses a create body with content, and the refusal names the
+//! update. MCP `create_item` refuses `content` and its aliases `body` and
+//! `text`, and the refusal names `update_item`. A refused create writes no
+//! item. A create with no content writes the template.
 //!
 //! Against the live compose stack (Postgres + Dex).
 
@@ -193,75 +194,87 @@ async fn content_on_a_create_works_with_a_deprecation_warning() {
         })
         .await
         .expect("team");
-    let deprecated = |warnings: &[String]| {
-        warnings
-            .iter()
-            .any(|w| w.starts_with("Deprecated: content on a create") && w.contains("0.26.0"))
+    let tasks = |conn: &mut PgConnection| -> i64 {
+        use kairos_db::schema::tasks::dsl;
+        dsl::tasks.count().get_result(conn).expect("the tasks")
     };
+    let mut tenant_conn = PgConnection::establish(&scratch_url).expect("the scratch database");
+    diesel::sql_query("SET search_path TO org_acme, public")
+        .execute(&mut tenant_conn)
+        .expect("pinning search_path");
 
-    // 1. REST: the old body works, the content is version 1, and the
-    // answer has the warning.
-    let (status, body, warnings) = rest(
-        &base,
-        &svc_token,
-        reqwest::Method::POST,
-        "/api/tasks",
-        Some(json!({"board_id": "web-delivery", "title": "Old client", "content": "The old way."})),
-    )
-    .await;
-    assert_eq!(status, 201, "{body}");
-    assert_eq!(body["content"], "The old way.", "{body}");
-    assert_eq!(body["version"], 1, "{body}");
-    assert!(deprecated(&warnings), "{warnings:?}");
-    let (status, body, warnings) = rest(
-        &base,
-        &svc_token,
-        reqwest::Method::POST,
-        "/api/documents",
-        Some(json!({"board": "web-delivery", "title": "Old doc", "content": "Old text."})),
-    )
-    .await;
-    assert_eq!(status, 201, "{body}");
-    assert_eq!(body["content"], "Old text.");
-    assert!(deprecated(&warnings), "{warnings:?}");
-
-    // 2. REST with no content: the template, and no warning.
-    let (status, body, warnings) = rest(
-        &base,
-        &svc_token,
-        reqwest::Method::POST,
-        "/api/tasks",
-        Some(json!({"board_id": "web-delivery", "title": "New client"})),
-    )
-    .await;
-    assert_eq!(status, 201, "{body}");
-    assert!(
-        body["content"]
-            .as_str()
-            .is_some_and(|c| c.starts_with("## Objective")),
-        "{body}"
+    // 1. REST: a create body with content is refused, the refusal names the
+    // field, the release and the update, and no item is written.
+    for (path, body) in [
+        (
+            "/api/tasks",
+            json!({"board_id": "web-delivery", "title": "Old client", "content": "The old way."}),
+        ),
+        (
+            "/api/documents",
+            json!({"board": "web-delivery", "title": "Old doc", "content": "Old text."}),
+        ),
+        (
+            "/api/strategies",
+            json!({"board_id": "strategy", "title": "Old strategy", "content": "Old text."}),
+        ),
+    ] {
+        let (status, answer, _) =
+            rest(&base, &svc_token, reqwest::Method::POST, path, Some(body)).await;
+        assert!(status == 400 || status == 422, "{path}: {status} {answer}");
+        let text = answer.to_string();
+        assert!(
+            text.contains("content") && text.contains("0.26.0") && text.contains("update"),
+            "{path}: {text}"
+        );
+    }
+    assert_eq!(
+        tasks(&mut tenant_conn),
+        0,
+        "a refused create writes no task"
     );
-    assert!(!deprecated(&warnings), "{warnings:?}");
 
-    // 3. MCP: `content` and its alias `body` work, with a warning line.
+    // 2. REST with no content, or with an empty one: the template.
+    for body in [
+        json!({"board_id": "web-delivery", "title": "New client"}),
+        json!({"board_id": "web-delivery", "title": "Empty content", "content": "  "}),
+    ] {
+        let (status, answer, _) = rest(
+            &base,
+            &svc_token,
+            reqwest::Method::POST,
+            "/api/tasks",
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, 201, "{answer}");
+        assert!(
+            answer["content"]
+                .as_str()
+                .is_some_and(|c| c.starts_with("## Objective")),
+            "{answer}"
+        );
+    }
+
+    // 3. MCP: `content` and its aliases `body` and `text` are refused, and
+    // the refusal names `update_item`.
     let mut mcp = Mcp::connect(&base, &svc_token).await;
-    for argument in ["content", "body"] {
+    for argument in ["content", "body", "text"] {
         let mut arguments = json!({"item_type": "task", "board": "web-delivery",
                                    "title": format!("Old agent {argument}")});
         arguments[argument] = json!("Old agent text.");
         let (text, error) = mcp.call("create_item", arguments).await;
-        assert!(!error, "{text}");
+        assert!(error, "{argument}: {text}");
         assert!(
-            text.contains("Warning: deprecated: `content` on `create_item`")
-                && text.contains("0.26.0")
-                && text.contains("`update_item`"),
-            "{text}"
-        );
-        assert!(
-            !text.contains("Content of version 1, from the template"),
-            "{text}"
+            text.contains("content") && text.contains("0.26.0") && text.contains("`update_item`"),
+            "{argument}: {text}"
         );
     }
+    assert_eq!(
+        tasks(&mut tenant_conn),
+        2,
+        "a refused create writes no task"
+    );
     let (text, error) = mcp
         .call(
             "create_item",
@@ -269,7 +282,6 @@ async fn content_on_a_create_works_with_a_deprecation_warning() {
         )
         .await;
     assert!(!error, "{text}");
-    assert!(!text.contains("Warning: deprecated"), "{text}");
     assert!(
         text.contains("Content of version 1, from the template"),
         "{text}"

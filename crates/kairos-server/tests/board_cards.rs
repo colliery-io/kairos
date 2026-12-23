@@ -200,11 +200,18 @@ async fn the_board_and_search_send_cards_without_content_against_live_stack() {
                 Some(json!({
                     "board_id": board_id,
                     "title": format!("Task {number}: the board sends cards without content"),
-                    "content": content_of(number),
                 })),
             )
             .await;
         let code = task["short_code"].as_str().expect("code").to_string();
+        // KAIROS-T-0794: a create takes no content; the update writes it.
+        stack
+            .ok(
+                Method::PATCH,
+                &format!("/api/tasks/{code}"),
+                Some(json!({ "content": content_of(number), "version": 1 })),
+            )
+            .await;
         for column in &columns[1..=number % columns.len()] {
             stack
                 .ok(

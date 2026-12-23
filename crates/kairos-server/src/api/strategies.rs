@@ -194,15 +194,6 @@ pub(crate) async fn create_strategy(
                 if !body.content.trim().is_empty() {
                     crate::claims::note_content_on_create();
                 }
-                // KAIROS-A-0090: a strategy has no hypothesis. The argument
-                // works until 0.29.0, with a warning.
-                if body
-                    .hypothesis
-                    .as_deref()
-                    .is_some_and(|h| !h.trim().is_empty())
-                {
-                    crate::claims::note_hypothesis_on_create();
-                }
                 let created = items::create_strategy(
                     conn,
                     items::CreateStrategy {
@@ -210,7 +201,6 @@ pub(crate) async fn create_strategy(
                         column_id,
                         title: &body.title,
                         content: &body.content,
-                        hypothesis: body.hypothesis.as_deref(),
                     },
                     user,
                 )

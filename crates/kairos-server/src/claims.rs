@@ -446,28 +446,6 @@ pub fn note_content_on_create() {
     );
 }
 
-/// The removal release of `hypothesis` on the create of a strategy
-/// (KAIROS-A-0090; KAIROS-A-0088: three minor releases from 0.26.0).
-pub const HYPOTHESIS_ON_CREATE_REMOVED_IN: &str = "0.29.0";
-
-/// Note `hypothesis` on the create of a strategy (KAIROS-T-0819):
-/// deprecated by KAIROS-A-0090, removed in
-/// [`HYPOTHESIS_ON_CREATE_REMOVED_IN`].
-pub fn note_hypothesis_on_create() {
-    note_deprecated(
-        &format!(
-            "Deprecated: hypothesis on the create of a strategy (KAIROS-A-0090). It is \
-             removed in {HYPOTHESIS_ON_CREATE_REMOVED_IN}. A strategy has no hypothesis: \
-             write its value and its measures in its content."
-        ),
-        &format!(
-            "Warning: deprecated: `hypothesis` on `create_item` (KAIROS-A-0090). It is \
-             removed in {HYPOTHESIS_ON_CREATE_REMOVED_IN}. A strategy has no hypothesis: \
-             write its value and its measures in its content."
-        ),
-    );
-}
-
 /// Note a new child task of the item `parent_id` (KAIROS-T-0779): when the
 /// parent is an initiative with more tasks than the `size_warning` of its
 /// board, the response gets a warning. Once for each initiative in a

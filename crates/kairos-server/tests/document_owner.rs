@@ -1660,7 +1660,6 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
             column_id: None,
             title: "E: a strategy".into(),
             content: String::new(),
-            hypothesis: None,
         })
         .await
         .expect("strategy");

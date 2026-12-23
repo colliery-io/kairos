@@ -754,7 +754,6 @@ pub struct CreateStrategy<'a> {
     pub column_id: Option<Uuid>,
     pub title: &'a str,
     pub content: &'a str,
-    pub hypothesis: Option<&'a str>,
 }
 
 /// Create a strategy: assign the next `{PREFIX}-S-{NNNN}` short code,
@@ -775,7 +774,6 @@ pub fn create_strategy(
                 content,
                 board_id: input.board_id,
                 column_id,
-                hypothesis: input.hypothesis.map(str::to_string),
                 created_by: actor,
                 updated_by: actor,
             })

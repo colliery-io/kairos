@@ -260,7 +260,6 @@ fn unified_search_pipeline() {
             column_id: None,
             title: "Authentication overhaul",
             content: "Rework authentication and identity across the platform",
-            hypothesis: None,
         },
         alice,
     )

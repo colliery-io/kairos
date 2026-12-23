@@ -295,7 +295,6 @@ async fn main() -> ExitCode {
                 column_id: None,
                 title: "E2E: zero-downtime deploys".to_string(),
                 content: format!("Golden-path strategy ({SEARCH_TOKEN})."),
-                hypothesis: Some("Deploys stop being events.".to_string()),
             })
             .await,
     );

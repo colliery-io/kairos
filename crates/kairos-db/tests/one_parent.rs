@@ -124,7 +124,6 @@ fn fixture(conn: &mut PgConnection) -> Fixture {
                 column_id: None,
                 title,
                 content: "",
-                hypothesis: None,
             },
             alice,
         )

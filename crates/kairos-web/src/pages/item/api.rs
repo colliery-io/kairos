@@ -159,8 +159,6 @@ pub struct ItemDetail {
     pub updated_at: String,
     // -- per-type extras --------------------------------------------------
     #[serde(default)]
-    pub hypothesis: Option<String>,
-    #[serde(default)]
     pub complexity: Option<String>,
     #[serde(default)]
     pub is_bucket: Option<bool>,

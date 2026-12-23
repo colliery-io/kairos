@@ -788,7 +788,6 @@ Body of `POST /api/strategies`.
 |---|---|---|---|
 | `board_id` | `string` | yes | Board to create the strategy on — SLUG or UUID (KAIROS-T-0150). |
 | `column_id` | `string`, nullable | no | Column to place it in (UUID); defaults to the board's first column. |
-| `hypothesis` | `string`, nullable | no |  |
 | `title` | `string` | yes |  |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
@@ -3054,7 +3053,6 @@ A strategy (Flight Level 3), as returned by `/api/strategies`.
 | `content` | `string` | yes | Markdown content. |
 | `created_at` | `string` | yes | RFC 3339. |
 | `created_by` | `string` | yes | Creator user id (UUID). |
-| `hypothesis` | `string`, nullable | no |  |
 | `id` | `string` | yes | Entity id (UUID). |
 | `notes` | `array`, nullable | no | The notes of the item, in the order of their ids (KAIROS-T-0630). Present on the read of one item (`GET /api/{family}/{short_code}`), empty when the item has none. Absent from lists and from the answers of writes. A note is not part of `content`. |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |
@@ -3077,7 +3075,6 @@ A strategy on a board or in a search (KAIROS-T-0602).
 | `created_at` | `string` | yes | RFC 3339. |
 | `created_by` | `string`, nullable | no | Creator user id (UUID). Only with `fields=full` on the board route. |
 | `entered_column_at` | `string`, nullable | no | When the card entered its column, RFC 3339: its last move, or its creation (KAIROS-T-0649). Present on the board route; absent on a search hit. |
-| `hypothesis` | `string`, nullable | no |  |
 | `id` | `string` | yes | Entity id (UUID). |
 | `notes_count` | `integer`, nullable | no | The number of the notes of the item (KAIROS-T-0649). Present on the board route; absent on a search hit. |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |

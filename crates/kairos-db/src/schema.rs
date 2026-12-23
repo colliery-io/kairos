@@ -681,7 +681,6 @@ diesel::table! {
         content -> Text,
         board_id -> Uuid,
         column_id -> Uuid,
-        hypothesis -> Nullable<Text>,
         version -> Int4,
         created_by -> Uuid,
         updated_by -> Uuid,

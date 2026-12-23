@@ -549,7 +549,6 @@ fn abac_capability_lifecycle() {
             content: "".into(),
             board_id: strategy_board,
             column_id: strategy_col,
-            hypothesis: None,
             created_by: org_admin,
             updated_by: org_admin,
         })

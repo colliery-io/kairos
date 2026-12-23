@@ -1445,11 +1445,6 @@ fn TypeFacts(item: ItemDetail) -> impl IntoView {
         let kind = item.bucket_type.clone().unwrap_or_else(|| "bucket".into());
         facts.push((format!("bucket: {kind}"), token::GOLD));
     }
-    if let Some(hypothesis) = &item.hypothesis
-        && !hypothesis.is_empty()
-    {
-        facts.push(("has hypothesis".to_string(), token::VIOLET));
-    }
     if let Some(decision_maker) = &item.decision_maker {
         facts.push((format!("decided by {decision_maker}"), token::VIOLET));
     }

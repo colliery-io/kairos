@@ -133,7 +133,6 @@ async fn cascade_preview_matches_actual_cascade() {
             column_id: None,
             title: "Grow ARR".into(),
             content: "# Strategy".into(),
-            hypothesis: None,
         })
         .await
         .expect("creating strategy");

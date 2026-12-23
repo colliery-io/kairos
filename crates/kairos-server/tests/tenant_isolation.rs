@@ -113,7 +113,6 @@ async fn seed_tenant(admin: &KairosClient, prefix: &str) -> (String, String, Str
             column_id: None,
             title: SHARED_TITLE.into(),
             content: "same-shaped strategy in both tenants".into(),
-            hypothesis: None,
         })
         .await
         .expect("creating the strategy");

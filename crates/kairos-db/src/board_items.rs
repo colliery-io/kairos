@@ -515,7 +515,6 @@ pub struct StrategyCardRow {
     pub title: String,
     pub board_id: Uuid,
     pub column_id: Uuid,
-    pub hypothesis: Option<String>,
     pub version: i32,
     pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
     pub created_at: chrono::DateTime<chrono::Utc>,

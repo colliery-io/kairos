@@ -38,7 +38,6 @@ pub struct Strategy {
     pub board_id: String,
     /// Current column (UUID).
     pub column_id: String,
-    pub hypothesis: Option<String>,
     /// Optimistic-concurrency version (KAIROS-A-0004); submit it back on
     /// PATCH.
     pub version: i32,
@@ -547,8 +546,6 @@ pub struct CreateStrategyRequest {
     /// `Kairos-Warning`, until 0.26.0.
     #[serde(default, skip_serializing)]
     pub content: String,
-    #[serde(default)]
-    pub hypothesis: Option<String>,
 }
 
 /// Body of `POST /api/initiatives`.

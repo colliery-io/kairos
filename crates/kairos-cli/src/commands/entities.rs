@@ -899,7 +899,6 @@ impl EntityView for Strategy {
             ("id", self.id.clone()),
             ("board", self.board_id.clone()),
             ("column", self.column_id.clone()),
-            ("hypothesis", or_dash(&self.hypothesis)),
             ("version", self.version.to_string()),
             ("created", self.created_at.clone()),
             ("updated", self.updated_at.clone()),
@@ -1729,10 +1728,6 @@ pub struct StrategyCreateArgs {
     /// file (`-` reads stdin), written with an edit after the create
     #[arg(long, value_name = "FILE")]
     pub content_file: Option<PathBuf>,
-    /// Deprecated, removed in 0.29.0 (KAIROS-A-0090): a strategy has no
-    /// hypothesis. Write its value and its measures in its content
-    #[arg(long)]
-    pub hypothesis: Option<String>,
     #[command(flatten)]
     pub common: Common,
 }
@@ -1763,23 +1758,8 @@ impl StrategyCreateArgs {
             title: self.title.clone(),
             content: deprecated_content(self.content.as_deref(), self.content_file.as_deref())?
                 .unwrap_or_default(),
-            hypothesis: deprecated_hypothesis(self.hypothesis.as_deref()),
         })
     }
-}
-
-/// The deprecated `--hypothesis` of `strategies create` (KAIROS-T-0819,
-/// KAIROS-A-0090): the text, and a deprecation line on stderr.
-fn deprecated_hypothesis(hypothesis: Option<&str>) -> Option<String> {
-    let text = hypothesis.map(str::to_string);
-    if text.as_deref().is_some_and(|t| !t.trim().is_empty()) {
-        eprintln!(
-            "Deprecated: --hypothesis on strategies create is removed in 0.29.0 \
-             (KAIROS-A-0090). A strategy has no hypothesis: write its value and its \
-             measures in its content."
-        );
-    }
-    text
 }
 
 /// Arguments of `kairos initiatives create`.

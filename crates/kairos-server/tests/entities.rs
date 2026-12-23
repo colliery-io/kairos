@@ -287,17 +287,12 @@ async fn entity_endpoints_against_live_stack() {
             column_id: None,
             title: "Grow ARR".into(),
             content: String::new(),
-            hypothesis: Some("Enterprise demand exists".into()),
         })
         .await
         .expect("creating strategy");
     let strategy_code = strategy.short_code.clone();
     assert!(strategy_code.contains("-S-"), "{strategy_code}");
     assert_eq!(strategy.version, 1);
-    assert_eq!(
-        strategy.hypothesis.as_deref(),
-        Some("Enterprise demand exists")
-    );
     let strategy_columns = columns_of(&mut conn, strategy_board);
     let strategy_edges = edges_of(&mut conn, strategy_board);
     assert_eq!(
@@ -638,7 +633,6 @@ async fn entity_endpoints_against_live_stack() {
             column_id: None,
             title: "Strategy by slug".into(),
             content: String::new(),
-            hypothesis: None,
         })
         .await
         .expect("creating a strategy by board slug");
@@ -1427,7 +1421,6 @@ async fn entity_endpoints_against_live_stack() {
             column_id: None,
             title: "x".into(),
             content: String::new(),
-            hypothesis: None,
         })
         .await,
     );

@@ -503,10 +503,6 @@ pub fn seed_demo(conn: &mut PgConnection, force: bool) -> Result<SeedDemoReport,
                 title: "Self-serve customer onboarding",
                 content: "## Why\n\nEvery new customer today needs a hand-held setup call. \
                           Self-serve onboarding removes the call from the critical path.\n",
-                hypothesis: Some(
-                    "If a customer can sign up, provision, and see value without talking \
-                     to us, activation doubles within two quarters.",
-                ),
             },
             alice,
         )?;

@@ -47,7 +47,6 @@ pub struct StrategyCard {
     pub board_id: String,
     /// Current column (UUID).
     pub column_id: String,
-    pub hypothesis: Option<String>,
     /// Optimistic-concurrency version (KAIROS-A-0004).
     pub version: i32,
     /// Creator user id (UUID). Only with `fields=full` on the board route.

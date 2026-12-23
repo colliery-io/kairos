@@ -492,7 +492,6 @@ async fn org_and_admin_endpoints_against_live_stack() {
             column_id: None,
             title: "Own the market".into(),
             content: "# Strategy".into(),
-            hypothesis: None,
         })
         .await
         .expect("creating strategy in Draft");
@@ -562,7 +561,6 @@ async fn org_and_admin_endpoints_against_live_stack() {
             column_id: Some(retired.id.clone()),
             title: "Finished bet".into(),
             content: "# Done".into(),
-            hypothesis: None,
         })
         .await
         .expect("creating a strategy in Retired");
@@ -830,7 +828,6 @@ async fn org_and_admin_endpoints_against_live_stack() {
         column_id: None,
         title: "Bob's plan".into(),
         content: String::new(),
-        hypothesis: None,
     };
     let err = rejection(bob.create_strategy(&bobs_plan).await);
     assert!(matches!(err, Error::Forbidden { .. }), "{err}");
@@ -931,7 +928,6 @@ async fn org_and_admin_endpoints_against_live_stack() {
             column_id: None,
             title: "Denied again".into(),
             content: String::new(),
-            hypothesis: None,
         })
         .await,
     );

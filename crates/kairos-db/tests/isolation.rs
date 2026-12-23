@@ -288,7 +288,6 @@ fn seed(conn: &mut PgConnection, slug: &str, user: Uuid) -> Seed {
             column_id: None,
             title: &format!("{marker} strategy"),
             content: &format!("{marker} strategy confidential body"),
-            hypothesis: Some(&format!("{marker} hypothesis")),
         },
         user,
     )
@@ -1006,7 +1005,6 @@ mod pool_stress {
                             content: format!("{own_marker} stress body {round}"),
                             board_id: fixture.board,
                             column_id: fixture.column,
-                            hypothesis: None,
                             created_by: user,
                             updated_by: user,
                         })

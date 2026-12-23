@@ -140,7 +140,6 @@ fn create(conn: &mut PgConnection, board: Uuid, actor: Uuid) -> Uuid {
             column_id: None,
             title: &title_of(1),
             content: &text_of(1),
-            hypothesis: None,
         },
         actor,
     )

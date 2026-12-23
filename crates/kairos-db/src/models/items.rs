@@ -33,7 +33,6 @@ pub struct Strategy {
     pub content: String,
     pub board_id: Uuid,
     pub column_id: Uuid,
-    pub hypothesis: Option<String>,
     pub version: i32,
     pub created_by: Uuid,
     pub updated_by: Uuid,
@@ -51,7 +50,6 @@ pub struct NewStrategy {
     pub content: String,
     pub board_id: Uuid,
     pub column_id: Uuid,
-    pub hypothesis: Option<String>,
     pub created_by: Uuid,
     pub updated_by: Uuid,
 }
@@ -64,7 +62,6 @@ pub struct StrategyChangeset {
     pub content: Option<String>,
     pub board_id: Option<Uuid>,
     pub column_id: Option<Uuid>,
-    pub hypothesis: Option<Option<String>>,
     pub version: Option<i32>,
     pub updated_by: Option<Uuid>,
     pub deleted_at: Option<Option<DateTime<Utc>>>,

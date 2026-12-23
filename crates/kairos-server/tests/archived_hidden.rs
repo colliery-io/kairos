@@ -256,7 +256,6 @@ async fn archived_work_is_absent_from_every_default_listing() {
                 column_id: None,
                 title: format!("{MARKER} strategy {label}"),
                 content: format!("# {MARKER}"),
-                hypothesis: None,
             })
             .await
             .expect("creating strategy");

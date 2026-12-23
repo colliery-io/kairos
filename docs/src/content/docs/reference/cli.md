@@ -560,7 +560,6 @@ Options specific to one noun:
 
 | Noun | Option | Type | Default | Description |
 |---|---|---|---|---|
-| `strategies` | `--hypothesis <HYPOTHESIS>` | string | none | Deprecated, removed in 0.29.0: a strategy has no hypothesis (KAIROS-A-0090). The command works, and prints a deprecation line. |
 | `initiatives` | `--complexity <COMPLEXITY>` | `xs` \| `s` \| `m` \| `l` \| `xl` | none | T-shirt sizing. [`initiatives complexity`](#initiatives-complexity) changes it later. |
 | `initiatives` | `--bucket-type <KIND>` | `tech_debt` \| `bug` \| `ad_hoc` | none | Marks the initiative as a bucket of this kind. |
 | `initiatives` | `--parent <STRATEGY>` | short code | none | The parent strategy. Kairos writes the initiative and the `parent` edge in one transaction: a refused parent leaves no initiative (KAIROS-T-0572). |

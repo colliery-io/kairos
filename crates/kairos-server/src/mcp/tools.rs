@@ -552,10 +552,6 @@ pub struct CreateItemParams {
     /// the lane and is not kept on the task: name the sending team in the
     /// content.
     pub from_team: Option<String>,
-    /// Strategies only: deprecated (KAIROS-A-0090), removed in 0.29.0. A
-    /// strategy has no hypothesis: write its value and its measures in its
-    /// content.
-    pub hypothesis: Option<String>,
     /// Initiatives only: t-shirt complexity xs | s | m | l | xl.
     /// `set_complexity` changes it later.
     pub complexity: Option<String>,
@@ -6957,9 +6953,6 @@ pub fn get_item_text(conn: &mut PgConnection, short_code: &str) -> Result<String
             facts.retired_codes.join(", ")
         ));
     }
-    if let Some(hypothesis) = &item.hypothesis {
-        out.push_str(&format!("- hypothesis: {hypothesis}\n"));
-    }
     if let Some(complexity) = item.complexity {
         out.push_str(&format!("- complexity: {complexity}\n"));
     }
@@ -7532,7 +7525,6 @@ struct ItemView {
     /// Editorial lifecycle (KAIROS-T-0078; documents only).
     lifecycle: Option<DocumentLifecycle>,
     complexity: Option<Complexity>,
-    hypothesis: Option<String>,
     bucket_type: Option<BucketType>,
     template_id: Option<Uuid>,
     decision_maker: Option<String>,
@@ -7599,7 +7591,6 @@ fn load_item(
         repository_id: row.repository_id,
         lifecycle: row.lifecycle,
         complexity: row.complexity,
-        hypothesis: row.hypothesis,
         bucket_type: row.bucket_type,
         template_id: row.template_id,
         decision_maker: row.decision_maker,
@@ -7741,7 +7732,7 @@ const LOAD_ITEM_SQL: &str = "\
            COALESCE(s.board_id, i.board_id, t.board_id, o.board_id, a.board_id) AS board_id, \
            COALESCE(s.column_id, i.column_id, t.column_id, a.column_id) AS column_id, \
            t.task_type, t.work_class, t.repository_id, o.lifecycle, i.complexity, \
-           s.hypothesis, i.bucket_type, o.template_id, a.decision_maker, a.decision_date, \
+           i.bucket_type, o.template_id, a.decision_maker, a.decision_date, \
            COALESCE(s.updated_at, i.updated_at, t.updated_at, o.updated_at, a.updated_at) \
                AS updated_at, \
            COALESCE(s.deleted_at, i.deleted_at, t.deleted_at, o.deleted_at, a.deleted_at) \
@@ -7789,8 +7780,6 @@ struct LoadedItem {
     lifecycle: Option<DocumentLifecycle>,
     #[diesel(sql_type = SqlNullable<SqlText>)]
     complexity: Option<Complexity>,
-    #[diesel(sql_type = SqlNullable<SqlText>)]
-    hypothesis: Option<String>,
     #[diesel(sql_type = SqlNullable<SqlText>)]
     bucket_type: Option<BucketType>,
     #[diesel(sql_type = SqlNullable<SqlUuid>)]
@@ -9599,7 +9588,6 @@ pub(crate) const TYPE_ONLY_FIELDS: &[(&str, ItemType)] = &[
     ("repository", ItemType::Task),
     ("work_class", ItemType::Task),
     ("from_team", ItemType::Task),
-    ("hypothesis", ItemType::Strategy),
     ("complexity", ItemType::Initiative),
     ("bucket_type", ItemType::Initiative),
     ("decision_maker", ItemType::Adr),
@@ -9625,7 +9613,6 @@ fn type_only_value<'a>(params: &'a CreateItemParams, field: &str) -> Option<&'a 
         "repository" => params.repository.as_ref(),
         "work_class" => params.work_class.as_ref(),
         "from_team" => params.from_team.as_ref(),
-        "hypothesis" => params.hypothesis.as_ref(),
         "complexity" => params.complexity.as_ref(),
         "bucket_type" => params.bucket_type.as_ref(),
         "decision_maker" => params.decision_maker.as_ref(),
@@ -9886,15 +9873,6 @@ fn create_item_impl(
     let mut lane: Option<WorkClass> = None;
     let (created_code, created_title, created_id) = match item_type {
         ItemType::Strategy => {
-            // KAIROS-A-0090: a strategy has no hypothesis. The argument
-            // works until 0.29.0, with a warning.
-            if params
-                .hypothesis
-                .as_deref()
-                .is_some_and(|h| !h.trim().is_empty())
-            {
-                crate::claims::note_hypothesis_on_create();
-            }
             let created = items::create_strategy(
                 conn,
                 items::CreateStrategy {
@@ -9902,7 +9880,6 @@ fn create_item_impl(
                     column_id: None,
                     title: &params.title,
                     content,
-                    hypothesis: params.hypothesis.as_deref(),
                 },
                 user,
             )

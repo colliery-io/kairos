@@ -253,7 +253,6 @@ fn write_path_lifecycle() {
             column_id: None,
             title: "Expand upmarket",
             content: "v1 strategy content",
-            hypothesis: Some("enterprise wants this"),
         },
         alice,
     )

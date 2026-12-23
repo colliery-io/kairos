@@ -213,7 +213,6 @@ async fn content_writes_move_the_content_once_against_live_stack() {
         title: None,
         content,
         version,
-        hypothesis: None,
     };
     let edit = |search: &str, replace: &str| EditItemParams {
         short_code: code.clone(),
@@ -384,81 +383,6 @@ async fn content_writes_move_the_content_once_against_live_stack() {
         history[2].1,
         body("One.").replacen("Line 7 of", "Line seven of", 1)
     );
-
-    // KAIROS-T-0812: `hypothesis` on `update_item` is of a strategy only.
-    // The refusal names the field, and writes nothing.
-    let with_hypothesis = |code: &str, version: i32, hypothesis: &str| UpdateItemParams {
-        short_code: code.to_string(),
-        title: None,
-        content: "## Why it exists\n\nGrowth.\n".to_string(),
-        version,
-        hypothesis: Some(hypothesis.to_string()),
-    };
-    let refused = update_item_text(
-        &mut tenant_conn,
-        OrgRole::Admin,
-        svc,
-        &with_hypothesis(&code, 5, "Demand exists"),
-    )
-    .expect_err("a task has no hypothesis");
-    let text = format!("{refused:?}");
-    assert!(text.contains("hypothesis"), "{text}");
-    let version: i32 = tasks::table
-        .filter(tasks::short_code.eq(&code))
-        .select(tasks::version)
-        .first(&mut tenant_conn)
-        .expect("the task");
-    assert_eq!(version, 5, "the refusal wrote nothing");
-
-    let strategy = send(
-        Method::POST,
-        "/api/strategies".into(),
-        Some(json!({"board_id": "strategy", "title": "Grow"})),
-    )
-    .await;
-    let strategy_code = strategy["short_code"].as_str().expect("code").to_string();
-    let stored = |conn: &mut PgConnection| -> Option<String> {
-        use kairos_db::schema::strategies;
-        strategies::table
-            .filter(strategies::short_code.eq(&strategy_code))
-            .select(strategies::hypothesis)
-            .first(conn)
-            .expect("the strategy")
-    };
-    let answer = update_item_text(
-        &mut tenant_conn,
-        OrgRole::Admin,
-        svc,
-        &with_hypothesis(&strategy_code, 1, "Demand exists"),
-    )
-    .expect("the hypothesis of a strategy");
-    assert_eq!(
-        answer,
-        format!("Updated {strategy_code} to version 2. The hypothesis is set.")
-    );
-    assert_eq!(stored(&mut tenant_conn).as_deref(), Some("Demand exists"));
-    // A stale version changes nothing.
-    update_item_text(
-        &mut tenant_conn,
-        OrgRole::Admin,
-        svc,
-        &with_hypothesis(&strategy_code, 1, "Stale"),
-    )
-    .expect_err("a stale version");
-    assert_eq!(stored(&mut tenant_conn).as_deref(), Some("Demand exists"));
-    // An empty text clears it.
-    let answer = update_item_text(
-        &mut tenant_conn,
-        OrgRole::Admin,
-        svc,
-        &with_hypothesis(&strategy_code, 2, ""),
-    )
-    .expect("the hypothesis is cleared");
-    assert_eq!(
-        answer,
-        format!("Updated {strategy_code} to version 3. The hypothesis is cleared.")
-    );
-    assert_eq!(stored(&mut tenant_conn), None);
 
     drop(tenant_conn);
     drop(conn);

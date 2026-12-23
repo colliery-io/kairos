@@ -18,10 +18,10 @@
 //!   which add them where they are missing.
 //! - The templates of the design doc set (KAIROS-T-0810: `prd`,
 //!   `design_doc`, `adr`, `architecture_framing`) and the `strategy`
-//!   template (KAIROS-T-0811) changed after 0.24.0. The migrations
+//!   template (KAIROS-T-0811) changed after 0.25.0. The migrations
 //!   `system_templates_design_pack` (public) and `templates_design_pack`
-//!   (tenant) replace a template that has the text of 0.24.0
-//!   ([`REPLACED_0_24`]); a changed one stays. The same migrations add the
+//!   (tenant) replace a template that has the text of 0.25.0
+//!   ([`REPLACED_0_25`]); a changed one stays. The same migrations add the
 //!   documents of a strategy ([`STRATEGY_DOCUMENT_SLUGS`]) where they are
 //!   missing.
 
@@ -300,48 +300,48 @@ pub const STRATEGY_DOCUMENT_SLUGS: [&str; 4] = [
     "glossary",
 ];
 
-/// A default template as 0.24.0 released it, for a template that changed
+/// A default template as 0.25.0 released it, for a template that changed
 /// after (KAIROS-T-0810). The upgrade replaces only a template with this
 /// content, and a "use when" with this line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplacedTemplate {
     pub slug: &'static str,
-    /// The content of 0.24.0.
+    /// The content of 0.25.0.
     pub content: &'static str,
-    /// The "use when" of 0.24.0, when the line changed after.
+    /// The "use when" of 0.25.0, when the line changed after.
     pub use_when: Option<&'static str>,
 }
 
-/// The templates that changed after 0.24.0, with their text of 0.24.0.
-pub const REPLACED_0_24: [ReplacedTemplate; 5] = [
+/// The templates that changed after 0.25.0, with their text of 0.25.0.
+pub const REPLACED_0_25: [ReplacedTemplate; 5] = [
     ReplacedTemplate {
         slug: "prd",
-        content: include_str!("../default_templates/replaced/0.24/prd.md"),
+        content: include_str!("../default_templates/replaced/0.25/prd.md"),
         use_when: None,
     },
     ReplacedTemplate {
         slug: "design_doc",
-        content: include_str!("../default_templates/replaced/0.24/design_doc.md"),
+        content: include_str!("../default_templates/replaced/0.25/design_doc.md"),
         use_when: Some(
             "Use when you design a new system or a large feature. Start here: this document says which other documents the design needs.",
         ),
     },
     ReplacedTemplate {
         slug: "adr",
-        content: include_str!("../default_templates/replaced/0.24/adr.md"),
+        content: include_str!("../default_templates/replaced/0.25/adr.md"),
         use_when: Some(
             "Use when you make a decision that is hard to change later, or that other teams must follow.",
         ),
     },
     ReplacedTemplate {
         slug: "architecture_framing",
-        content: include_str!("../default_templates/replaced/0.24/architecture_framing.md"),
+        content: include_str!("../default_templates/replaced/0.25/architecture_framing.md"),
         use_when: None,
     },
     // KAIROS-T-0811: the strategy takes the shape of an executive summary.
     ReplacedTemplate {
         slug: "strategy",
-        content: include_str!("../default_templates/replaced/0.24/strategy.md"),
+        content: include_str!("../default_templates/replaced/0.25/strategy.md"),
         use_when: None,
     },
 ];
@@ -401,12 +401,12 @@ mod tests {
         }
     }
 
-    /// KAIROS-T-0810: the new migrations replace the text of 0.24.0 with
+    /// KAIROS-T-0810: the new migrations replace the text of 0.25.0 with
     /// the text of the files, and the released migrations keep the text of
-    /// 0.24.0.
+    /// 0.25.0.
     #[test]
-    fn the_design_pack_migrations_replace_the_text_of_0_24() {
-        for replaced in REPLACED_0_24 {
+    fn the_design_pack_migrations_replace_the_text_of_0_25() {
+        for replaced in REPLACED_0_25 {
             let slug = replaced.slug;
             let template = DEFAULT_TEMPLATES
                 .iter()
@@ -419,7 +419,7 @@ mod tests {
                 ("tenant", TENANT_UP, TENANT_DESIGN_PACK_UP),
                 ("public", PUBLIC_UP, PUBLIC_DESIGN_PACK_UP),
             ] {
-                assert!(released.contains(&old), "{name}: 0.24.0 has {slug}");
+                assert!(released.contains(&old), "{name}: 0.25.0 has {slug}");
                 assert!(migration.contains(&new), "{name}: the new {slug}");
                 assert!(
                     migration.contains(&format!("AND content = {old};")),

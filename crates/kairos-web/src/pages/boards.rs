@@ -4270,10 +4270,8 @@ fn CreateItemModal(
                 })}
                 <Textarea label="Content (markdown)" value=content rows=14
                     placeholder="Why does it exist? What does done look like?"/>
-                {matches!(kind, EntityKind::Strategy).then(|| view! {
-                    <TextInput label="Hypothesis (optional)" value=hypothesis
-                        placeholder="If we…, then…"/>
-                })}
+                // KAIROS-A-0090: a strategy has no hypothesis, so the form
+                // does not ask for one.
                 {matches!(kind, EntityKind::Initiative).then(|| view! {
                     <Select label="Complexity" value=complexity
                         options=vec!["none".into(), "xs".into(), "s".into(),

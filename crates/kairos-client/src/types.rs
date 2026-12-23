@@ -807,25 +807,6 @@ pub struct UpdateContentRequest {
     pub version: i32,
 }
 
-/// Body of `PATCH /api/strategies/{short_code}` (KAIROS-T-0812): the
-/// content edit of [`UpdateContentRequest`], and the hypothesis of the
-/// strategy under the same version check.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateStrategyRequest {
-    /// New title; omitted = keep the current title.
-    #[serde(default)]
-    pub title: Option<String>,
-    /// New markdown content (full replacement).
-    pub content: String,
-    /// The version this edit is based on ("I'm editing version N").
-    pub version: i32,
-    /// The new hypothesis; omitted = keep the current one. An empty text
-    /// clears it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hypothesis: Option<String>,
-}
-
 /// One task that a move back of its initiative takes to Backlog
 /// (KAIROS-T-0775).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

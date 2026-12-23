@@ -624,18 +624,6 @@ impl KairosClient {
     );
     entity_transition!("initiatives", Initiative, transition_initiative);
 
-    /// `PATCH /api/strategies/{short_code}` with the hypothesis
-    /// (KAIROS-T-0812): the content edit of `update_strategy`, and the
-    /// hypothesis under the same version check (stale version = 409).
-    pub async fn update_strategy_with_hypothesis(
-        &self,
-        short_code: &str,
-        request: &crate::types::UpdateStrategyRequest,
-    ) -> Result<Strategy, Error> {
-        self.patch(&format!("/api/strategies/{short_code}"), request)
-            .await
-    }
-
     /// `PUT /api/initiatives/{short_code}/complexity` — set the complexity
     /// of an initiative; `none` clears it. The edit rule applies.
     pub async fn set_initiative_complexity(

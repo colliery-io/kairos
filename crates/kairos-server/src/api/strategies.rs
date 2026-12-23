@@ -194,6 +194,15 @@ pub(crate) async fn create_strategy(
                 if !body.content.trim().is_empty() {
                     crate::claims::note_content_on_create();
                 }
+                // KAIROS-A-0090: a strategy has no hypothesis. The argument
+                // works until 0.29.0, with a warning.
+                if body
+                    .hypothesis
+                    .as_deref()
+                    .is_some_and(|h| !h.trim().is_empty())
+                {
+                    crate::claims::note_hypothesis_on_create();
+                }
                 let created = items::create_strategy(
                     conn,
                     items::CreateStrategy {
@@ -217,16 +226,12 @@ pub(crate) async fn create_strategy(
 ///
 /// The edit rule applies (COLLIERY-T-0228). The caller created the
 /// strategy, holds `manage_strategies` on its board, or is an organization admin.
-///
-/// `hypothesis` changes the hypothesis of the strategy under the same
-/// version check (KAIROS-T-0812). An empty text clears it. A request with
-/// no `hypothesis` keeps it.
 #[utoipa::path(
     patch,
     path = "/api/strategies/{short_code}",
     tag = "strategies",
     params(("short_code" = String, Path, description = "Strategy short code")),
-    request_body = dto::UpdateStrategyRequest,
+    request_body = dto::UpdateContentRequest,
     responses(
         (status = 200, description = "Updated (new version)", body = dto::Strategy),
         (status = 403, description = "Refused by the edit rule: the caller did not create the item and lacks the capability", body = dto::ErrorEnvelope),
@@ -239,7 +244,7 @@ pub(crate) async fn update_strategy(
     Extension(auth): Extension<AuthContext>,
     Extension(tenant): Extension<TenantContext>,
     Path(short_code): Path<String>,
-    ApiJson(body): ApiJson<dto::UpdateStrategyRequest>,
+    ApiJson(body): ApiJson<dto::UpdateContentRequest>,
 ) -> Result<Json<dto::Strategy>, ApiError> {
     let user = auth.user_id;
     let role = tenant.role;
@@ -259,10 +264,7 @@ pub(crate) async fn update_strategy(
                 new_content: &body.content,
                 expected_version: body.version,
             };
-            // KAIROS-T-0812: the hypothesis changes under the version check
-            // of the content.
-            let hypothesis = items::hypothesis_change(body.hypothesis.as_deref());
-            match items::update_strategy_content(conn, strategy_id, update, hypothesis, user) {
+            match items::update_item_content(conn, ItemType::Strategy, strategy_id, update, user) {
                 Ok(_) => {
                     let item = load(conn, &short_code, Liveness::LiveOnly)?.into_dto();
                     crate::owners::attach_owner(conn, item)

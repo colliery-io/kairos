@@ -1,6 +1,6 @@
 ## Why it exists
 
-*Say the goal in one or two sentences. Then name each problem of today as a fact, with a bold name and one short paragraph. Write "four groups own the parts, and none owns the whole", not "things are hard". For each problem, say what the strategy changes. Give numbers where you have them.*
+*Say the goal in one or two sentences. Then name each problem of today as a fact, with a bold name and one short paragraph. Write "three teams each keep their own list of customers", not "things are hard". For each problem, say what the strategy changes. Give numbers where you have them.*
 
 **[Problem].** 
 
@@ -28,19 +28,19 @@
 
 ## Measures
 
-*The measures show if the hypothesis is true. Write a small number of them: three to five. Each one has a number of today, a target, a date, and a person who reads it.*
+*The measures show if the strategy works. Write a small number of them: three to five. Each one has a number of today, a target, a date, and a person who reads it.*
 
 *Write a result, not an activity. A result: "the time from a request to a price is less than 2 seconds". An activity: "the new service is live".*
 
 *Write one early measure for each late one. A late measure, such as revenue, moves after many months. An early measure shows the direction in weeks.*
 
-*Say which result tells you that the hypothesis is false. Say what the organization does then: stop, or change the direction.*
+*Say which result tells you that the strategy is wrong. Say what the organization does then: stop, or change the direction.*
 
 | Measure | Today | Target | Date | Source | Owner |
 |---|---|---|---|---|---|
 |  |  |  |  |  |  |
 
-**The hypothesis is false when**: 
+**The strategy is wrong when**: 
 
 **Review**: how often the owners read the measures, and where.
 
@@ -70,6 +70,6 @@
 - [ ] Each capability has a row.
 - [ ] The business value names who gets it, and a number.
 - [ ] Each measure has a number of today, a target, a date, a source and an owner.
-- [ ] The strategy says which result shows that the hypothesis is false.
+- [ ] The strategy says which result shows that it is wrong.
 - [ ] Each document of the strategy exists, and the table has its code.
 - [ ] The people who own the strategy reviewed and approved it.

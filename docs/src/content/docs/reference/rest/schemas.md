@@ -3604,19 +3604,6 @@ The server refuses a body with a field that is not in this table ([Errors](../..
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
-## UpdateStrategyRequest
-
-Body of `PATCH /api/strategies/{short_code}` (KAIROS-T-0812): the content edit of [`UpdateContentRequest`], and the hypothesis of the strategy under the same version check.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `content` | `string` | yes | New markdown content (full replacement). |
-| `hypothesis` | `string`, nullable | no | The new hypothesis; omitted = keep the current one. An empty text clears it. |
-| `title` | `string`, nullable | no | New title; omitted = keep the current title. |
-| `version` | `integer` | yes | The version this edit is based on ("I'm editing version N"). |
-
-The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
-
 ## UpdateStreamRequest
 
 Body of `PATCH /api/delivery-streams/{id}`.

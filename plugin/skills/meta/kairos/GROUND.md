@@ -10,6 +10,14 @@ Before you write a plan, read the record (COLLIERY-I-0627). A plan on a guess ab
 4. `related_work` on the task (and on the initiative when you plan the initiative). It gives proposals, not facts: `get_item` each one that looks related.
 5. `get_item` on each hit that the first four calls gave. In an ADR, read the decision and its consequences. In a document, read the sections that the task touches.
 
+## With no task and no repository
+
+A strategy, or a design that starts from an idea, has no task and often no repository. Then read:
+
+1. The documents of the organization: `my_boards` with `board_level: strategy` gives the strategy board. `search` with `filter: {entity_type: [document], board: <that board>}` gives its documents: the Company Vision, the Dictionary. `get_item` each one that applies.
+2. The other strategies: `board_items` of the strategy board. `get_item` each one that is not in a done column. A new strategy that repeats or contradicts one of them says so.
+3. The item itself, when it exists: `get_item`, each document and ADR that supports it, and `related_work` on it.
+
 ## What to write
 
 One sentence, before the plan, on the item and in the reply. Cite each item the way the Kairos rules say (a link when a deployment URL is wired).

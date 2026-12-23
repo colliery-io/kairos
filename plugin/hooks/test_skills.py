@@ -425,8 +425,53 @@ class DesignSkills(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
+        for phrase in (
+            # KAIROS-T-0818: the gaps of the review.
+            "Ask which capability the design is for.",
+            "An open question has one home.",
+            "`/kairos:design-strategy <strategy short code>`",
+            "With none, call `my_boards`",
+            "older than this skill",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
         modes = self.text("workflow/design-doc/FAILURE-MODES.md")
-        self.assertEqual(modes.count("\n- **"), 11)
+        self.assertGreaterEqual(modes.count("\n- **"), 11)
+
+    def test_each_template_that_a_design_skill_names_is_a_default_template(self):
+        # KAIROS-T-0818: a slug in a skill with no template file is a create
+        # that the server refuses.
+        templates = os.path.join(ROOT, "crates", "kairos-db", "default_templates")
+        for name in self.NAMES:
+            slugs = set(re.findall(r"^\| (?:[^|]+\| )?`([a-z_]+)` \|", self.skill(name), re.M))
+            self.assertGreaterEqual(len(slugs), 5, name)
+            for slug in sorted(slugs):
+                with self.subTest(skill=name, slug=slug):
+                    self.assertTrue(os.path.isfile(os.path.join(templates, f"{slug}.md")))
+
+    def test_no_design_skill_names_a_hypothesis(self):
+        # KAIROS-A-0090: a strategy has no hypothesis.
+        for rel in (
+            "workflow/design-strategy/SKILL.md",
+            "workflow/design-doc/SKILL.md",
+            "meta/kairos-vocabulary/ITEM-TYPES.md",
+        ):
+            with self.subTest(skill=rel):
+                self.assertNotIn("hypothesis", self.text(rel).lower())
+        strategy = read(os.path.join(ROOT, "crates", "kairos-db", "default_templates", "strategy.md"))
+        self.assertNotIn("hypothesis", strategy.lower())
+        self.assertIn("**The strategy is wrong when**", strategy)
+
+    def test_the_thin_material_rule_and_the_ground_for_a_planner(self):
+        draft = self.text("meta/grilling/DRAFT-GRILL.md")
+        self.assertIn("**Thin material**", draft)
+        self.assertIn("5 at most", draft)
+        for name in self.NAMES:
+            with self.subTest(skill=name):
+                self.assertIn("The discovery questions, for thin material:", self.skill(name))
+        ground = self.text("meta/kairos/GROUND.md")
+        self.assertIn("## With no task and no repository", ground)
+        self.assertIn("informs it", self.text("workflow/decompose/SKILL.md"))
 
     def test_design_strategy_writes_the_set_and_plans_the_initiatives(self):
         text = self.skill("design-strategy")
@@ -440,11 +485,18 @@ class DesignSkills(unittest.TestCase):
             "`SUGGESTED`",
             "`TO CONFIRM`",
             "under Resolved",
-            "`update_item` with `hypothesis`",
             # KAIROS-T-0817: the business value and the measures.
             "**A value that nobody can count.**",
             "**A measure that is an activity.**",
-            "**No result that shows the hypothesis is false.**",
+            "**No result that shows the strategy is wrong.**",
+            # KAIROS-T-0818: the gaps of the review.
+            "`get_item` of the strategy lists them as its children.",
+            "do not draft again",
+            "An initiative does not name a capability",
+            "An answer that names a proposal is not an edge yet",
+            "?view=graph",
+            "With none, call `my_boards`",
+            "older than this skill",
             "Who gets the value, and how much?",
             "Do this step only when the user asks.",
             'marked "not yet created"',

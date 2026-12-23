@@ -12,10 +12,11 @@ Read all that the user gives before you ask a question: notes, a transcript, a K
 
 - A summary of a meeting loses detail. When a summary and the transcript disagree, the transcript wins.
 - Ground the material in the record: [GROUND.md](../kairos/GROUND.md). Write its "Read: ..." sentence before the draft.
+- **Thin material** is a title, or a few lines. A draft from it is a page of gaps. Then ask the discovery questions of the skill first: only those that the material does not answer, one at a time, 5 at most. Then draft.
 
 ## 3. Write the thin draft
 
-- `create_item` writes the template as version 1 and gives it back. Fill it in with `update_item` (send version 1). Do not ask before you draft.
+- `create_item` writes the template as version 1 and gives it back. Fill it in with `update_item` (send version 1). Do not ask for permission to draft.
 - Fill in each section with your best reading of the material.
 - Mark each gap in its place: `PLACEHOLDER: <what is missing, why it matters, who owns it>`. Do not invent a fact, a number, a target or an owner.
 - Keep the guidance of a section until the section meets it. Then remove it.

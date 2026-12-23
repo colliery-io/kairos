@@ -552,7 +552,9 @@ pub struct CreateItemParams {
     /// the lane and is not kept on the task: name the sending team in the
     /// content.
     pub from_team: Option<String>,
-    /// Strategies only: the strategy's hypothesis.
+    /// Strategies only: deprecated (KAIROS-A-0090), removed in 0.29.0. A
+    /// strategy has no hypothesis: write its value and its measures in its
+    /// content.
     pub hypothesis: Option<String>,
     /// Initiatives only: t-shirt complexity xs | s | m | l | xl.
     /// `set_complexity` changes it later.
@@ -592,9 +594,6 @@ pub struct UpdateItemParams {
     /// The version this edit is based on (from get_item). A stale version
     /// returns CONFLICT with the current version + content to reconcile.
     pub version: i32,
-    /// Strategies only: the new hypothesis (omit to keep the current one;
-    /// an empty text clears it).
-    pub hypothesis: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -3476,7 +3475,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. On a strategy, `hypothesis` changes the hypothesis under the same version check: an empty text clears it, and no `hypothesis` keeps it. You can edit an item that you created, or with `manage_<type>` on its board."
+        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. You can edit an item that you created, or with `manage_<type>` on its board."
     )]
     pub async fn update_item(
         &self,
@@ -6613,40 +6612,15 @@ pub fn update_item_text(
         item.item_type,
         &params.content,
     )?;
-    // KAIROS-T-0812: the hypothesis is of a strategy only. Refuse it for
-    // each other type before any write, and name the field.
-    if params.hypothesis.is_some() && item.item_type != ItemType::Strategy {
-        return Err(ApiError::validation(format!(
-            "The argument hypothesis applies to strategies only, and {} is not a strategy. \
-             Send the call again without hypothesis.",
-            item.short_code
-        ))
-        .with_details(json!({ "field": "hypothesis" })));
-    }
     let update = items::ContentUpdate {
         new_title: params.title.as_deref(),
         new_content: &params.content,
         expected_version: params.version,
     };
-    let written = match params.hypothesis.as_deref() {
-        Some(hypothesis) => items::update_strategy_content(
-            conn,
-            item.id,
-            update,
-            items::hypothesis_change(Some(hypothesis)),
-            user,
-        ),
-        None => items::update_item_content(conn, item.item_type, item.id, update, user),
-    };
-    match written {
+    match items::update_item_content(conn, item.item_type, item.id, update, user) {
         Ok(new_version) => Ok(format!(
-            "Updated {} to version {new_version}.{}",
-            item.short_code,
-            match items::hypothesis_change(params.hypothesis.as_deref()) {
-                None => "",
-                Some(None) => " The hypothesis is cleared.",
-                Some(Some(_)) => " The hypothesis is set.",
-            }
+            "Updated {} to version {new_version}.",
+            item.short_code
         )),
         Err(e) => Err(map_update_error(&item.short_code, e)),
     }
@@ -9912,6 +9886,15 @@ fn create_item_impl(
     let mut lane: Option<WorkClass> = None;
     let (created_code, created_title, created_id) = match item_type {
         ItemType::Strategy => {
+            // KAIROS-A-0090: a strategy has no hypothesis. The argument
+            // works until 0.29.0, with a warning.
+            if params
+                .hypothesis
+                .as_deref()
+                .is_some_and(|h| !h.trim().is_empty())
+            {
+                crate::claims::note_hypothesis_on_create();
+            }
             let created = items::create_strategy(
                 conn,
                 items::CreateStrategy {

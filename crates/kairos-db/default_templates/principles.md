@@ -2,7 +2,7 @@
 
 ## [The principle, as a statement]
 
-*First line: PROPOSED or ACCEPTED, with who and the date.*
+*First line: SUGGESTED or ACCEPTED, with who and the date.*
 
 *Say the rule in a few sentences. Say what it means in practice, and what it forbids. Put the one sentence to remember in bold. When a part has no answer yet, say so and name the open question.*
 

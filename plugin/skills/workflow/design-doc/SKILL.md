@@ -18,7 +18,7 @@ Write the design of one capability, one system or one initiative as a set of Kai
 The parent is the item that the design belongs to:
 
 - **A design of one initiative**: the initiative (`PREFIX-I-NNNN`).
-- **A design of a capability of a strategy**: the strategy (`PREFIX-S-NNNN`). A capability outlives an initiative, so its design stays with the strategy. The initiatives that build it are children of the strategy.
+- **A design of a capability of a strategy**: the strategy (`PREFIX-S-NNNN`). A capability outlives an initiative, so its design stays with the strategy. The initiatives that build it are children of the strategy. Ask which capability the design is for. Start the title of each document of the set with its name: "<Capability>: Design Doc", "<Capability>: PRD".
 - **A title, no item**: ask the user which item is the parent. A design with no parent is possible: say so, and go on.
 
 `get_item` the parent and each document that supports it. For a strategy, read its Platform Design, its Principles and its Glossary: the design must agree with them.
@@ -53,6 +53,8 @@ The Design Doc is the cover. It names each other document of the set in its tabl
 
 For each one: `create_item {item_type: document, template: <slug>, board: <team_board>, parent: <the parent>, title: ...}`, then fill it in with `update_item` (send version 1). `parent` writes the `supports` edge. Write the short code of each document in the table of the cover. Link each document to its repository with `link_items` (`impacts`) when the design is about one.
 
+`board` is the board that owns the document: `team_board` of the wiring (the SessionStart context, or `kairos config show`). With none, call `my_boards` and ask the user which board owns these documents. A server that refuses one of these templates is older than this skill. Tell the user that the deployment needs an upgrade, and stop.
+
 Name each document only by the short code in the result (the `kairos-vocabulary` skill).
 
 ## 4. Draft, then grill the draft
@@ -61,9 +63,13 @@ Ground first: [GROUND.md](../../meta/kairos/GROUND.md). Write its "Read: ..." se
 
 Follow [DRAFT-GRILL.md](../../meta/grilling/DRAFT-GRILL.md): read the templates, take in the material, write the thin draft, grill it against the guidance, close with one line for each section.
 
+The discovery questions, for thin material: what is the system or the capability, in one sentence? What is broken or missing today? Is it a new system, a new capability of a system, or a large refactor? Which other teams or systems does it change? Which notes, items or documents exist?
+
 The order of the draft: the cover without its overview, the System Context, the PRD, the Architecture Framing, then the overview of the cover.
 
 The failure modes that give most of the questions are in [FAILURE-MODES.md](FAILURE-MODES.md). Read it before the first question.
+
+An open question has one home. A decision that is open goes in the Architecture Framing. A requirement that is open goes in the PRD. Each other one goes in the cover.
 
 A target of a non-functional requirement comes from its owner. When nobody gave one, write `PLACEHOLDER` with the owner. Do not write a number of your own.
 
@@ -109,4 +115,4 @@ Follow [READER-GRILL.md](../../meta/grilling/READER-GRILL.md) with these roots, 
 1. `get_item` each document of the set and read it in full.
 2. Give the verdict of step 7, the short code of each document and each ADR, and each `PLACEHOLDER` with its owner.
 3. A document starts as a draft. When the user agrees with the text, `set_lifecycle` with `lifecycle: published` publishes it. A `PLACEHOLDER` stays visible in a published document: it is work for its owner.
-4. Offer `/kairos:decompose` on the initiative when the verdict is Ready.
+4. When the verdict is Ready and the parent is an initiative, offer `/kairos:decompose` on it. When the parent is a strategy, offer `/kairos:design-strategy <strategy short code>`: it plans the initiatives that build the design, and links the cover to each one with `informs`.

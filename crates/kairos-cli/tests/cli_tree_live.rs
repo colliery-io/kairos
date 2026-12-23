@@ -1347,7 +1347,7 @@ async fn cli_command_tree_golden_path_live() {
     std::fs::write(&note_path, "A note from a file.").expect("note file");
     let note_file = note_path.to_str().expect("path").to_string();
 
-    // tasks create: --team by slug, --column by name, --kind, --content-file.
+    // tasks create: --team by slug, --column by name, --kind.
     let (code, stdout, stderr) = run_cli(
         config_dir.path(),
         &[

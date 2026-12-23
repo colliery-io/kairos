@@ -541,9 +541,8 @@ pub struct CreateStrategyRequest {
     /// The text to write after the create (KAIROS-T-0792, KAIROS-A-0087).
     /// kairos-client does not send it: a create writes the template of the
     /// type as version 1, and the client sends this text as an update of
-    /// version 1 after the create. Deprecated on the wire (KAIROS-T-0793,
-    /// KAIROS-A-0088): the server still takes it as version 1, with a
-    /// `Kairos-Warning`, until 0.26.0.
+    /// version 1 after the create. Refused on the wire since 0.26.0
+    /// (KAIROS-T-0794, KAIROS-A-0088): a server refuses a create that has it.
     #[serde(default, skip_serializing)]
     pub content: String,
 }
@@ -563,9 +562,8 @@ pub struct CreateInitiativeRequest {
     /// The text to write after the create (KAIROS-T-0792, KAIROS-A-0087).
     /// kairos-client does not send it: a create writes the template of the
     /// type as version 1, and the client sends this text as an update of
-    /// version 1 after the create. Deprecated on the wire (KAIROS-T-0793,
-    /// KAIROS-A-0088): the server still takes it as version 1, with a
-    /// `Kairos-Warning`, until 0.26.0.
+    /// version 1 after the create. Refused on the wire since 0.26.0
+    /// (KAIROS-T-0794, KAIROS-A-0088): a server refuses a create that has it.
     #[serde(default, skip_serializing)]
     pub content: String,
     /// T-shirt sizing (`xs|s|m|l|xl`).
@@ -602,9 +600,8 @@ pub struct CreateTaskRequest {
     /// The text to write after the create (KAIROS-T-0792, KAIROS-A-0087).
     /// kairos-client does not send it: a create writes the template of the
     /// type as version 1, and the client sends this text as an update of
-    /// version 1 after the create. Deprecated on the wire (KAIROS-T-0793,
-    /// KAIROS-A-0088): the server still takes it as version 1, with a
-    /// `Kairos-Warning`, until 0.26.0.
+    /// version 1 after the create. Refused on the wire since 0.26.0
+    /// (KAIROS-T-0794, KAIROS-A-0088): a server refuses a create that has it.
     #[serde(default, skip_serializing)]
     pub content: String,
     /// `task|bug|tech_debt|support|spike`; defaults to `task`.
@@ -702,9 +699,8 @@ pub struct CreateDocumentRequest {
     /// The text to write after the create (KAIROS-T-0792, KAIROS-A-0087).
     /// kairos-client does not send it: a create writes the template of the
     /// type as version 1, and the client sends this text as an update of
-    /// version 1 after the create. Deprecated on the wire (KAIROS-T-0793,
-    /// KAIROS-A-0088): the server still takes it as version 1, with a
-    /// `Kairos-Warning`, until 0.26.0.
+    /// version 1 after the create. Refused on the wire since 0.26.0
+    /// (KAIROS-T-0794, KAIROS-A-0088): a server refuses a create that has it.
     #[serde(default, skip_serializing)]
     pub content: Option<String>,
     /// Template to stamp content + metadata defaults from (UUID).
@@ -768,9 +764,8 @@ pub struct CreateAdrRequest {
     /// The text to write after the create (KAIROS-T-0792, KAIROS-A-0087).
     /// kairos-client does not send it: a create writes the template of the
     /// type as version 1, and the client sends this text as an update of
-    /// version 1 after the create. Deprecated on the wire (KAIROS-T-0793,
-    /// KAIROS-A-0088): the server still takes it as version 1, with a
-    /// `Kairos-Warning`, until 0.26.0.
+    /// version 1 after the create. Refused on the wire since 0.26.0
+    /// (KAIROS-T-0794, KAIROS-A-0088): a server refuses a create that has it.
     #[serde(default, skip_serializing)]
     pub content: String,
     #[serde(default)]

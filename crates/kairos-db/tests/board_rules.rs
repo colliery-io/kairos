@@ -334,7 +334,6 @@ fn board_rules_lifecycle() {
             content: "".into(),
             board_id: strategy_board,
             column_id: draft,
-            hypothesis: None,
             created_by: actor_id,
             updated_by: actor_id,
         })

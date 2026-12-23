@@ -1335,8 +1335,6 @@ pub async fn set_work_class(
 pub struct NewItem {
     pub title: String,
     pub content: String,
-    /// strategy: optional hypothesis.
-    pub hypothesis: Option<String>,
     /// initiative: optional complexity (`xs`|`s`|`m`|`l`|`xl`).
     pub complexity: Option<String>,
     /// initiative: the kind of a bucket (`tech_debt`|`bug`|`ad_hoc`), or
@@ -1367,8 +1365,6 @@ struct CreateStrategyRequest<'a> {
     board_id: &'a str,
     column_id: &'a str,
     title: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    hypothesis: Option<&'a str>,
 }
 
 /// mirror of: `kairos_client::types::CreateInitiativeRequest`.
@@ -1451,7 +1447,6 @@ async fn post_created(
                     board_id,
                     column_id,
                     title: &item.title,
-                    hypothesis: item.hypothesis.as_deref(),
                 },
             )
             .await?
@@ -2447,7 +2442,7 @@ mod tests {
                            "created_at": "x", "updated_at": "x"},
                 "strategies": [{"id": "i1", "short_code": "DEMO-S-0001", "title": "S",
                                 "content": "…", "board_id": "b", "column_id": "c",
-                                "hypothesis": "h", "version": 1, "created_by": "u",
+                                "version": 1, "created_by": "u",
                                 "updated_by": "u", "created_at": "x", "updated_at": "x"}],
                 "initiatives": [{"id": "i2", "short_code": "DEMO-I-0002", "title": "I",
                                  "content": "…", "board_id": "b", "column_id": "c",

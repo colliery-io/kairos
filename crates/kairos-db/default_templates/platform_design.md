@@ -27,7 +27,7 @@ flowchart LR
 - **Interfaces**: what it gives to the others, and what each output records about its inputs.
 - **Depends on**: the capabilities and the outside sources that it needs.
 - **Boundaries**: in from, and out to, with the row numbers of the table.
-- **Cognitive load**: low, medium or high, and why. When it is too much for one team, name the line where it can split.
+- **Cognitive load**: how much one team must know to own the capability well. Low, medium or high, and why. When it is too much for one team, name the line where it can split.
 - **Not here**: what people expect here that has its home in a different place.
 
 ## Boundaries

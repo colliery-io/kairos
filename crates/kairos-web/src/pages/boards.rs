@@ -546,7 +546,6 @@ const BUCKET_OPTIONS: [&str; 4] = [NO_BUCKET, "tech_debt", "bug", "ad_hoc"];
 struct CreateForm {
     title: String,
     content: String,
-    hypothesis: String,
     /// `none` | `xs` | `s` | `m` | `l` | `xl`.
     complexity: String,
     /// [`NO_BUCKET`] | `tech_debt` | `bug` | `ad_hoc` (KAIROS-T-0587).
@@ -611,7 +610,6 @@ fn create_body(
     };
     let item = match mode {
         CreateMode::Manager => data::NewItem {
-            hypothesis: filled(&form.hypothesis),
             complexity: Some(form.complexity.clone()).filter(|c| c != "none"),
             // KAIROS-T-0587: "none" is an initiative that is not a bucket.
             bucket_type: Some(form.bucket_type.clone()).filter(|b| !b.is_empty() && b != NO_BUCKET),
@@ -4078,7 +4076,6 @@ fn CreateItemModal(
     let auth = use_auth();
     let title = RwSignal::new(String::new());
     let content = RwSignal::new(String::new());
-    let hypothesis = RwSignal::new(String::new());
     let complexity = RwSignal::new("none".to_string());
     let bucket_type = RwSignal::new(NO_BUCKET.to_string());
     let task_type = RwSignal::new("task".to_string());
@@ -4166,7 +4163,6 @@ fn CreateItemModal(
             title.set(String::new());
             content.set(String::new());
             applied.set_value(String::new());
-            hypothesis.set(String::new());
             complexity.set("none".to_string());
             bucket_type.set(NO_BUCKET.to_string());
             task_type.set("task".to_string());
@@ -4189,7 +4185,6 @@ fn CreateItemModal(
         let form = CreateForm {
             title: title.get_untracked(),
             content: content.get_untracked(),
-            hypothesis: hypothesis.get_untracked(),
             complexity: complexity.get_untracked(),
             bucket_type: bucket_type.get_untracked(),
             task_type: task_type.get_untracked(),
@@ -4270,10 +4265,6 @@ fn CreateItemModal(
                 })}
                 <Textarea label="Content (markdown)" value=content rows=14
                     placeholder="Why does it exist? What does done look like?"/>
-                {matches!(kind, EntityKind::Strategy).then(|| view! {
-                    <TextInput label="Hypothesis (optional)" value=hypothesis
-                        placeholder="If we…, then…"/>
-                })}
                 {matches!(kind, EntityKind::Initiative).then(|| view! {
                     <Select label="Complexity" value=complexity
                         options=vec!["none".into(), "xs".into(), "s".into(),
@@ -5249,7 +5240,6 @@ mod tests {
         CreateForm {
             title: "Export endpoint".to_string(),
             content: "The portal needs it.".to_string(),
-            hypothesis: "If we ship it".to_string(),
             complexity: "m".to_string(),
             bucket_type: "bug".to_string(),
             task_type: task_type.to_string(),
@@ -5299,7 +5289,6 @@ mod tests {
             data::NewItem {
                 title: "Export endpoint".to_string(),
                 content: "The portal needs it.".to_string(),
-                hypothesis: None,
                 complexity: None,
                 bucket_type: None,
                 task_type: Some("bug".to_string()),
@@ -5342,7 +5331,6 @@ mod tests {
             data::NewItem {
                 title: "Export endpoint".to_string(),
                 content: "The portal needs it.".to_string(),
-                hypothesis: Some("If we ship it".to_string()),
                 complexity: Some("m".to_string()),
                 bucket_type: Some("bug".to_string()),
                 task_type: Some("task".to_string()),
@@ -5361,11 +5349,9 @@ mod tests {
             task_type: "task".to_string(),
             work_class: "auto".to_string(),
             repository: NO_REPOSITORY.to_string(),
-            hypothesis: "  ".to_string(),
             ..CreateForm::default()
         };
         let (_, item) = create_body(CreateMode::Manager, &blank, "c-backlog", None);
-        assert_eq!(item.hypothesis, None);
         assert_eq!(item.complexity, None);
         assert_eq!(item.bucket_type, None);
         assert_eq!(item.decision_maker, None);

@@ -142,7 +142,6 @@ fn seed_strategy(
             column_id: None,
             title: name,
             content: &format!("{name} v1"),
-            hypothesis: None,
         },
         actor,
     )
@@ -1855,7 +1854,6 @@ fn the_sweep_keeps_the_base_of_each_kept_diff_row() {
             column_id: None,
             title: "Plan",
             content: &diff_text_of(1),
-            hypothesis: None,
         },
         robin,
     )

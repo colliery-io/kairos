@@ -182,7 +182,6 @@ fn strategy(conn: &mut PgConnection, user: Uuid) -> Uuid {
             column_id: None,
             title: "A strategy",
             content: "",
-            hypothesis: None,
         },
         user,
     )

@@ -754,7 +754,6 @@ pub struct CreateStrategy<'a> {
     pub column_id: Option<Uuid>,
     pub title: &'a str,
     pub content: &'a str,
-    pub hypothesis: Option<&'a str>,
 }
 
 /// Create a strategy: assign the next `{PREFIX}-S-{NNNN}` short code,
@@ -775,7 +774,6 @@ pub fn create_strategy(
                 content,
                 board_id: input.board_id,
                 column_id,
-                hypothesis: input.hypothesis.map(str::to_string),
                 created_by: actor,
                 updated_by: actor,
             })
@@ -1546,61 +1544,6 @@ pub fn update_item_content(
 ) -> Result<i32, ItemError> {
     conn.transaction::<_, ItemError, _>(|conn| {
         write_content(conn, item_type, item_id, &update, Before::Read, actor)
-    })
-}
-
-/// The change of a hypothesis that an update asks for (KAIROS-T-0812):
-/// `None` keeps the hypothesis, `Some(None)` clears it (the text is empty or
-/// only spaces), `Some(Some(text))` sets it. Pure.
-pub fn hypothesis_change(input: Option<&str>) -> Option<Option<&str>> {
-    input.map(|text| {
-        let text = text.trim();
-        (!text.is_empty()).then_some(text)
-    })
-}
-
-/// [`update_item_content`] for a strategy, with its hypothesis
-/// (KAIROS-T-0812): one transaction and one version check for the two.
-/// `hypothesis` is the result of [`hypothesis_change`]. A hypothesis that
-/// changes writes an `update` row in the activity log, so the history of
-/// the strategy shows it. A stale version changes nothing.
-pub fn update_strategy_content(
-    conn: &mut PgConnection,
-    strategy_id: Uuid,
-    update: ContentUpdate<'_>,
-    hypothesis: Option<Option<&str>>,
-    actor: Uuid,
-) -> Result<i32, ItemError> {
-    conn.transaction::<_, ItemError, _>(|conn| {
-        let version = write_content(
-            conn,
-            ItemType::Strategy,
-            strategy_id,
-            &update,
-            Before::Read,
-            actor,
-        )?;
-        if let Some(new) = hypothesis {
-            use crate::schema::strategies::dsl;
-            let current: Option<String> = dsl::strategies
-                .filter(dsl::id.eq(strategy_id))
-                .select(dsl::hypothesis)
-                .first(conn)?;
-            if current.as_deref() != new {
-                diesel::update(dsl::strategies.filter(dsl::id.eq(strategy_id)))
-                    .set(dsl::hypothesis.eq(new))
-                    .execute(conn)?;
-                log_activity(
-                    conn,
-                    actor,
-                    ActivityAction::Update,
-                    strategy_id,
-                    "strategy",
-                    crate::item_activity::hypothesis_details(new.is_some()),
-                )?;
-            }
-        }
-        Ok(version)
     })
 }
 

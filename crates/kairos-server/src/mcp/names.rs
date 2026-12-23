@@ -153,7 +153,6 @@ const NAMES: &[Name] = &[
     one("content", "a markdown body"),
     one("text", "a markdown body"),
     one("description", "how to work in a repository"),
-    one("hypothesis", "the hypothesis of a strategy"),
     one("reason", "why an item is cancelled"),
     one("why", "why an edge is proposed"),
     one("label", "the label of an external reference"),

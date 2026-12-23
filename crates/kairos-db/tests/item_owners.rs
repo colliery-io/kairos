@@ -198,7 +198,6 @@ fn a_strategy_or_an_initiative_has_one_owner_by_claim() {
             column_id: None,
             title: "Direction",
             content: "",
-            hypothesis: None,
         },
         robin,
     )

@@ -552,8 +552,6 @@ pub struct CreateItemParams {
     /// the lane and is not kept on the task: name the sending team in the
     /// content.
     pub from_team: Option<String>,
-    /// Strategies only: the strategy's hypothesis.
-    pub hypothesis: Option<String>,
     /// Initiatives only: t-shirt complexity xs | s | m | l | xl.
     /// `set_complexity` changes it later.
     pub complexity: Option<String>,
@@ -592,9 +590,6 @@ pub struct UpdateItemParams {
     /// The version this edit is based on (from get_item). A stale version
     /// returns CONFLICT with the current version + content to reconcile.
     pub version: i32,
-    /// Strategies only: the new hypothesis (omit to keep the current one;
-    /// an empty text clears it).
-    pub hypothesis: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -3476,7 +3471,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. On a strategy, `hypothesis` changes the hypothesis under the same version check: an empty text clears it, and no `hypothesis` keeps it. You can edit an item that you created, or with `manage_<type>` on its board."
+        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. You can edit an item that you created, or with `manage_<type>` on its board."
     )]
     pub async fn update_item(
         &self,
@@ -6613,40 +6608,15 @@ pub fn update_item_text(
         item.item_type,
         &params.content,
     )?;
-    // KAIROS-T-0812: the hypothesis is of a strategy only. Refuse it for
-    // each other type before any write, and name the field.
-    if params.hypothesis.is_some() && item.item_type != ItemType::Strategy {
-        return Err(ApiError::validation(format!(
-            "The argument hypothesis applies to strategies only, and {} is not a strategy. \
-             Send the call again without hypothesis.",
-            item.short_code
-        ))
-        .with_details(json!({ "field": "hypothesis" })));
-    }
     let update = items::ContentUpdate {
         new_title: params.title.as_deref(),
         new_content: &params.content,
         expected_version: params.version,
     };
-    let written = match params.hypothesis.as_deref() {
-        Some(hypothesis) => items::update_strategy_content(
-            conn,
-            item.id,
-            update,
-            items::hypothesis_change(Some(hypothesis)),
-            user,
-        ),
-        None => items::update_item_content(conn, item.item_type, item.id, update, user),
-    };
-    match written {
+    match items::update_item_content(conn, item.item_type, item.id, update, user) {
         Ok(new_version) => Ok(format!(
-            "Updated {} to version {new_version}.{}",
-            item.short_code,
-            match items::hypothesis_change(params.hypothesis.as_deref()) {
-                None => "",
-                Some(None) => " The hypothesis is cleared.",
-                Some(Some(_)) => " The hypothesis is set.",
-            }
+            "Updated {} to version {new_version}.",
+            item.short_code
         )),
         Err(e) => Err(map_update_error(&item.short_code, e)),
     }
@@ -6982,9 +6952,6 @@ pub fn get_item_text(conn: &mut PgConnection, short_code: &str) -> Result<String
             "- retired codes: {}\n",
             facts.retired_codes.join(", ")
         ));
-    }
-    if let Some(hypothesis) = &item.hypothesis {
-        out.push_str(&format!("- hypothesis: {hypothesis}\n"));
     }
     if let Some(complexity) = item.complexity {
         out.push_str(&format!("- complexity: {complexity}\n"));
@@ -7558,7 +7525,6 @@ struct ItemView {
     /// Editorial lifecycle (KAIROS-T-0078; documents only).
     lifecycle: Option<DocumentLifecycle>,
     complexity: Option<Complexity>,
-    hypothesis: Option<String>,
     bucket_type: Option<BucketType>,
     template_id: Option<Uuid>,
     decision_maker: Option<String>,
@@ -7625,7 +7591,6 @@ fn load_item(
         repository_id: row.repository_id,
         lifecycle: row.lifecycle,
         complexity: row.complexity,
-        hypothesis: row.hypothesis,
         bucket_type: row.bucket_type,
         template_id: row.template_id,
         decision_maker: row.decision_maker,
@@ -7767,7 +7732,7 @@ const LOAD_ITEM_SQL: &str = "\
            COALESCE(s.board_id, i.board_id, t.board_id, o.board_id, a.board_id) AS board_id, \
            COALESCE(s.column_id, i.column_id, t.column_id, a.column_id) AS column_id, \
            t.task_type, t.work_class, t.repository_id, o.lifecycle, i.complexity, \
-           s.hypothesis, i.bucket_type, o.template_id, a.decision_maker, a.decision_date, \
+           i.bucket_type, o.template_id, a.decision_maker, a.decision_date, \
            COALESCE(s.updated_at, i.updated_at, t.updated_at, o.updated_at, a.updated_at) \
                AS updated_at, \
            COALESCE(s.deleted_at, i.deleted_at, t.deleted_at, o.deleted_at, a.deleted_at) \
@@ -7815,8 +7780,6 @@ struct LoadedItem {
     lifecycle: Option<DocumentLifecycle>,
     #[diesel(sql_type = SqlNullable<SqlText>)]
     complexity: Option<Complexity>,
-    #[diesel(sql_type = SqlNullable<SqlText>)]
-    hypothesis: Option<String>,
     #[diesel(sql_type = SqlNullable<SqlText>)]
     bucket_type: Option<BucketType>,
     #[diesel(sql_type = SqlNullable<SqlUuid>)]
@@ -9625,7 +9588,6 @@ pub(crate) const TYPE_ONLY_FIELDS: &[(&str, ItemType)] = &[
     ("repository", ItemType::Task),
     ("work_class", ItemType::Task),
     ("from_team", ItemType::Task),
-    ("hypothesis", ItemType::Strategy),
     ("complexity", ItemType::Initiative),
     ("bucket_type", ItemType::Initiative),
     ("decision_maker", ItemType::Adr),
@@ -9651,7 +9613,6 @@ fn type_only_value<'a>(params: &'a CreateItemParams, field: &str) -> Option<&'a 
         "repository" => params.repository.as_ref(),
         "work_class" => params.work_class.as_ref(),
         "from_team" => params.from_team.as_ref(),
-        "hypothesis" => params.hypothesis.as_ref(),
         "complexity" => params.complexity.as_ref(),
         "bucket_type" => params.bucket_type.as_ref(),
         "decision_maker" => params.decision_maker.as_ref(),
@@ -9919,7 +9880,6 @@ fn create_item_impl(
                     column_id: None,
                     title: &params.title,
                     content,
-                    hypothesis: params.hypothesis.as_deref(),
                 },
                 user,
             )

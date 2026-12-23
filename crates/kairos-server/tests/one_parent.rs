@@ -289,7 +289,6 @@ async fn one_parent_reparent_and_parent_on_create() {
             column_id: None,
             title: "Bet".into(),
             content: String::new(),
-            hypothesis: None,
         })
         .await
         .expect("strategy")

@@ -518,7 +518,6 @@ async fn edit_rule_and_link_rule_against_live_stack() {
             column_id: None,
             title: "The strategy".into(),
             content: "original content".into(),
-            hypothesis: None,
         })
         .await
         .expect("strategy");

@@ -650,7 +650,6 @@ async fn archive_reach_and_proposal_confirm_against_live_stack() {
             column_id: None,
             title: "4: the strategy of alice".into(),
             content: "original content".into(),
-            hypothesis: None,
         })
         .await
         .expect("alice creates her strategy");

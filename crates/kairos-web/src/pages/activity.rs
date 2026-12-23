@@ -1946,7 +1946,7 @@ mod tests {
             other => panic!("a repository cell: {other:?}"),
         };
         assert_eq!(
-            cell("github", "branch chore/uv-0.13.3 open by dstorey-swish"),
+            cell("github", "branch chore/uv-0.13.3 open by sam"),
             link(
                 "branch chore/uv-0.13.3",
                 "https://github.example/acme/app/tree/chore/uv-0.13.3"

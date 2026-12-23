@@ -324,7 +324,6 @@ async fn models_round_trip() {
             content: "strategy content".into(),
             board_id: strategy_board.id,
             column_id: draft.id,
-            hypothesis: Some("models work".into()),
             created_by: user.id,
             updated_by: user.id,
         })
@@ -333,13 +332,11 @@ async fn models_round_trip() {
         .await
         .expect("inserting strategy");
     assert_eq!(strategy.version, 1);
-    assert_eq!(strategy.hypothesis.as_deref(), Some("models work"));
 
     let updated: Strategy = diesel::update(s::strategies::table.find(strategy.id))
         .set(StrategyChangeset {
             title: Some("Own the roundtrip, v2".into()),
             version: Some(2),
-            hypothesis: Some(None), // SET NULL through the double-Option
             ..Default::default()
         })
         .returning(Strategy::as_returning())
@@ -348,7 +345,6 @@ async fn models_round_trip() {
         .expect("updating strategy via changeset");
     assert_eq!(updated.title, "Own the roundtrip, v2");
     assert_eq!(updated.version, 2);
-    assert_eq!(updated.hypothesis, None);
     assert_eq!(updated.content, "strategy content", "content untouched");
 
     // initiatives: Complexity + BucketType round-trips (bucket CHECK).

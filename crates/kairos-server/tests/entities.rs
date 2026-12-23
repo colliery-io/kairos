@@ -287,17 +287,12 @@ async fn entity_endpoints_against_live_stack() {
             column_id: None,
             title: "Grow ARR".into(),
             content: String::new(),
-            hypothesis: Some("Enterprise demand exists".into()),
         })
         .await
         .expect("creating strategy");
     let strategy_code = strategy.short_code.clone();
     assert!(strategy_code.contains("-S-"), "{strategy_code}");
     assert_eq!(strategy.version, 1);
-    assert_eq!(
-        strategy.hypothesis.as_deref(),
-        Some("Enterprise demand exists")
-    );
     let strategy_columns = columns_of(&mut conn, strategy_board);
     let strategy_edges = edges_of(&mut conn, strategy_board);
     assert_eq!(
@@ -361,61 +356,6 @@ async fn entity_endpoints_against_live_stack() {
         }
         other => panic!("expected Conflict, got {other}"),
     }
-
-    // KAIROS-T-0812: the update of a strategy changes its hypothesis under
-    // the version check of the content.
-    let with_hypothesis =
-        |hypothesis: Option<&str>, version: i32| kairos_client::types::UpdateStrategyRequest {
-            title: None,
-            content: "v2".into(),
-            version,
-            hypothesis: hypothesis.map(str::to_string),
-        };
-    let body = alice
-        .update_strategy_with_hypothesis(
-            &strategy_code,
-            &with_hypothesis(Some("  SMB demand exists  "), 2),
-        )
-        .await
-        .expect("the new hypothesis");
-    assert_eq!(body.version, 3);
-    assert_eq!(body.hypothesis.as_deref(), Some("SMB demand exists"));
-    // A stale version changes nothing.
-    let err = rejection(
-        alice
-            .update_strategy_with_hypothesis(&strategy_code, &with_hypothesis(Some("stale"), 2))
-            .await,
-    );
-    assert!(matches!(err, Error::Conflict { .. }), "{err}");
-    // A request with no hypothesis keeps it.
-    let body = alice
-        .update_strategy_with_hypothesis(&strategy_code, &with_hypothesis(None, 3))
-        .await
-        .expect("the hypothesis stays");
-    assert_eq!(body.version, 4);
-    assert_eq!(body.hypothesis.as_deref(), Some("SMB demand exists"));
-    // An empty text clears it.
-    let body = alice
-        .update_strategy_with_hypothesis(&strategy_code, &with_hypothesis(Some(" "), 4))
-        .await
-        .expect("the hypothesis is cleared");
-    assert_eq!(body.version, 5);
-    assert_eq!(body.hypothesis, None);
-    // The history shows the two changes, and no row for the stale write
-    // or the write that kept the hypothesis.
-    let activity = alice
-        .item_activity(EntityKind::Strategy, &strategy_code, None, None)
-        .await
-        .expect("the activity of the strategy");
-    let rows: Vec<&str> = activity
-        .items
-        .iter()
-        .map(|row| row.text.as_str())
-        .filter(|text| text.starts_with("hypothesis"))
-        .collect();
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(rows.contains(&"hypothesis: changed"), "{rows:?}");
-    assert!(rows.contains(&"hypothesis: cleared"), "{rows:?}");
 
     // Invalid transition → 422 with the allowed targets.
     let bad_target = invalid_target(&strategy_columns, &strategy_edges, strategy_columns[0]);
@@ -693,7 +633,6 @@ async fn entity_endpoints_against_live_stack() {
             column_id: None,
             title: "Strategy by slug".into(),
             content: String::new(),
-            hypothesis: None,
         })
         .await
         .expect("creating a strategy by board slug");
@@ -1482,7 +1421,6 @@ async fn entity_endpoints_against_live_stack() {
             column_id: None,
             title: "x".into(),
             content: String::new(),
-            hypothesis: None,
         })
         .await,
     );

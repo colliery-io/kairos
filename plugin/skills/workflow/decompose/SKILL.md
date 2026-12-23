@@ -13,7 +13,7 @@ Break a plan into independently-grabbable Kairos tasks using vertical slices (tr
 
 ### 1. Gather context
 
-Work from whatever is already in the conversation. If the user passes a short code as an argument, `get_item` it — and if it's an initiative whose relationships list an attached PRD, `get_item` that too — and read the full content. If neither an argument nor a plan in the conversation exists, ask the user what to decompose.
+Work from whatever is already in the conversation. If the user passes a short code as an argument, `get_item` it — and if it's an initiative whose relationships list an attached PRD, `get_item` that too — and read the full content. When the relationships of the initiative list a document that informs it (the Design Doc of a capability of its strategy), `get_item` it and each document that its table names. If neither an argument nor a plan in the conversation exists, ask the user what to decompose.
 
 ### 2. Ground, then explore the codebase
 

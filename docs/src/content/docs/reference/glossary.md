@@ -867,8 +867,7 @@ at a larger size: its tasks are spikes. See
 
 ## strategy
 
-One of the five work-item types, letter `S`. Flight Level 3. May carry a
-hypothesis.
+One of the five work-item types, letter `S`. Flight Level 3.
 
 ## task
 

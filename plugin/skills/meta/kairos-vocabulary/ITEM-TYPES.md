@@ -20,7 +20,7 @@ Kairos has five item types: `strategy`, `initiative`, `task`, `document` and `ad
 | capability, workstream of a program | not an item | a row of the strategy and an entry of its Platform Design; initiatives build it |
 | vision, architecture overview of a repository | document that a board owns, and that impacts the repository | `item_type: document, board: <team board>, template: <name>`, then `link_items impacts` |
 | decision record, "why we did it" | ADR | `item_type: adr`; see `engineering/domain-modeling/ADR-FORMAT.md` |
-| roadmap, OKR, north star, theme, yearly plan | strategy | `item_type: strategy`, with a `hypothesis`; `workflow/design-strategy` writes it and plans its initiatives |
+| roadmap, OKR, north star, theme, yearly plan | strategy | `item_type: strategy`; `workflow/design-strategy` writes it and plans its initiatives |
 | a bucket, "a place for the small bugs", standing work | initiative that is a bucket | `item_type: initiative, bucket_type: tech_debt \| bug \| ad_hoc` |
 | sub-task, checklist item, step | an acceptance criterion of a task | not an item |
 | sprint, milestone, release, phase 2, batch 1 | no item | an order between tasks: a `blocks` edge |

@@ -249,7 +249,6 @@ fn relationship_graph_service() {
                 column_id: None,
                 title,
                 content: "",
-                hypothesis: None,
             },
             alice,
         )
@@ -1220,7 +1219,6 @@ fn focal_subgraph_contract() {
             column_id: None,
             title: "North star",
             content: "",
-            hypothesis: None,
         },
         alice,
     )

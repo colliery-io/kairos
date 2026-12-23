@@ -22,7 +22,7 @@ use diesel::sql_query;
 use diesel::sql_types::{Nullable, Text};
 
 use kairos_db::default_templates::{
-    DEFAULT_TEMPLATES, DefaultTemplate, REPLACED_0_24, STRATEGY_DOCUMENT_SLUGS,
+    DEFAULT_TEMPLATES, DefaultTemplate, REPLACED_0_25, STRATEGY_DOCUMENT_SLUGS,
 };
 use kairos_db::{provision_tenant, run_public_migrations};
 
@@ -34,7 +34,7 @@ const TENANT_UP: &str =
 const PUBLIC_UP: &str =
     include_str!("../migrations/public/2026-11-25-000200_system_templates_with_guidance/up.sql");
 
-/// KAIROS-T-0810: the migrations that replace the text of 0.24.0.
+/// KAIROS-T-0810: the migrations that replace the text of 0.25.0.
 const TENANT_DESIGN_PACK_UP: &str =
     include_str!("../migrations/tenant/2026-12-21-000100_templates_design_pack/up.sql");
 const PUBLIC_DESIGN_PACK_UP: &str =
@@ -164,7 +164,7 @@ fn the_tenant_upgrade_replaces_only_unchanged_templates() {
 
     for _ in 0..2 {
         conn.batch_execute(TENANT_UP).expect("the tenant migration");
-        // KAIROS-T-0810: the text of the prd changed after 0.24.0, and the
+        // KAIROS-T-0810: the text of the prd changed after 0.25.0, and the
         // next migration takes the old seed all the way to the file.
         conn.batch_execute(TENANT_DESIGN_PACK_UP)
             .expect("the design pack migration");
@@ -224,14 +224,14 @@ fn the_public_upgrade_replaces_only_unchanged_templates() {
 
 // ---------------------------------------------------------------------------
 // KAIROS-T-0810 (COLLIERY-I-0726): the templates of the design doc set take
-// the content of the design doc pack. An organization of 0.24.0 gets the new
+// the content of the design doc pack. An organization of 0.25.0 gets the new
 // text for each template that nobody changed.
 // ---------------------------------------------------------------------------
 
-/// Puts each template of [`REPLACED_0_24`] back to its state in 0.24.0, in
+/// Puts each template of [`REPLACED_0_25`] back to its state in 0.25.0, in
 /// `table`, but for `changed`: that one gets the text of an admin.
-fn as_in_0_24(conn: &mut PgConnection, table: &str, changed: &str) {
-    for replaced in REPLACED_0_24 {
+fn as_in_0_25(conn: &mut PgConnection, table: &str, changed: &str) {
+    for replaced in REPLACED_0_25 {
         let content = if replaced.slug == changed {
             "## Ours\n"
         } else {
@@ -245,7 +245,7 @@ fn as_in_0_24(conn: &mut PgConnection, table: &str, changed: &str) {
         .bind::<Text, _>(use_when)
         .bind::<Text, _>(replaced.slug)
         .execute(conn)
-        .expect("the state of 0.24.0");
+        .expect("the state of 0.25.0");
         assert_eq!(rows, 1, "{table}: {}", replaced.slug);
     }
 }
@@ -254,7 +254,7 @@ fn as_in_0_24(conn: &mut PgConnection, table: &str, changed: &str) {
 /// and the new use_when; the changed one keeps its content, and gets the
 /// new use_when (its line was the old one).
 fn assert_design_pack(conn: &mut PgConnection, table: &str, changed: &str) {
-    for replaced in REPLACED_0_24 {
+    for replaced in REPLACED_0_25 {
         let template = by_slug(replaced.slug);
         let found = row(conn, table, replaced.slug).expect("the template");
         if replaced.slug == changed {
@@ -276,9 +276,9 @@ fn assert_design_pack(conn: &mut PgConnection, table: &str, changed: &str) {
 
 /// The tenant upgrade of KAIROS-T-0810, run 2 times.
 #[test]
-fn the_tenant_design_pack_upgrade_replaces_the_text_of_0_24() {
+fn the_tenant_design_pack_upgrade_replaces_the_text_of_0_25() {
     let (admin_conn, mut conn, db) = tenant("default_templates_design_pack");
-    as_in_0_24(&mut conn, "templates", "adr");
+    as_in_0_25(&mut conn, "templates", "adr");
     // A use_when that an admin changed stays.
     sql_query("UPDATE templates SET use_when = 'Use when we say so.' WHERE slug = 'design_doc'")
         .execute(&mut conn)
@@ -306,9 +306,9 @@ fn the_tenant_design_pack_upgrade_replaces_the_text_of_0_24() {
 /// The public upgrade of KAIROS-T-0810 does the same to
 /// `public.system_templates`.
 #[test]
-fn the_public_design_pack_upgrade_replaces_the_text_of_0_24() {
+fn the_public_design_pack_upgrade_replaces_the_text_of_0_25() {
     let (admin_conn, mut conn, db) = tenant("default_templates_design_pack_public");
-    as_in_0_24(&mut conn, "public.system_templates", "prd");
+    as_in_0_25(&mut conn, "public.system_templates", "prd");
     for _ in 0..2 {
         conn.batch_execute(PUBLIC_DESIGN_PACK_UP)
             .expect("the public migration");
@@ -331,7 +331,7 @@ fn the_design_pack_migrations_add_the_documents_of_a_strategy() {
             "DELETE FROM {table} WHERE slug IN ('platform_design', 'principles', 'open_questions')"
         ))
         .execute(&mut conn)
-        .expect("an organization of 0.24.0 has none of them");
+        .expect("an organization of 0.25.0 has none of them");
         sql_query(format!(
             "UPDATE {table} SET content = '## Our words\n' WHERE slug = 'glossary'"
         ))

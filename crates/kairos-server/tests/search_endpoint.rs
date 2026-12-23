@@ -307,7 +307,6 @@ async fn search_endpoint_against_live_stack() {
             column_id: None,
             title: "Authentication overhaul",
             content: "Rework authentication and identity across the platform",
-            hypothesis: None,
         },
         seeder,
     )

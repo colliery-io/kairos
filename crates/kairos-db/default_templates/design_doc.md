@@ -34,7 +34,7 @@
 
 ## Documents of the design
 
-*Make each document that the design needs, with the same initiative as its parent, and write its code here. Delete a row when the design does not need that document.*
+*Make each document that the design needs, with the same parent as this document, and write its code here. Delete a row when the design does not need that document.*
 
 | Document | Use it for | Code |
 |---|---|---|
@@ -56,3 +56,4 @@
 - [ ] The overview says what the system is, why it exists, and what it can do.
 - [ ] Each document of the design exists, and the table has its code.
 - [ ] Each open question has an owner.
+- [ ] The people who own the product and the people who own the engineering reviewed and approved it.

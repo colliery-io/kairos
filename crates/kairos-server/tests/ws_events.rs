@@ -616,7 +616,6 @@ async fn ws_events_against_live_stack() {
             column_id: None,
             title: "Strategy behind the filter",
             content: "…",
-            hypothesis: None,
         },
         alice_id,
     )

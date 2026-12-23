@@ -275,6 +275,63 @@ async fn content_on_a_create_works_with_a_deprecation_warning() {
         "{text}"
     );
 
+    // KAIROS-T-0819 (KAIROS-A-0090): a strategy has no hypothesis. The
+    // create and the update refuse the field and name it, on REST and MCP.
+    let (status, body, _) = rest(
+        &base,
+        &svc_token,
+        reqwest::Method::POST,
+        "/api/strategies",
+        Some(
+            json!({"board_id": "strategy", "title": "Old strategy", "hypothesis": "If we ship it"}),
+        ),
+    )
+    .await;
+    assert!(status == 400 || status == 422, "{status} {body}");
+    assert!(body.to_string().contains("hypothesis"), "{body}");
+    let (status, body, _) = rest(
+        &base,
+        &svc_token,
+        reqwest::Method::POST,
+        "/api/strategies",
+        Some(json!({"board_id": "strategy", "title": "New strategy"})),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    assert!(body.get("hypothesis").is_none(), "{body}");
+    let strategy_code = body["short_code"].as_str().expect("code").to_string();
+    let (status, body, _) = rest(
+        &base,
+        &svc_token,
+        reqwest::Method::PATCH,
+        &format!("/api/strategies/{strategy_code}"),
+        Some(json!({"content": "New text.", "version": 1, "hypothesis": "Changed"})),
+    )
+    .await;
+    assert!(status == 400 || status == 422, "{status} {body}");
+    assert!(body.to_string().contains("hypothesis"), "{body}");
+    for (tool, arguments) in [
+        (
+            "create_item",
+            json!({"item_type": "strategy", "board": "strategy", "title": "Old agent strategy",
+                   "hypothesis": "If we ship it"}),
+        ),
+        (
+            "update_item",
+            json!({"short_code": strategy_code, "content": "New text.", "version": 1,
+                   "hypothesis": "Changed"}),
+        ),
+    ] {
+        let (text, error) = mcp.call(tool, arguments).await;
+        assert!(error, "{tool}: {text}");
+        assert!(text.contains("hypothesis"), "{tool}: {text}");
+    }
+    let (text, error) = mcp
+        .call("get_item", json!({"short_code": strategy_code}))
+        .await;
+    assert!(!error, "{text}");
+    assert!(!text.contains("hypothesis"), "{text}");
+
     // 4. kairos-client sends no content: a create with text is version 2
     // and gives no warning (the client writes the text as an update).
     let created = admin

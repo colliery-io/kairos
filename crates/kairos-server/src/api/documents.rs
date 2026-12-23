@@ -575,13 +575,13 @@ pub(crate) async fn create_document(
         .blocking
         .run(&tenant.slug, move |conn| {
             crate::api::idempotency::run(conn, keyed, StatusCode::CREATED, |conn| {
-                // KAIROS-T-0793 (KAIROS-A-0088): content on a create is deprecated.
+                // KAIROS-T-0794 (KAIROS-A-0088): content on a create is refused.
                 if body
                     .content
                     .as_deref()
                     .is_some_and(|c| !c.trim().is_empty())
                 {
-                    crate::claims::note_content_on_create();
+                    return Err(crate::claims::content_on_create_refused(false));
                 }
                 // COLLIERY-T-0227: the document and its edge, or neither.
                 let created = atomically(conn, |conn| {

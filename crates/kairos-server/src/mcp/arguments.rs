@@ -1105,7 +1105,8 @@ mod tests {
             aliases("append_note", "text"),
             json!(["note", "body", "content"])
         );
-        // KAIROS-T-0793: the deprecated content of create_item keeps its aliases.
+        // KAIROS-T-0794: the refused content of create_item keeps its aliases, so
+        // that `body` and `text` get the same refusal.
         assert_eq!(aliases("create_item", "content"), json!(["body", "text"]));
         assert_eq!(aliases("update_item", "content"), json!(["body", "text"]));
         assert_eq!(

@@ -535,9 +535,9 @@ pub struct CreateItemParams {
     pub parent: Option<String>,
     /// Documents only: the template, by id, slug or name (KAIROS-A-0003).
     pub template: Option<String>,
-    /// Deprecated (KAIROS-A-0088), removed in 0.26.0: the content of
-    /// version 1. Send no content: the create writes the template of the
-    /// type and gives it back; fill it in with `update_item` or `edit_item`.
+    /// Removed in 0.26.0 (KAIROS-A-0087): a call with content is refused.
+    /// Send no content: the create writes the template of the type and
+    /// gives it back; fill it in with `update_item` or `edit_item`.
     pub content: Option<String>,
     /// Tasks only: task | bug | tech_debt | support | spike (default task).
     pub task_type: Option<String>,
@@ -3448,7 +3448,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Create a work item: strategy, initiative, task, document or ADR. Send no content: the create writes the template of the type as version 1 and gives it back in the answer; fill in each section with `update_item` (send version 1) or `edit_item`. `content` is deprecated and removed in 0.26.0. There is no `column` argument: the item goes to the entry column of its board, and only `transition_item` moves it. `board` is a slug or UUID; it defaults when only one board of the level exists. `parent` (short code) makes the parent edge; for a document or an ADR, the supports edge. Tasks only: `repository`, an optional link that chooses no board; the board decides the team. When you split work into tasks, `link_items` `blocks` from each blocker to each task that must wait; parallel tasks get no edge. On a board you do not manage the task is a request (support lane; `work_class: planned` refused). `from_team` names the sending team: when it is not the board's team the task is a request whoever sends it, so an agent in a board session sends its own team. Initiatives only: `complexity`, and `bucket_type`, which makes a bucket; `set_complexity` changes the complexity later. Documents: `board` is required: the owner board, which needs `manage_documents` and gives the right to edit; to say a document is about a repository, `link_items` with `impacts` after. ADRs: `board` is an ADR board. Returns the new short code. Send a `request_key` when you may retry this call."
+        description = "Create a work item: strategy, initiative, task, document or ADR. Send no content: the create writes the template of the type as version 1 and gives it back in the answer; fill in each section with `update_item` (send version 1) or `edit_item`. A call with `content` is refused. There is no `column` argument: the item goes to the entry column of its board, and only `transition_item` moves it. `board` is a slug or UUID; it defaults when only one board of the level exists. `parent` (short code) makes the parent edge; for a document or an ADR, the supports edge. Tasks only: `repository`, an optional link that chooses no board; the board decides the team. When you split work into tasks, `link_items` `blocks` from each blocker to each task that must wait; parallel tasks get no edge. On a board you do not manage the task is a request (support lane; `work_class: planned` refused). `from_team` names the sending team: when it is not the board's team the task is a request whoever sends it, so an agent in a board session sends its own team. Initiatives only: `complexity`, and `bucket_type`, which makes a bucket; `set_complexity` changes the complexity later. Documents: `board` is required: the owner board, which needs `manage_documents` and gives the right to edit; to say a document is about a repository, `link_items` with `impacts` after. ADRs: `board` is an ADR board. Returns the new short code. Send a `request_key` when you may retry this call."
     )]
     pub async fn create_item(
         &self,
@@ -9682,11 +9682,11 @@ fn create_item_impl(
         }
     };
     reject_type_only_fields(params, item_type)?;
-    // KAIROS-A-0087: a create writes the template of the type. KAIROS-T-0793
-    // (KAIROS-A-0088): `content` is deprecated, and works until 0.26.0.
+    // KAIROS-A-0087: a create writes the template of the type. KAIROS-T-0794
+    // (KAIROS-A-0088): `content` is refused since 0.26.0.
     let content = params.content.as_deref().unwrap_or("");
     if !content.trim().is_empty() {
-        crate::claims::note_content_on_create();
+        return Err(crate::claims::content_on_create_refused(true));
     }
 
     // Documents: an owner is REQUIRED, which is `board`, or `parent`, or
@@ -9701,9 +9701,8 @@ fn create_item_impl(
             .map(|t| resolve_template(conn, t))
             .transpose()?;
         // KAIROS-A-0087 point 9: a create writes the template, and the check
-        // of the typed sections applies from the first edit. The deprecated
-        // `content` (KAIROS-T-0793) is checked as before: it is the first
-        // write.
+        // of the typed sections applies from the first edit. `content` is
+        // refused above (KAIROS-T-0794), so `given` is none.
         let given = params.content.as_deref().filter(|c| !c.trim().is_empty());
         let check_sections = |conn: &mut PgConnection, _board: Uuid| -> Result<(), ApiError> {
             let (Some(template_id), Some(given)) = (template_id, given) else {

@@ -463,6 +463,9 @@ fn describe_update(details: &str) -> Option<String> {
     if let Some(rest) = details.strip_prefix(STATE_PREFIX) {
         return Some(format!("state changed: {}", rest.replace(',', ", ")));
     }
+    if let Some(rest) = details.strip_prefix(HYPOTHESIS_PREFIX) {
+        return Some(format!("hypothesis: {rest}"));
+    }
     details
         .strip_prefix("agent_triage:")
         .map(|what| format!("agent triage: {what}"))
@@ -475,6 +478,19 @@ pub const METADATA_PREFIX: &str = "metadata:";
 /// The prefix of the details of a state row: `state:<field>,<field>`, the
 /// fields that the write changed.
 pub const STATE_PREFIX: &str = "state:";
+
+/// The prefix of the details of a hypothesis row (KAIROS-T-0812):
+/// `hypothesis:changed` or `hypothesis:cleared`. The text is not in the row.
+pub const HYPOTHESIS_PREFIX: &str = "hypothesis:";
+
+/// The details of a hypothesis row: `set` is false when the write cleared
+/// the hypothesis.
+pub fn hypothesis_details(set: bool) -> String {
+    format!(
+        "{HYPOTHESIS_PREFIX}{}",
+        if set { "changed" } else { "cleared" }
+    )
+}
 
 /// The details of a metadata row.
 pub fn metadata_details(slug: &str, value: Option<&str>) -> String {
@@ -583,6 +599,16 @@ mod tests {
                 ActivityAction::Update,
                 "state:branch,commit,pushed".to_string(),
                 "state changed: branch, commit, pushed",
+            ),
+            (
+                ActivityAction::Update,
+                hypothesis_details(true),
+                "hypothesis: changed",
+            ),
+            (
+                ActivityAction::Update,
+                hypothesis_details(false),
+                "hypothesis: cleared",
             ),
             (
                 ActivityAction::RelationshipAdd,

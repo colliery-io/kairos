@@ -28,6 +28,14 @@
 |---|---|---|
 |  |  |  |
 
+## ADR candidates
+
+*Write one row for each decision that needs an ADR. Required: the decision crosses teams or systems, so that a different team pays when it goes wrong or changes later. Recommended: each other significant decision. When the team makes the decision, write the code of the ADR.*
+
+| Decision | Required or recommended | Owner | Teams with an obligation | ADR |
+|---|---|---|---|---|
+|  |  |  |  |  |
+
 ## Open questions
 
 *List what you do not know yet, and who owns each answer.*
@@ -41,3 +49,4 @@
 - [ ] Each open decision has its question, its constraints and its required capabilities.
 - [ ] The table shows the order of the decisions.
 - [ ] Each decision that the team made has an ADR.
+- [ ] Each required ADR candidate has an owner.

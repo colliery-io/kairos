@@ -21,7 +21,9 @@ use diesel::prelude::*;
 use diesel::sql_query;
 use diesel::sql_types::{Nullable, Text};
 
-use kairos_db::default_templates::{DEFAULT_TEMPLATES, DefaultTemplate};
+use kairos_db::default_templates::{
+    DEFAULT_TEMPLATES, DefaultTemplate, REPLACED_0_24, STRATEGY_DOCUMENT_SLUGS,
+};
 use kairos_db::{provision_tenant, run_public_migrations};
 
 const DEFAULT_DATABASE_URL: &str = "postgres://kairos:kairos@localhost:41432/kairos";
@@ -31,6 +33,12 @@ const TENANT_UP: &str =
     include_str!("../migrations/tenant/2026-11-25-000200_templates_with_guidance/up.sql");
 const PUBLIC_UP: &str =
     include_str!("../migrations/public/2026-11-25-000200_system_templates_with_guidance/up.sql");
+
+/// KAIROS-T-0810: the migrations that replace the text of 0.24.0.
+const TENANT_DESIGN_PACK_UP: &str =
+    include_str!("../migrations/tenant/2026-12-21-000100_templates_design_pack/up.sql");
+const PUBLIC_DESIGN_PACK_UP: &str =
+    include_str!("../migrations/public/2026-12-21-000100_system_templates_design_pack/up.sql");
 
 fn admin_database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_string())
@@ -156,6 +164,10 @@ fn the_tenant_upgrade_replaces_only_unchanged_templates() {
 
     for _ in 0..2 {
         conn.batch_execute(TENANT_UP).expect("the tenant migration");
+        // KAIROS-T-0810: the text of the prd changed after 0.24.0, and the
+        // next migration takes the old seed all the way to the file.
+        conn.batch_execute(TENANT_DESIGN_PACK_UP)
+            .expect("the design pack migration");
         assert_eq!(row(&mut conn, "templates", "prd"), Some(expected(prd)));
         let changed = row(&mut conn, "templates", "team_charter").expect("charter");
         assert_eq!(changed.content, "## Our charter\n", "a changed one stays");
@@ -208,6 +220,149 @@ fn the_public_upgrade_replaces_only_unchanged_templates() {
         Some(expected(by_slug("runbook")))
     );
     drop_database(admin_conn, conn, &db);
+}
+
+// ---------------------------------------------------------------------------
+// KAIROS-T-0810 (COLLIERY-I-0726): the templates of the design doc set take
+// the content of the design doc pack. An organization of 0.24.0 gets the new
+// text for each template that nobody changed.
+// ---------------------------------------------------------------------------
+
+/// Puts each template of [`REPLACED_0_24`] back to its state in 0.24.0, in
+/// `table`, but for `changed`: that one gets the text of an admin.
+fn as_in_0_24(conn: &mut PgConnection, table: &str, changed: &str) {
+    for replaced in REPLACED_0_24 {
+        let content = if replaced.slug == changed {
+            "## Ours\n"
+        } else {
+            replaced.content
+        };
+        let use_when = replaced.use_when.unwrap_or(by_slug(replaced.slug).use_when);
+        let rows = sql_query(format!(
+            "UPDATE {table} SET content = $1, use_when = $2 WHERE slug = $3"
+        ))
+        .bind::<Text, _>(content)
+        .bind::<Text, _>(use_when)
+        .bind::<Text, _>(replaced.slug)
+        .execute(conn)
+        .expect("the state of 0.24.0");
+        assert_eq!(rows, 1, "{table}: {}", replaced.slug);
+    }
+}
+
+/// After the migration: each unchanged template has the text of its file
+/// and the new use_when; the changed one keeps its content, and gets the
+/// new use_when (its line was the old one).
+fn assert_design_pack(conn: &mut PgConnection, table: &str, changed: &str) {
+    for replaced in REPLACED_0_24 {
+        let template = by_slug(replaced.slug);
+        let found = row(conn, table, replaced.slug).expect("the template");
+        if replaced.slug == changed {
+            assert_eq!(found.content, "## Ours\n", "{table}: a changed one stays");
+        } else {
+            assert_eq!(
+                found.content, template.content,
+                "{table}: {}",
+                replaced.slug
+            );
+        }
+        assert_eq!(
+            found.use_when, template.use_when,
+            "{table}: {}",
+            replaced.slug
+        );
+    }
+}
+
+/// The tenant upgrade of KAIROS-T-0810, run 2 times.
+#[test]
+fn the_tenant_design_pack_upgrade_replaces_the_text_of_0_24() {
+    let (admin_conn, mut conn, db) = tenant("default_templates_design_pack");
+    as_in_0_24(&mut conn, "templates", "adr");
+    // A use_when that an admin changed stays.
+    sql_query("UPDATE templates SET use_when = 'Use when we say so.' WHERE slug = 'design_doc'")
+        .execute(&mut conn)
+        .expect("a changed use_when");
+    for _ in 0..2 {
+        conn.batch_execute(TENANT_DESIGN_PACK_UP)
+            .expect("the tenant migration");
+        let design_doc = row(&mut conn, "templates", "design_doc").expect("design_doc");
+        assert_eq!(design_doc.content, by_slug("design_doc").content);
+        assert_eq!(design_doc.use_when, "Use when we say so.");
+        for slug in ["prd", "architecture_framing", "strategy"] {
+            assert_eq!(
+                row(&mut conn, "templates", slug),
+                Some(expected(by_slug(slug))),
+                "{slug}"
+            );
+        }
+        let adr = row(&mut conn, "templates", "adr").expect("adr");
+        assert_eq!(adr.content, "## Ours\n", "a changed one stays");
+        assert_eq!(adr.use_when, by_slug("adr").use_when);
+    }
+    drop_database(admin_conn, conn, &db);
+}
+
+/// The public upgrade of KAIROS-T-0810 does the same to
+/// `public.system_templates`.
+#[test]
+fn the_public_design_pack_upgrade_replaces_the_text_of_0_24() {
+    let (admin_conn, mut conn, db) = tenant("default_templates_design_pack_public");
+    as_in_0_24(&mut conn, "public.system_templates", "prd");
+    for _ in 0..2 {
+        conn.batch_execute(PUBLIC_DESIGN_PACK_UP)
+            .expect("the public migration");
+        assert_design_pack(&mut conn, "public.system_templates", "prd");
+    }
+    drop_database(admin_conn, conn, &db);
+}
+
+/// KAIROS-T-0811: the migrations add the documents of a strategy where
+/// they are missing, one time, and leave a template of the organization
+/// that has the slug.
+#[test]
+fn the_design_pack_migrations_add_the_documents_of_a_strategy() {
+    let (admin_conn, mut conn, db) = tenant("default_templates_strategy_documents");
+    for (table, migration) in [
+        ("templates", TENANT_DESIGN_PACK_UP),
+        ("public.system_templates", PUBLIC_DESIGN_PACK_UP),
+    ] {
+        sql_query(format!(
+            "DELETE FROM {table} WHERE slug IN ('platform_design', 'principles', 'open_questions')"
+        ))
+        .execute(&mut conn)
+        .expect("an organization of 0.24.0 has none of them");
+        sql_query(format!(
+            "UPDATE {table} SET content = '## Our words\n' WHERE slug = 'glossary'"
+        ))
+        .execute(&mut conn)
+        .expect("a glossary of the organization");
+        for _ in 0..2 {
+            conn.batch_execute(migration).expect("the migration");
+            for slug in STRATEGY_DOCUMENT_SLUGS {
+                let found = row(&mut conn, table, slug).expect("the template");
+                if slug == "glossary" {
+                    assert_eq!(found.content, "## Our words\n", "{table}: it stays");
+                } else {
+                    assert_eq!(found, expected(by_slug(slug)), "{table}: {slug}");
+                }
+                let count: Count = sql_query(format!(
+                    "SELECT count(*) AS count FROM {table} WHERE slug = $1"
+                ))
+                .bind::<Text, _>(slug)
+                .get_result(&mut conn)
+                .expect("the count");
+                assert_eq!(count.count, 1, "{table}: one {slug}");
+            }
+        }
+    }
+    drop_database(admin_conn, conn, &db);
+}
+
+#[derive(QueryableByName)]
+struct Count {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    count: i64,
 }
 
 // ---------------------------------------------------------------------------

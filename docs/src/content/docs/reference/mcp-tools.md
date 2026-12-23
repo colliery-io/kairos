@@ -1290,13 +1290,19 @@ concurrency.
 | `content` | string | yes | — | The full replacement markdown content, not a patch. |
 | `version` | integer | yes | — | The version this edit is based on, as read from `get_item`. |
 | `title` | string | no | unchanged | New title. |
+| `hypothesis` | string | no | unchanged | Strategies only: the new hypothesis. An empty text clears it. |
 
 The [edit rule](../capabilities/#the-edit-rule) applies. The caller created the
 item, or holds `manage_<type>` on its authorization board, or is an
 organization admin.
 
+On a strategy, `hypothesis` changes the hypothesis under the version check of
+the content: a stale `version` changes nothing. The history of the strategy
+shows the change.
+
 Refuses: `NOT_FOUND` for an unknown short code or an archived item;
 `FORBIDDEN` when the edit rule refuses the caller;
+`VALIDATION` for `hypothesis` on an item that is not a strategy;
 `CONFLICT` for a stale `version`, carrying the current version and content;
 `SECTIONS_NOT_PASSED` for content that does not pass the typed sections of the
 template of a document.

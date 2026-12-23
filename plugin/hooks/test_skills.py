@@ -221,6 +221,9 @@ class GroundBeforePlanning(unittest.TestCase):
         "workflow/grill-initiative",
         "workflow/grill-decomposition",
         "workflow/decompose",
+        # COLLIERY-I-0726: the two design skills.
+        "workflow/design-doc",
+        "workflow/design-strategy",
     )
 
     def test_the_reference_gives_the_calls_and_the_sentence(self):
@@ -340,6 +343,135 @@ class RecordThisDecision(unittest.TestCase):
         self.assertIn("Record this decision", gate)
         self.assertIn("`domain-modeling`", gate)
         self.assertIn("No decision to record.", gate)
+
+
+class DesignSkills(unittest.TestCase):
+    """KAIROS-T-0813, KAIROS-T-0814, KAIROS-T-0815 (COLLIERY-I-0726): the
+    skills that write a design doc set and a strategy set from the
+    templates, and the pointers of the other skills to them."""
+
+    NAMES = ("design-doc", "design-strategy")
+
+    def text(self, rel):
+        return read(os.path.join(SKILLS, rel))
+
+    def skill(self, name):
+        return self.text(f"workflow/{name}/SKILL.md")
+
+    def test_each_one_is_user_invoked_and_never_moves_an_item(self):
+        for name in self.NAMES:
+            with self.subTest(skill=name):
+                path = os.path.join(SKILLS, "workflow", name, "SKILL.md")
+                self.assertTrue(is_user_invoked(frontmatter(path)))
+                self.assertIn("Never call `transition_item`", self.skill(name))
+
+    def test_each_one_drafts_then_grills_and_ends_as_a_reader(self):
+        for name in self.NAMES:
+            text = self.skill(name)
+            for link in ("../../meta/grilling/DRAFT-GRILL.md", "../../meta/grilling/READER-GRILL.md"):
+                with self.subTest(skill=name, link=link):
+                    self.assertIn(f"]({link})", text)
+                    target = os.path.normpath(os.path.join(SKILLS, "workflow", name, link))
+                    self.assertTrue(os.path.isfile(target), target)
+
+    def test_the_draft_reads_the_templates_and_marks_each_gap(self):
+        draft = self.text("meta/grilling/DRAFT-GRILL.md")
+        for phrase in (
+            "`list_templates`",
+            "keep no copy of a template",
+            "`PLACEHOLDER: <what is missing, why it matters, who owns it>`",
+            "Do not invent a fact, a number, a target or an owner.",
+            "The material answers first.",
+            "Write at once.",
+            "A corrected fact goes everywhere.",
+            '"meets its guidance" or "gap accepted: <the gap>"',
+            "version 1",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, draft)
+
+    def test_the_reader_has_only_the_documents(self):
+        reader = self.text("meta/grilling/READER-GRILL.md")
+        self.assertIn("An answer that is only in the conversation fails.", reader)
+        self.assertIn("**Ready** or **Not ready**", reader)
+        self.assertIn("The verdict moves no item", reader)
+
+    def test_no_design_skill_has_a_copy_of_a_template(self):
+        # A heading of a template in a skill is a copy that goes stale.
+        for name in self.NAMES:
+            for heading in ("## Why it exists", "## Non-functional requirements", "## Boundaries"):
+                with self.subTest(skill=name, heading=heading):
+                    self.assertNotIn(heading, self.skill(name))
+
+    def test_design_doc_has_the_entries_the_set_and_the_adr_bar(self):
+        text = self.skill("design-doc")
+        for phrase in (
+            "A rough idea",
+            "A partial draft",
+            "One decision",
+            "does this work need agreement before anyone builds?",
+            "`design_doc`",
+            "`system_context`",
+            "`prd`",
+            "`architecture_framing`",
+            "`glossary`",
+            "**Required**",
+            "**Recommended**",
+            "does a different team pay?",
+            "Obligations on other teams",
+            "Do not write a number of your own.",
+            "[FAILURE-MODES.md](FAILURE-MODES.md)",
+            "/kairos:decompose",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        modes = self.text("workflow/design-doc/FAILURE-MODES.md")
+        self.assertEqual(modes.count("\n- **"), 11)
+
+    def test_design_strategy_writes_the_set_and_plans_the_initiatives(self):
+        text = self.skill("design-strategy")
+        for phrase in (
+            "`platform_design`",
+            "`principles`",
+            "`glossary`",
+            "`open_questions`",
+            "It is not an item",
+            "It does not go under a Decisions heading.",
+            "`SUGGESTED`",
+            "`TO CONFIRM`",
+            "under Resolved",
+            "`update_item` with `hypothesis`",
+            # KAIROS-T-0817: the business value and the measures.
+            "**A value that nobody can count.**",
+            "**A measure that is an activity.**",
+            "**No result that shows the hypothesis is false.**",
+            "Who gets the value, and how much?",
+            "Do this step only when the user asks.",
+            'marked "not yet created"',
+            "parent: <strategy>",
+            "`initiative_board`",
+            "relationship: blocks",
+            "Give no edge to initiatives that can go in parallel.",
+            "/kairos:design-doc",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
+    def test_the_other_skills_point_to_them(self):
+        grill = self.text("workflow/grill-initiative/SKILL.md")
+        self.assertIn("`/kairos:design-strategy <short code>`", grill)
+        self.assertIn("`/kairos:design-doc <short code>`", grill)
+        self.assertNotIn("**A strategy**", grill)
+        self.assertNotIn("Grill in Draft and Review", grill)
+        self.assertIn("`/kairos:design-doc`", self.text("workflow/to-initiative/SKILL.md"))
+        modeling = self.text("engineering/domain-modeling/SKILL.md")
+        self.assertIn("the template `glossary`", modeling)
+        types = self.text("meta/kairos-vocabulary/ITEM-TYPES.md")
+        for phrase in ("`workflow/design-strategy`", "`workflow/design-doc`", "`template: glossary`"):
+            self.assertIn(phrase, types)
+        description = frontmatter(os.path.join(SKILLS, "meta", "grilling", "SKILL.md"))["description"]
+        self.assertIn("/kairos:design-strategy", description)
+        self.assertIn("/kairos:design-doc", description)
 
 
 class GrillInitiative(unittest.TestCase):

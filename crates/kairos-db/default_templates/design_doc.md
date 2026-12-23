@@ -1,6 +1,6 @@
 ## Overview
 
-*Write this section last. From this section alone, a reader knows what the system is, why it exists, and what it can do.*
+*Write this section last. It is the pitch on one page. From this section alone, a reader knows what the system is, why it exists now, and what it can do.*
 
 ### What it is
 
@@ -16,7 +16,7 @@
 
 ### Capability areas
 
-*Put the main functions into two to four named areas. The PRD groups its requirements by these areas.*
+*Put the main functions into two to four named areas. The PRD groups its requirements by these areas. When you cannot name them, you do not understand the system yet.*
 
 1. **Area**: one sentence.
 
@@ -28,7 +28,7 @@
 
 ### Principles
 
-*Write the rules that choose between two good solutions. Make them specific to this system.*
+*Write the rules that choose between two good solutions. Make them specific to this system: a general rule of engineering is not a principle. When the strategy has a Principles document, write its code and add only what is specific here. When a design choice comes from the value or a measure of the strategy, name it.*
 
 - **Principle**: what it means in practice.
 

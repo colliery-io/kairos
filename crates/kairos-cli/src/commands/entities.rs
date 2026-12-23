@@ -14,6 +14,7 @@ use kairos_client::types::{
     CreateStrategyRequest, CreateTaskRequest, DeleteResponse, Document, ImpactListQuery,
     Initiative, ItemNote, ListEnvelope, ListQuery, Pagination, PromoteNoteRequest,
     PromoteNoteResponse, RestoreResponse, Strategy, Task, UpdateContentRequest,
+    UpdateStrategyRequest,
 };
 use kairos_client::types_meta::{
     HistoryVersion, ItemActivityEntry, ItemMetadataResponse, ItemRelationshipsResponse,
@@ -406,6 +407,40 @@ pub struct ComplexityArgs {
     pub complexity: String,
     #[command(flatten)]
     pub common: Common,
+}
+
+/// Arguments of `kairos strategies hypothesis` (KAIROS-T-0812). Give the new
+/// hypothesis, or `--clear`.
+#[derive(Args, Debug)]
+#[command(group(
+    clap::ArgGroup::new("new_hypothesis")
+        .required(true)
+        .args(["hypothesis", "clear"])
+))]
+pub struct HypothesisArgs {
+    /// The strategy's short code (e.g. ACME-S-0001)
+    pub short_code: String,
+    /// The new hypothesis
+    #[arg(value_name = "HYPOTHESIS")]
+    pub hypothesis: Option<String>,
+    /// Clear the hypothesis
+    #[arg(long)]
+    pub clear: bool,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+impl HypothesisArgs {
+    /// The PATCH body: the content and the version of the fetched strategy,
+    /// and the new hypothesis (an empty text clears it).
+    pub fn build_request(&self, current: &Strategy) -> UpdateStrategyRequest {
+        UpdateStrategyRequest {
+            title: None,
+            content: current.content.clone(),
+            version: current.version,
+            hypothesis: Some(self.hypothesis.clone().unwrap_or_default()),
+        }
+    }
 }
 
 /// Arguments of `kairos initiatives|tasks set-parent` (KAIROS-T-0572).
@@ -1534,6 +1569,27 @@ pub fn emit_complexity(common: &Common, initiative: &Initiative) -> Result<(), C
     Ok(())
 }
 
+/// `strategies hypothesis` output: the hypothesis after the call, from the
+/// answer of the server.
+pub fn emit_hypothesis(common: &Common, strategy: &Strategy) -> Result<(), CliError> {
+    if common.json {
+        return print_json(strategy);
+    }
+    println!(
+        "{}",
+        hypothesis_line(&strategy.short_code, strategy.hypothesis.as_deref())
+    );
+    Ok(())
+}
+
+/// The line of [`emit_hypothesis`].
+fn hypothesis_line(short_code: &str, hypothesis: Option<&str>) -> String {
+    match hypothesis {
+        Some(hypothesis) => format!("{short_code} has the hypothesis: {hypothesis}"),
+        None => format!("{short_code} has no hypothesis."),
+    }
+}
+
 /// The line of [`emit_complexity`].
 fn complexity_line(short_code: &str, complexity: Option<&str>) -> String {
     match complexity {
@@ -2034,6 +2090,7 @@ macro_rules! entity_family_cli {
         $(, parent($parent_variant:ident))?
         $(, lifecycle($lifecycle_variant:ident = $lifecycle_fn:ident))?
         $(, complexity($complexity_variant:ident = $complexity_fn:ident))?
+        $(, hypothesis($hypothesis_variant:ident = $hypothesis_fn:ident))?
     ) => {
         #[doc = concat!("Operations on ", $noun, "s.")]
         #[derive(clap::Subcommand, Debug)]
@@ -2134,6 +2191,12 @@ macro_rules! entity_family_cli {
                                       ": xs, s, m, l or xl, or none to clear it ",
                                       "(the edit rule applies)"))]
             $complexity_variant(ComplexityArgs),
+            )?
+            $(
+            #[command(about = concat!("Set the hypothesis of a ", $noun,
+                                      ", or clear it with --clear ",
+                                      "(version-checked; the edit rule applies)"))]
+            $hypothesis_variant(HypothesisArgs),
             )?
             #[command(about = concat!("Set or remove the metadata values of a ", $noun),
                       subcommand)]
@@ -2359,6 +2422,16 @@ macro_rules! entity_family_cli {
                         emit_complexity(&args.common, &initiative)
                     }
                     )?
+                    $(
+                    Self::$hypothesis_variant(args) => {
+                        let client = client(&args.common)?;
+                        let current = client.$get(&args.short_code).await?;
+                        let request = args.build_request(&current);
+                        let strategy =
+                            client.$hypothesis_fn(&args.short_code, &request).await?;
+                        emit_hypothesis(&args.common, &strategy)
+                    }
+                    )?
                     Self::Metadata(command) => command.run($kind).await,
                     Self::Archive(args) if args.preview => {
                         let client = client(&args.common)?;
@@ -2394,7 +2467,8 @@ entity_family_cli!(
     delete = delete_strategy,
     restore = restore_strategy,
     kind = EntityKind::Strategy,
-    transition(Transition) = transition_strategy
+    transition(Transition) = transition_strategy,
+    hypothesis(Hypothesis = update_strategy_with_hypothesis)
 );
 
 entity_family_cli!(
@@ -2648,6 +2722,49 @@ mod tests {
             text.contains("final") && text.contains("published"),
             "{text}"
         );
+    }
+
+    /// `strategies hypothesis` takes a text or `--clear`, and not the two
+    /// (KAIROS-T-0812). The request keeps the content and the version.
+    #[test]
+    fn the_hypothesis_of_a_strategy_names_the_result() {
+        use clap::Parser;
+        #[derive(Parser, Debug)]
+        struct Cli {
+            #[command(subcommand)]
+            command: StrategiesCommand,
+        }
+        assert_eq!(
+            hypothesis_line("ACME-S-0001", Some("One chassis costs less.")),
+            "ACME-S-0001 has the hypothesis: One chassis costs less."
+        );
+        assert_eq!(
+            hypothesis_line("ACME-S-0001", None),
+            "ACME-S-0001 has no hypothesis."
+        );
+        let parse = |args: &[&str]| {
+            let mut all = vec!["strategies", "hypothesis", "ACME-S-0001"];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all)
+        };
+        let args = |args: &[&str]| match parse(args).expect("parses").command {
+            StrategiesCommand::Hypothesis(args) => args,
+            other => panic!("not the hypothesis verb: {other:?}"),
+        };
+        let current: Strategy = serde_json::from_value(serde_json::json!({
+            "id": "0", "short_code": "ACME-S-0001", "title": "t",
+            "content": "the content", "board_id": "0", "column_id": "0",
+            "hypothesis": null, "version": 4, "created_by": "0", "updated_by": "0",
+            "created_at": "2026-12-22T00:00:00Z", "updated_at": "2026-12-22T00:00:00Z",
+        }))
+        .expect("a strategy");
+        let set = args(&["One chassis costs less."]).build_request(&current);
+        assert_eq!(set.hypothesis.as_deref(), Some("One chassis costs less."));
+        assert_eq!((set.content.as_str(), set.version), ("the content", 4));
+        let cleared = args(&["--clear"]).build_request(&current);
+        assert_eq!(cleared.hypothesis.as_deref(), Some(""));
+        assert!(parse(&[]).is_err(), "no hypothesis and no --clear");
+        assert!(parse(&["text", "--clear"]).is_err(), "the two");
     }
 
     /// `initiatives complexity` takes a size or `none`, and clap refuses

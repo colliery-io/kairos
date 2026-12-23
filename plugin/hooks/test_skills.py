@@ -441,6 +441,11 @@ class DesignSkills(unittest.TestCase):
             "`TO CONFIRM`",
             "under Resolved",
             "`update_item` with `hypothesis`",
+            # KAIROS-T-0817: the business value and the measures.
+            "**A value that nobody can count.**",
+            "**A measure that is an activity.**",
+            "**No result that shows the hypothesis is false.**",
+            "Who gets the value, and how much?",
             "Do this step only when the user asks.",
             'marked "not yet created"',
             "parent: <strategy>",

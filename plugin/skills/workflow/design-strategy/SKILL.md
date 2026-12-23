@@ -27,7 +27,7 @@ In a done column, do not grill: offer a new strategy.
 
 | Item | Template | What it holds |
 |---|---|---|
-| The strategy | `strategy` | why it exists, what it does, the table of capabilities, the measures, the risks, the table of its documents |
+| The strategy | `strategy` | why it exists, the business value, what it does, the table of capabilities, the measures, the risks, the table of its documents |
 | Platform Design | `platform_design` | the map: each capability, what it owns, its interfaces, each boundary today and to be |
 | Principles | `principles` | the rules that each design below the strategy follows |
 | Glossary | `glossary` | the terms of the strategy |
@@ -45,7 +45,7 @@ Ground first: [GROUND.md](../../meta/kairos/GROUND.md). Write its "Read: ..." se
 
 Follow [DRAFT-GRILL.md](../../meta/grilling/DRAFT-GRILL.md): read the templates, take in the material, write the thin draft, grill it against the guidance, close with one line for each section.
 
-The order: why it exists, the capabilities, the Platform Design, the Principles, the measures and the risks, then "What it does". An answer goes into its section of the strategy or of the document. It does not go under a Decisions heading.
+The order: why it exists, the business value, the capabilities, the Platform Design, the Principles, the measures and the risks, then "What it does". An answer goes into its section of the strategy or of the document. It does not go under a Decisions heading.
 
 The failure modes that give most of the questions:
 
@@ -54,7 +54,12 @@ The failure modes that give most of the questions:
 - **Two owners of one thing.** A definition, a status or a set of data with two homes. Ask which capability owns it. The others read it from the owner.
 - **A boundary with no row.** An arrow of the diagram with no row in the table, or a row that says nothing about how fast or which side starts.
 - **A principle that chooses nothing.** Ask which two good options it chooses between, and what it forbids.
-- **A measure with no target or no date.** The measures show if the hypothesis is true. Ask what number, by when.
+- **A value that nobody can count.** "Better" and "faster" are not a value. Ask who gets it, and what changes for them in money, time or risk. Ask for the number of today. With no number, write `PLACEHOLDER` and the owner.
+- **No cost of doing nothing.** Ask what one more year of today costs. A strategy with no such cost has no reason to start now.
+- **A measure that is an activity.** "The service is live" says that work is done, not that it worked. Ask for the result that a person outside the team can see.
+- **A measure with no number of today, no target or no date.** The measures show if the hypothesis is true. Ask what number today, what number, by when, who reads it and where.
+- **Only late measures.** Revenue moves after many months. Ask which early measure shows the direction in weeks.
+- **No result that shows the hypothesis is false.** Ask which number, at which date, tells the owners to stop or to change the direction.
 - **A term with two meanings, or two terms with one meaning.** Propose one. Write it to the Glossary at once, and name the term that it replaced.
 - **A work plan inside the map.** A phase, a date or an order in the Platform Design. It goes to step 6.
 
@@ -105,9 +110,10 @@ Follow [READER-GRILL.md](../../meta/grilling/READER-GRILL.md) with these roots, 
 2. What will be different? A reader can name each capability and its job.
 3. Who owns what? Each shared thing has one owner, and each boundary has a row.
 4. What do the words mean? Each term that a reader needs is in the Glossary.
-5. How do we know that it works? Each measure has a target and a date, and the hypothesis agrees with them.
-6. What has no ruling yet? Each such statement has a state and an owner.
-7. What comes first? The initiatives and their `blocks` edges give an order that a reader can follow.
+5. Who gets the value, and how much? A reader can say what changes for them, with a number.
+6. How do we know that it works? Each measure has a number of today, a target and a date. The hypothesis agrees with them, and one result shows that it is false.
+7. What has no ruling yet? Each such statement has a state and an owner.
+8. What comes first? The initiatives and their `blocks` edges give an order that a reader can follow.
 
 ## 8. Close
 

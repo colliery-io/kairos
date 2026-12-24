@@ -114,7 +114,7 @@ pub const DEFAULT_TEMPLATES: [DefaultTemplate; 25] = [
         name: "ADR",
         item_type: "adr",
         task_type: None,
-        use_when: "Use when you make a decision that is hard to change later, or that other teams must follow. A decision that crosses teams or systems must have one.",
+        use_when: "Use when a decision is hard to change later, and it crosses teams or limits the designs that follow. Each other decision goes on its item.",
         content: include_str!("../default_templates/adr.md"),
         replaces: None,
     },

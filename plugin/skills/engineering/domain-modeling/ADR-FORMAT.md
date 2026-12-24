@@ -28,13 +28,7 @@ A flag is a reason to read the ADR again, not to change it. If the decision stil
 
 ## When to offer an ADR
 
-Offer an ADR when a reader of the code would get the decision wrong without it. The reader can be a person or a later agent. That includes:
-
-1. **A choice against a library default.** The reader expects the default and "fixes" the code.
-2. **A rejected option that will come back.** Someone will suggest it again in six months.
-3. **A decision of the user.** The code does not show why, and a later agent would undo it. Examples: the alias list of KAIROS-T-0673, the reference forms of KAIROS-T-0689.
-
-Skip routine bug fixes. Skip the choice that any reader expects: there is nothing to record beyond "we did the obvious thing."
+The bar is in [SKILL.md](./SKILL.md), "An ADR is for a foundational decision". The two parts must be true: the decision is hard to reverse, and it is wider than this work. Each other decision has a lighter home there: a comment at the code, a Decisions line, a ruling, a note.
 
 ## Cite it, do not copy it
 
@@ -45,7 +39,13 @@ The code that depends on the decision cites the ADR by its short code: a code co
 - **Architectural shape.** "We're using a monorepo." "The write model is event-sourced, the read model is projected into Postgres."
 - **Integration patterns between contexts.** "Ordering and Billing communicate via domain events, not synchronous HTTP."
 - **Technology choices that carry lock-in.** Database, message bus, auth provider, deployment target. Not every library — just the ones that would take a quarter to swap out.
-- **Boundary and scope decisions.** "Customer data is owned by the Customer context; other contexts reference it by ID only." The explicit no-s are as valuable as the yes-s.
-- **Deliberate deviations from the obvious path.** "We're using manual SQL instead of an ORM because X." Anything where a reasonable reader would assume the opposite. These stop the next engineer from "fixing" something that was deliberate.
-- **Constraints not visible in the code.** "We can't use AWS because of compliance requirements." "Response times must be under 200ms because of the partner API contract."
-- **Rejected alternatives when the rejection is non-obvious.** If you considered GraphQL and picked REST for subtle reasons, record it — otherwise someone will suggest GraphQL again in six months.
+- **Boundary and ownership decisions.** "Customer data is owned by the Customer context; other contexts reference it by ID only." The explicit no-s are as valuable as the yes-s.
+- **A contract that other teams build on.** An interface, a data format, an event schema, a rule of the organization that each team must follow.
+- **A constraint from outside that binds the design.** "We can't use AWS because of compliance requirements." "Response times must be under 200ms because of the partner API contract."
+
+### What does not qualify
+
+- **A deviation from the obvious path in one place.** "Manual SQL here, not the ORM, because X." It gets a comment at the code.
+- **A rejected alternative inside one piece of work.** It gets a Decisions line on the initiative, or a note on the task.
+- **A choice of the user about one behaviour.** It gets a comment or a test name at the code, with the short code of the task.
+- **A decision that is easy to change.** A name, a default value, a layout.

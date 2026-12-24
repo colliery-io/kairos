@@ -339,7 +339,7 @@ class RecordThisDecision(unittest.TestCase):
     def test_implement_asks_before_completed(self):
         text = read(os.path.join(SKILLS, "workflow", "implement", "SKILL.md"))
         gate = text.split("## The completion gate", 1)[1].split("## Blocked", 1)[0]
-        self.assertIn("did this work decide anything an ADR or the spec should hold?", gate)
+        self.assertIn("did this work decide anything that the next reader must know?", gate)
         self.assertIn("Record this decision", gate)
         self.assertIn("`domain-modeling`", gate)
         self.assertIn("No decision to record.", gate)
@@ -1058,10 +1058,18 @@ class AgentKeyHowToMatchesTheManifest(unittest.TestCase):
         self.assertNotIn("writes this entry", text)
 
 
-class AnAdrWhenAReaderWouldGetItWrong(unittest.TestCase):
-    """KAIROS-T-0704 (COLLIERY-I-0659): the skills write an ADR when a
-    reader of the code would get the decision wrong, cite it in the code,
-    and amend it for a part (KAIROS-A-0069)."""
+class AnAdrIsForAFoundationalDecision(unittest.TestCase):
+    """KAIROS-T-0821: an ADR is for a decision that is hard to reverse and
+    wider than the work. Each other decision has a lighter home. The rule
+    is in one place, `domain-modeling`; the other skills point to it.
+
+    It replaces the criterion of KAIROS-T-0704 (COLLIERY-I-0659), "a reader
+    of the code would get it wrong", which made an ADR of each decision of
+    the user. The cases of that criterion keep a home: a comment at the
+    code. The citation and the amend rule of KAIROS-T-0704 stay
+    (KAIROS-A-0069)."""
+
+    BAR = "An ADR is for a foundational decision"
 
     def text(self, rel):
         return read(os.path.join(SKILLS, rel))
@@ -1074,38 +1082,75 @@ class AnAdrWhenAReaderWouldGetItWrong(unittest.TestCase):
     def criterion_texts(self):
         return {
             "domain-modeling": self.section(
-                "engineering/domain-modeling/SKILL.md",
-                "### Offer an ADR when a reader would get it wrong",
+                "engineering/domain-modeling/SKILL.md", "### " + self.BAR
             ),
             "ADR-FORMAT": self.section(
                 "engineering/domain-modeling/ADR-FORMAT.md", "## When to offer an ADR"
             ),
         }
 
-    def test_the_criterion_is_a_reader_who_would_get_it_wrong(self):
-        for name, text in self.criterion_texts().items():
-            with self.subTest(skill=name):
-                self.assertIn("a reader of the code would get the decision wrong", text)
-                for case in (
-                    "A choice against a library default.",
-                    "A rejected option that will come back.",
-                    "A decision of the user.",
-                    "KAIROS-T-0673",
-                    "KAIROS-T-0689",
-                    "Skip routine bug fixes.",
-                ):
-                    self.assertIn(case, text)
+    def test_the_bar_has_two_parts_and_each_other_decision_has_a_home(self):
+        text = self.section("engineering/domain-modeling/SKILL.md", "### " + self.BAR)
+        for phrase in (
+            "Write an ADR only when the two are true:",
+            "**Hard to reverse.**",
+            "**Wider than this work.**",
+            "It crosses a team or a system",
+            "it limits the designs that follow",
+            "Most decisions do not pass",
+            # The lighter homes.
+            "A comment at the code, or the name of a test",
+            "KAIROS-T-0673",
+            "## Decisions (<who>, <date>)",
+            "The Open Questions document of the strategy",
+            "A note on the task",
+            "Skip routine bug fixes.",
+            "In doubt, it is not an ADR",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
 
-    def test_the_three_part_rule_is_gone(self):
+    def test_the_bar_is_in_one_place(self):
+        # The other texts name the bar and do not give a list of their own.
         for rel in (
-            "engineering/domain-modeling/SKILL.md",
             "engineering/domain-modeling/ADR-FORMAT.md",
+            "workflow/implement/SKILL.md",
+            "workflow/grill-initiative/SKILL.md",
+            "workflow/design-doc/SKILL.md",
         ):
             with self.subTest(skill=rel):
                 text = self.text(rel)
-                self.assertNotIn("all three are true", text)
-                self.assertNotIn("All three of these must be true", text)
-                self.assertNotIn("Hard to reverse", text)
+                self.assertIn(self.BAR, text)
+                self.assertNotIn("A decision of the user.", text)
+                self.assertNotIn("three tests", text)
+        self.assertIn("the bar of the `domain-modeling` skill", self.text("workflow/design-strategy/SKILL.md"))
+        adr_format = self.text("engineering/domain-modeling/ADR-FORMAT.md")
+        self.assertIn("### What does not qualify", adr_format)
+        self.assertNotIn("Deliberate deviations from the obvious path", adr_format)
+
+    def test_record_this_decision_applies_the_bar_first(self):
+        record = self.section("engineering/domain-modeling/SKILL.md", "## Record this decision")
+        self.assertIn("First apply the bar above.", record)
+        self.assertIn("tell the user which home it is", record)
+
+    def test_a_design_writes_only_the_required_adrs(self):
+        text = self.text("workflow/design-doc/SKILL.md")
+        self.assertIn("it is hard to reverse", text)
+        self.assertIn("It stays a row of the table. Write its ADR only when the user asks.", text)
+        self.assertIn("Write an ADR for each required candidate", text)
+        self.assertNotIn("Then ask the user which ones to write now.", text)
+
+    def test_the_templates_say_the_same(self):
+        templates = os.path.join(ROOT, "crates", "kairos-db", "default_templates")
+        self.assertIn("Most rulings stay here.", read(os.path.join(templates, "open_questions.md")))
+        framing = read(os.path.join(templates, "architecture_framing.md"))
+        self.assertIn("gets an ADR only when the team asks", framing)
+        source = read(os.path.join(ROOT, "crates", "kairos-db", "src", "default_templates.rs"))
+        self.assertIn(
+            "Use when a decision is hard to change later, and it crosses teams or limits "
+            "the designs that follow. Each other decision goes on its item.",
+            source,
+        )
 
     def test_cite_do_not_copy(self):
         for rel, heading in (
@@ -1130,12 +1175,14 @@ class AnAdrWhenAReaderWouldGetItWrong(unittest.TestCase):
                 self.assertIn("all of", text)
                 self.assertIn("KAIROS-A-0069", text)
 
-    def test_implement_asks_with_the_criterion_and_cites(self):
+    def test_implement_gives_each_decision_its_home_and_cites(self):
         text = self.text("workflow/implement/SKILL.md")
         gate = text.split("## The completion gate", 1)[1].split("## Push and open the PR", 1)[0]
-        self.assertIn("would a reader of the code get it wrong without it?", gate)
-        self.assertIn("a decision of the user", gate)
-        self.assertIn("Skip routine bug fixes.", gate)
+        self.assertIn("Give each decision its home", gate)
+        self.assertIn("gets a comment or a test name at the code", gate)
+        self.assertIn("hard to reverse and wider than this task", gate)
+        self.assertIn("Most tasks have none.", gate)
+        self.assertNotIn("a decision of the user", gate)
         self.assertIn("cite the ADR in the code that you changed", gate)
         self.assertIn("does not copy the reasoning", gate)
         self.assertIn("`amends`", gate)

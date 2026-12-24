@@ -77,12 +77,12 @@ A target of a non-functional requirement comes from its owner. When nobody gave 
 
 A decision appears at two times: when a grill question settles, and in a last read of the Architecture Framing after the grill. Use one test both times.
 
-A decision is an **ADR candidate** when it is a real choice between valid options, and one of these is true: people will question it later, it has an effect on a different team, or the document does not make its reason clear.
+A decision is an **ADR candidate** when it is a real choice between valid options, and it is hard to reverse. A choice that is easy to change later is not a candidate: it is a line of the design.
 
 - **Required**: the decision crosses a team or a system. A shared contract, an interface, a data format between teams, shared infrastructure. The test: when it goes wrong or changes later, does a different team pay? Then it needs an ADR before the team acts on it.
-- **Recommended**: each other candidate.
+- **Recommended**: the decision stays inside one team, and it limits the designs that follow. It stays a row of the table. Write its ADR only when the user asks.
 
-Write each candidate in the table "ADR candidates" of the Architecture Framing: the decision, required or recommended, the owner, the teams with an obligation. Then ask the user which ones to write now. The others stay in the table.
+Write each candidate in the table "ADR candidates" of the Architecture Framing: the decision, required or recommended, the owner, the teams with an obligation. Write an ADR for each required candidate when the team makes the decision. The bar is the one of the `domain-modeling` skill ("An ADR is for a foundational decision"): few decisions of a design pass it.
 
 To write one, use "Record this decision" of the `domain-modeling` skill, with `parent` the parent of the design. Two rules add to it:
 

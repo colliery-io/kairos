@@ -74,7 +74,7 @@ Rules for the text:
 
 ## 5. ADRs
 
-Offer an ADR only when the three tests of `engineering/domain-modeling` hold. The decision is hard to reverse, surprising without context, and a real trade-off. Most decisions are lines under the Decisions heading. When the user agrees, record the ADR with `engineering/domain-modeling/ADR-FORMAT.md`:
+Offer an ADR only when the decision passes the bar of `engineering/domain-modeling` ("An ADR is for a foundational decision"). It is hard to reverse, and it is wider than this initiative: it crosses a team or a system, or it limits the designs that follow. Most decisions are lines under the Decisions heading, and stay there. When the user agrees, record the ADR with `engineering/domain-modeling/ADR-FORMAT.md`:
 
 - `create_item` with `parent` the initiative (a `supports` edge);
 - `link_items` with `impacts` from the ADR to each repository that it is about.

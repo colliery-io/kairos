@@ -87,7 +87,7 @@ A question that crosses capabilities goes in the Open Questions document, under 
 1. Move it under Resolved, with the ruling, who ruled, the date, and the place that it changes.
 2. Change that place: the strategy, the Platform Design, the Principles or the Glossary.
 3. When a later ruling changes an earlier one, add "Amended (who, date): ..." below the earlier one. Do not write the earlier one again.
-4. Offer an ADR only when the ruling is hard to change later, or other teams must follow it: "Record this decision" of the `domain-modeling` skill, with `parent` the strategy. Write its short code in the ruling.
+4. Most rulings stay in the Open Questions document. Offer an ADR only when the ruling passes the bar of the `domain-modeling` skill: it is hard to reverse, and it crosses a team or a system or limits the designs that follow. Then use "Record this decision" of that skill, with `parent` the strategy, and write the short code of the ADR in the ruling.
 
 When a capability decision changes a boundary or an interface, change the Platform Design in the same session.
 

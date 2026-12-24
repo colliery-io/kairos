@@ -61,15 +61,25 @@ When a term is resolved, update `CONTEXT.md` right there. Don't batch these up â
 
 `CONTEXT.md` should be totally devoid of implementation details. Do not treat `CONTEXT.md` as a spec, a scratch pad, or a repository for implementation decisions. It is a glossary and nothing else.
 
-### Offer an ADR when a reader would get it wrong
+### An ADR is for a foundational decision
 
-Offer an ADR when a reader of the code would get the decision wrong without it. The reader can be a person or a later agent. That includes:
+Write an ADR only when the two are true:
 
-- **A choice against a library default.** The reader expects the default and "fixes" the code.
-- **A rejected option that will come back.** Someone will suggest it again.
-- **A decision of the user.** The code does not show why. Examples: the alias list of KAIROS-T-0673, the reference forms of KAIROS-T-0689.
+1. **Hard to reverse.** A change later costs weeks, a migration, or a break for the callers.
+2. **Wider than this work.** It crosses a team or a system: a shared contract, an interface, a data format, shared infrastructure. Or it limits the designs that follow: the shape of the architecture, a technology that locks in, who owns what.
 
-Skip routine bug fixes. Skip the choice that any reader expects. Create the ADR per [ADR-FORMAT.md](./ADR-FORMAT.md).
+Most decisions do not pass, and that is correct. Each one still needs a home that the next reader finds. A decision with no home is undone by a later agent (KAIROS-T-0704).
+
+| The decision | Its home |
+|---|---|
+| A choice that a reader of the code would "fix": against a library default, a rejected option that will come back, a choice of the user that the code does not explain | A comment at the code, or the name of a test: the reason in one line, and the short code of the task. Example: `// KAIROS-T-0673: the alias list is deliberate. Do not shorten it.` |
+| A decision about one initiative | A line under `## Decisions (<who>, <date>)` on the initiative |
+| A ruling about a strategy | The Open Questions document of the strategy, under Resolved |
+| What a task chose on its way, and what it ruled out | A note on the task |
+
+Skip routine bug fixes. Skip the choice that any reader expects. In doubt, it is not an ADR: use the lighter home, and say which one. An ADR that nobody needs hides the ones that matter.
+
+Create an ADR per [ADR-FORMAT.md](./ADR-FORMAT.md).
 
 ### Cite, do not copy
 
@@ -78,6 +88,8 @@ A code comment or a test that depends on the decision names the ADR short code, 
 ## Record this decision
 
 One short path when the user says "record this decision", or when `implement` finds one at the end of a task (COLLIERY-I-0628). A decision about the system under work goes to Kairos, not to local memory.
+
+First apply the bar above. A decision that does not pass gets its lighter home: put it there, and tell the user which home it is. Make the ADR only when the decision passes, or when the user asks for an ADR after you said so.
 
 1. Find the ADR board of the team: `adr_board` in the SessionStart context, else `my_boards`.
 2. Draft from the conversation: the title (the decision in one clause), the context (what was true, what forced the choice), the decision, the consequences (what changes for the code and the people). Show the draft to the user. Keep the words the conversation used.

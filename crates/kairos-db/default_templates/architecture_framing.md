@@ -30,7 +30,7 @@
 
 ## ADR candidates
 
-*Write one row for each decision that needs an ADR. Required: the decision crosses teams or systems, so that a different team pays when it goes wrong or changes later. Recommended: each other significant decision. When the team makes the decision, write the code of the ADR.*
+*Write one row for each decision that is hard to change later. Required: the decision crosses teams or systems, so that a different team pays when it goes wrong or changes later. Recommended: each other one. It stays a row, and gets an ADR only when the team asks. When the team writes an ADR, write its code.*
 
 | Decision | Required or recommended | Owner | Teams with an obligation | ADR |
 |---|---|---|---|---|

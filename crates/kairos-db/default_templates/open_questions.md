@@ -1,4 +1,4 @@
-*Write the questions that cross capabilities. A question of one capability goes in the Design Doc or the Architecture Framing of that capability. A ruling that is hard to change later, or that other teams must follow, also gets an ADR. Write its code in the ruling.*
+*Write the questions that cross capabilities. A question of one capability goes in the Design Doc or the Architecture Framing of that capability. Most rulings stay here. A ruling that is hard to change later and that crosses teams also gets an ADR. Write its code in the ruling.*
 
 ## Open
 

@@ -5,7 +5,9 @@
 //!   the id of the image and the markdown that shows it.
 //! - `GET /images/{id}`: the bytes of the image. The route is outside
 //!   `/api`, because the URL is in the content of items and a person reads
-//!   it there. It is behind the same auth and tenant checks as `/api`.
+//!   it there. It is behind the same auth and tenant checks as `/api`. For
+//!   an image that is gone, an `<img>` of a page gets the picture "image
+//!   removed" (KAIROS-T-0823).
 //!
 //! WHO CAN UPLOAD AND READ. Each principal that passes the auth and the
 //! tenant check: a person, an agent key, a service account. An image is on
@@ -107,6 +109,63 @@ fn not_an_image() -> ApiError {
 fn no_image(id: &str) -> ApiError {
     ApiError::not_found(format!("No image has the id {id:?}."))
         .with_details(json!({ "field": "id" }))
+}
+
+/// The picture that a page shows in the place of an image that is gone
+/// (KAIROS-T-0823, KAIROS-A-0091 rule 8): the words "image removed". Kairos
+/// makes this SVG itself, so the rule against an uploaded SVG does not
+/// apply.
+const REMOVED_SVG: &str = concat!(
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="180" height="40" viewBox="0 0 180 40" "##,
+    r##"role="img" aria-label="image removed">"##,
+    r##"<rect x="0.5" y="0.5" width="179" height="39" rx="4" fill="none" stroke="#888" "##,
+    r##"stroke-dasharray="4 3"/>"##,
+    r##"<text x="90" y="25" text-anchor="middle" font-family="system-ui, sans-serif" "##,
+    r##"font-size="14" fill="#888">image removed</text></svg>"##,
+);
+
+/// Does the request come from an `<img>` of a page? A browser sends
+/// `Sec-Fetch-Dest: image`, and an `Accept` that starts with an image type.
+fn for_an_img_tag(headers: &HeaderMap) -> bool {
+    let value = |name: header::HeaderName| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim().to_ascii_lowercase())
+    };
+    value(header::HeaderName::from_static("sec-fetch-dest")).is_some_and(|dest| dest == "image")
+        || value(header::ACCEPT).is_some_and(|accept| accept.starts_with("image/"))
+}
+
+/// The answer for an id with the correct form that no image has. The status
+/// is 404 in each case. An id with a wrong form always gets the error
+/// envelope: no image had it.
+/// An `<img>` of a page gets the picture "image removed": a browser draws
+/// the body of the answer, so an old version of an item whose image is gone
+/// shows the words and not a broken image. Each other client gets the error
+/// envelope.
+fn missing(headers: &HeaderMap, id: &str) -> Result<Response, ApiError> {
+    if !for_an_img_tag(headers) {
+        return Err(no_image(id));
+    }
+    Ok((
+        StatusCode::NOT_FOUND,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("image/svg+xml"),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+            // The id can get no image later, but a browser must not keep
+            // the picture in the place of an answer of another server.
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        REMOVED_SVG,
+    )
+        .into_response())
 }
 
 /// Read the body, and stop when it is larger than the limit.
@@ -248,14 +307,23 @@ pub(crate) async fn upload_image(
 }
 
 /// The bytes of one image, with the media type that Kairos found at the
-/// upload. Each signed-in member of the organization can read it.
+/// upload. Each signed-in member of the organization can read it. An id
+/// that no image has gets 404: the picture "image removed" for an `<img>`
+/// of a page, the error envelope for each other client ([`missing`]).
 pub(crate) async fn get_image(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
     Path(id): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let Ok(image_id) = Uuid::parse_str(&id) else {
-        return Err(no_image(&id));
+    // The form with hyphens only: the form of the answer of the upload, and
+    // the form that the use of an image is found by (the migration
+    // `2026-12-25-000200_image_uses`). Another form of the same id is not
+    // an image, so that no URL shows an image that Kairos sees as not in
+    // use.
+    let image_id = match Uuid::parse_str(&id) {
+        Ok(image_id) if id.len() == 36 => image_id,
+        _ => return Err(no_image(&id)),
     };
     let row = state
         .blocking
@@ -264,7 +332,7 @@ pub(crate) async fn get_image(
         })
         .await?;
     let Some(row) = row else {
-        return Err(no_image(&id));
+        return missing(&headers, &id);
     };
     // The stored type is one of the list (the CHECK of the table). A row
     // with another type is not served.
@@ -283,7 +351,7 @@ pub(crate) async fn get_image(
     };
     let Some(bytes) = backend.get(&tenant.slug, image_id).await? else {
         tracing::warn!(image = %image_id, backend = %row.backend, "an image has a row and no bytes");
-        return Err(no_image(&id));
+        return missing(&headers, &id);
     };
     Ok((
         [

@@ -347,7 +347,15 @@ organization.
 | `IMAGE_TYPE` | 415 | The body of `POST /api/images` is not a png, jpeg, gif or webp file. Kairos finds the type from the first bytes of the file, not from its name or from the `Content-Type` header. Kairos does not take an SVG file, because an SVG file can contain a script | `field` (`body`), `allowed` (the names of the types) |
 
 An empty body gets `VALIDATION` (422). An id that no image has gets
-`NOT_FOUND` (404) from `GET /images/{id}`.
+`NOT_FOUND` (404) from `GET /images/{id}`. A request from an `<img>` of a page gets a
+different 404. Its body is a small picture with the words "image removed".
+The page then shows those words. The browser tells the server
+with the header `Sec-Fetch-Dest: image`, or with an `Accept` header that
+starts with `image/`.
+
+An image is in use when the current content of a task, a document or an ADR
+contains `/images/<id>`. A note does not count. An old version of an item
+does not count.
 
 ### Deployment and integration
 

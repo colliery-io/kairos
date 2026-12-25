@@ -45,7 +45,7 @@ static SCRATCH_DB: scratch::ScratchName =
 /// The tenant tables (sorted): the 21 from the KAIROS-S-0004 DDL plus
 /// `scim_tokens` (KAIROS-T-0025 / A-0016) and `api_keys` (KAIROS-T-0057 /
 /// A-0017 service-account API keys).
-const EXPECTED_TABLES: [&str; 83] = [
+const EXPECTED_TABLES: [&str; 84] = [
     "activity_log",
     "adrs",
     "api_keys",
@@ -86,6 +86,8 @@ const EXPECTED_TABLES: [&str; 83] = [
     "github_pr_writebacks",
     // KAIROS-T-0822: the images of the content of an item, and their bytes.
     "image_bytes",
+    // KAIROS-T-0823: the images that the current content of an item names.
+    "image_uses",
     "images",
     "initiatives",
     // KAIROS-T-0187: the two embedding tables (A-0021 rule 2).

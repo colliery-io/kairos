@@ -548,6 +548,34 @@ mod tests {
         );
     }
 
+    /// KAIROS-T-0823 (KAIROS-A-0091 rules 2 and 9): the content of an item
+    /// shows an uploaded image (`/images/<id>` on the Kairos host) and an
+    /// external `https` image, each with its alt text, with and without
+    /// the links of short codes.
+    #[test]
+    fn an_uploaded_image_and_an_external_image_render() {
+        let uploaded = "/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f";
+        let source =
+            format!("![a screenshot]({uploaded})\n\n![a chart](https://example.com/chart.png)\n");
+        let renders = [
+            to_html(&source),
+            to_html_with_codes(&source, |_| Default::default()),
+        ];
+        for rendered in renders {
+            assert!(
+                rendered.contains(&format!("<img src=\"{uploaded}\" alt=\"a screenshot\"")),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains("<img src=\"https://example.com/chart.png\" alt=\"a chart\""),
+                "{rendered}"
+            );
+        }
+        // An image in the data of the page itself is still refused.
+        let rendered = to_html("![x](data:image/png;base64,AAAA)\n");
+        assert!(!rendered.contains("<img"), "{rendered}");
+    }
+
     /// An unsafe image inside a safe link keeps the link.
     #[test]
     fn an_unsafe_image_in_a_link_keeps_the_link() {

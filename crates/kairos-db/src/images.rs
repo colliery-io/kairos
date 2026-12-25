@@ -58,8 +58,9 @@ pub struct Image {
     pub uploaded_by: Uuid,
     #[diesel(sql_type = Timestamptz)]
     pub uploaded_at: DateTime<Utc>,
-    /// When the image left the content of an item. `None`: no content has
-    /// named it yet.
+    /// When the image last left the content of an item. `None`: it never
+    /// left one. The time counts only for an image that is not in use: one
+    /// with no row in `image_uses` (KAIROS-T-0823, KAIROS-A-0091 rule 7).
     #[diesel(sql_type = Nullable<Timestamptz>)]
     pub last_used_at: Option<DateTime<Utc>>,
     #[diesel(sql_type = Text)]

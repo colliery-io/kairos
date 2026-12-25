@@ -133,6 +133,9 @@ struct Upstream {
     /// True when the proxy adds its own tools to `tools/list`: the work
     /// profile and the profile `all`.
     local_tools: bool,
+    /// The folders that `upload_image` reads (KAIROS-T-0844): the folder
+    /// of the session and the temp folders, as real paths.
+    upload_folders: Vec<std::path::PathBuf>,
     credential: Credential,
     tenant: Option<String>,
     session: Mutex<Option<String>>,
@@ -483,6 +486,7 @@ impl Upstream {
             endpoint,
             api_base,
             local_tools,
+            upload_folders: super::images::upload_folders(),
             credential,
             tenant,
             session: Mutex::new(None),
@@ -669,7 +673,17 @@ impl Upstream {
             Some(folder) if path.is_relative() => folder.join(path),
             _ => path,
         };
-        let (file_name, bytes) = match super::images::read_image_file(&path) {
+        // KAIROS-T-0844: only a file of the session or a temp file. The
+        // read is of the real path that the check gives.
+        // The name for the alt text is the name that the agent gave, not
+        // the name of the target of a symlink.
+        let given_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string());
+        let confined = super::images::confine(&path, &self.upload_folders)
+            .and_then(|real| super::images::read_image_file(&real))
+            .map(|(real_name, bytes)| (given_name.unwrap_or(real_name), bytes));
+        let (file_name, bytes) = match confined {
             Ok(file) => file,
             // The form of a refusal of the server: the code, then the text.
             Err(CliError::Coded { code, text, .. }) => {
@@ -777,7 +791,10 @@ fn upload_tool() -> Value {
         "name": UPLOAD_TOOL,
         "description": "Upload one image file of this computer to Kairos: a png, jpeg, gif or \
             webp file of 512 KB at most (no SVG). `path` is the path of the file; give an \
-            absolute path (the proxy does not expand `~`). The proxy reads the file, so send no image bytes. The answer has \
+            absolute path (the proxy does not expand `~`). The file must be in the folder \
+            of the session (the project folder; not the home folder) or in a temp folder \
+            (the temp folder of the system, or /tmp), or below one of them: copy an image \
+            from another place there first. The proxy reads the file, so send no image bytes. The answer has \
             the markdown that shows the image: `![name](/images/<id>)`. The upload changes \
             no item: write that markdown yourself into the content of a task, a document or \
             an ADR, with `update_item` or `edit_item`. A note, an initiative and a strategy \
@@ -1318,6 +1335,43 @@ mod tests {
         );
     }
 
+    /// KAIROS-T-0844: a file that is not in the folder of the session or
+    /// in the temp folder is refused, the refusal names the path and the
+    /// folders, and nothing goes to the deployment.
+    #[tokio::test]
+    async fn upload_image_reads_only_in_its_folders() {
+        let session = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.png");
+        std::fs::write(&secret, b"\x89PNG\r\n\x1a\n").unwrap();
+        let (endpoint, seen) = stub_fixed("201 Created", UPLOADED.to_string()).await;
+        let mut upstream = proxy(endpoint);
+        let folder = std::fs::canonicalize(session.path()).unwrap();
+        upstream.upload_folders = vec![folder.clone()];
+
+        let (text, is_error) = tool_answer(
+            upstream
+                .forward(&upload(json!({ "path": secret.display().to_string() })))
+                .await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("PATH_NOT_ALLOWED: "), "{text}");
+        assert!(text.contains("secret.png"), "{text}");
+        assert!(text.contains(&folder.display().to_string()), "{text}");
+        assert!(seen.lock().unwrap().is_empty(), "no request");
+
+        // A file in the folder passes.
+        let shot = session.path().join("shot.png");
+        std::fs::write(&shot, b"\x89PNG\r\n\x1a\n").unwrap();
+        let (text, is_error) = tool_answer(
+            upstream
+                .forward(&upload(json!({ "path": shot.display().to_string() })))
+                .await,
+        );
+        assert!(!is_error, "{text}");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
     /// `name` sets the alt text: it is the name that the server gets.
     #[tokio::test]
     async fn upload_image_sends_the_given_name() {
@@ -1528,6 +1582,10 @@ mod tests {
             "{description}"
         );
         assert!(description.contains("512 KB"), "{description}");
+        assert!(
+            description.contains("in the folder of the session") && description.contains("/tmp"),
+            "{description}"
+        );
         assert_eq!(tool["inputSchema"]["required"], json!(["path"]));
         assert_eq!(tool["inputSchema"]["additionalProperties"], json!(false));
         let arguments: Vec<&String> = tool["inputSchema"]["properties"]

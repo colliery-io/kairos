@@ -296,6 +296,7 @@ async fn cli_login_whoami_refresh_logout_live() {
         writeback: Default::default(),
         cli_download_url: None,
         cli_dir: None,
+        images: Default::default(),
         pages: Default::default(),
         bootstrap_admin: None,
         bootstrap_password: None,

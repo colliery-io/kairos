@@ -89,6 +89,47 @@ pub enum StoreConfig {
     },
 }
 
+/// The variables of one S3 store: the site store and the image store
+/// (KAIROS-T-0825) each have a set.
+pub(crate) struct S3Vars {
+    pub bucket: &'static str,
+    /// What to set the bucket to, for the refusal of a missing bucket.
+    pub bucket_hint: &'static str,
+    pub prefix: &'static str,
+    pub endpoint: &'static str,
+    pub region: &'static str,
+}
+
+const PAGES_S3: S3Vars = S3Vars {
+    bucket: "KAIROS_PAGES_S3_BUCKET",
+    bucket_hint: "set it to the bucket of the uploaded sites when KAIROS_PAGES_STORE=s3",
+    prefix: "KAIROS_PAGES_S3_PREFIX",
+    endpoint: "KAIROS_PAGES_S3_ENDPOINT",
+    region: "KAIROS_PAGES_S3_REGION",
+};
+
+/// Read the S3 settings of `vars`: the bucket (required), and the optional
+/// prefix (with no `/` at its ends), endpoint and region. The credentials
+/// come from the standard AWS variables or the instance role.
+pub(crate) fn s3_settings(
+    get: &impl Fn(&str) -> Option<String>,
+    vars: &S3Vars,
+) -> Result<StoreConfig, ConfigError> {
+    Ok(StoreConfig::S3 {
+        bucket: get(vars.bucket)
+            .filter(|v| !v.trim().is_empty())
+            .ok_or(ConfigError::Missing {
+                var: vars.bucket,
+                hint: vars.bucket_hint,
+            })?,
+        prefix: get(vars.prefix)
+            .map(|v| v.trim().trim_matches('/').to_string())
+            .filter(|v| !v.is_empty()),
+        endpoint: get(vars.endpoint).filter(|v| !v.trim().is_empty()),
+        region: get(vars.region).filter(|v| !v.trim().is_empty()),
+    })
+}
+
 /// Read `KAIROS_PAGES_STORE` and the variables of its backend. Unset: no
 /// store. An unknown value or a missing variable stops the server and names
 /// the variable.
@@ -105,19 +146,7 @@ pub fn parse_settings(get: &impl Fn(&str) -> Option<String>) -> Result<PagesSett
                     hint: "set it to the folder of the uploaded sites when KAIROS_PAGES_STORE=disk",
                 })?,
         }),
-        Some(kind) if kind == "s3" => Some(StoreConfig::S3 {
-            bucket: get("KAIROS_PAGES_S3_BUCKET")
-                .filter(|v| !v.trim().is_empty())
-                .ok_or(ConfigError::Missing {
-                    var: "KAIROS_PAGES_S3_BUCKET",
-                    hint: "set it to the bucket of the uploaded sites when KAIROS_PAGES_STORE=s3",
-                })?,
-            prefix: get("KAIROS_PAGES_S3_PREFIX")
-                .map(|v| v.trim().trim_matches('/').to_string())
-                .filter(|v| !v.is_empty()),
-            endpoint: get("KAIROS_PAGES_S3_ENDPOINT").filter(|v| !v.trim().is_empty()),
-            region: get("KAIROS_PAGES_S3_REGION").filter(|v| !v.trim().is_empty()),
-        }),
+        Some(kind) if kind == "s3" => Some(s3_settings(get, &PAGES_S3)?),
         Some(other) => {
             return Err(ConfigError::Invalid {
                 var: "KAIROS_PAGES_STORE",
@@ -186,48 +215,52 @@ pub struct PublishKey {
     pub publish_id: Uuid,
 }
 
+/// The object store of `config`, and the key prefix inside it (S3 only). A
+/// disk folder is made when it is missing. The site store and the image
+/// store (KAIROS-T-0825) build their stores here, so the two read a bucket
+/// in the same way.
+pub(crate) fn object_store_of(
+    config: &StoreConfig,
+) -> Result<(Arc<dyn ObjectStore>, Option<String>), StoreError> {
+    match config {
+        StoreConfig::Disk { dir } => {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| StoreError::Build(format!("cannot make {}: {e}", dir.display())))?;
+            let store = LocalFileSystem::new_with_prefix(dir)
+                .map_err(|e| StoreError::Build(e.to_string()))?
+                .with_automatic_cleanup(true);
+            Ok((Arc::new(store), None))
+        }
+        StoreConfig::S3 {
+            bucket,
+            prefix,
+            endpoint,
+            region,
+        } => {
+            let mut builder = AmazonS3Builder::from_env().with_bucket_name(bucket);
+            if let Some(endpoint) = endpoint {
+                builder = builder
+                    .with_endpoint(endpoint)
+                    .with_allow_http(endpoint.starts_with("http://"))
+                    // MinIO and most S3-compatible stores take path-style URLs.
+                    .with_virtual_hosted_style_request(false);
+            }
+            if let Some(region) = region {
+                builder = builder.with_region(region);
+            }
+            let store = builder
+                .build()
+                .map_err(|e| StoreError::Build(e.to_string()))?;
+            Ok((Arc::new(store), prefix.clone()))
+        }
+    }
+}
+
 impl SiteStore {
     /// Build the store of `config`. A disk folder is made when it is missing.
     pub fn new(config: &StoreConfig) -> Result<Self, StoreError> {
-        match config {
-            StoreConfig::Disk { dir } => {
-                std::fs::create_dir_all(dir).map_err(|e| {
-                    StoreError::Build(format!("cannot make {}: {e}", dir.display()))
-                })?;
-                let store = LocalFileSystem::new_with_prefix(dir)
-                    .map_err(|e| StoreError::Build(e.to_string()))?
-                    .with_automatic_cleanup(true);
-                Ok(SiteStore {
-                    inner: Arc::new(store),
-                    prefix: None,
-                })
-            }
-            StoreConfig::S3 {
-                bucket,
-                prefix,
-                endpoint,
-                region,
-            } => {
-                let mut builder = AmazonS3Builder::from_env().with_bucket_name(bucket);
-                if let Some(endpoint) = endpoint {
-                    builder = builder
-                        .with_endpoint(endpoint)
-                        .with_allow_http(endpoint.starts_with("http://"))
-                        // MinIO and most S3-compatible stores take path-style URLs.
-                        .with_virtual_hosted_style_request(false);
-                }
-                if let Some(region) = region {
-                    builder = builder.with_region(region);
-                }
-                let store = builder
-                    .build()
-                    .map_err(|e| StoreError::Build(e.to_string()))?;
-                Ok(SiteStore {
-                    inner: Arc::new(store),
-                    prefix: prefix.clone(),
-                })
-            }
-        }
+        let (inner, prefix) = object_store_of(config)?;
+        Ok(SiteStore { inner, prefix })
     }
 
     fn publish_prefix(&self, key: &PublishKey) -> StorePath {

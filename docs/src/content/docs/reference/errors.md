@@ -346,6 +346,8 @@ organization.
 | `IMAGE_TOO_LARGE` | 413 | The body of `POST /api/images` is larger than 512 KB (524288 bytes). Kairos stored nothing. Make the image smaller | `field` (`body`), `max_bytes` |
 | `IMAGE_TYPE` | 415 | The body of `POST /api/images` is not a png, jpeg, gif or webp file. Kairos finds the type from the first bytes of the file, not from its name or from the `Content-Type` header. Kairos does not take an SVG file, because an SVG file can contain a script | `field` (`body`), `allowed` (the names of the types) |
 
+| `IMAGE_STORE_UNAVAILABLE` | 503 | The store of the images did not answer, or this server does not have the store that the image is in (`KAIROS_IMAGES_STORE`). An upload stored nothing: send it again later | — |
+
 An empty body gets `VALIDATION` (422). An id that no image has gets
 `NOT_FOUND` (404) from `GET /images/{id}`. A request from an `<img>` of a page gets a
 different 404. Its body is a small picture with the words "image removed".

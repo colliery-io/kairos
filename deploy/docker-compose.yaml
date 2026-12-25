@@ -221,6 +221,14 @@ services:
       KAIROS_PAGES_S3_PREFIX: ${KAIROS_PAGES_S3_PREFIX:-}
       KAIROS_PAGES_S3_ENDPOINT: ${KAIROS_PAGES_S3_ENDPOINT:-}
       KAIROS_PAGES_S3_REGION: ${KAIROS_PAGES_S3_REGION:-}
+      # KAIROS-T-0825: the store of the images of item content. Empty or
+      # `postgres` keeps them in the database. Set `s3` and the
+      # KAIROS_IMAGES_S3_* variables for a bucket; back up that bucket.
+      KAIROS_IMAGES_STORE: ${KAIROS_IMAGES_STORE:-}
+      KAIROS_IMAGES_S3_BUCKET: ${KAIROS_IMAGES_S3_BUCKET:-}
+      KAIROS_IMAGES_S3_PREFIX: ${KAIROS_IMAGES_S3_PREFIX:-}
+      KAIROS_IMAGES_S3_ENDPOINT: ${KAIROS_IMAGES_S3_ENDPOINT:-}
+      KAIROS_IMAGES_S3_REGION: ${KAIROS_IMAGES_S3_REGION:-}
     volumes:
       - code_index:/var/lib/kairos/code-index
       - kairos_pages:/var/lib/kairos/pages

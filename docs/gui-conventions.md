@@ -6,6 +6,11 @@ T-0044 activity) and everything after them.** Architecture decisions come
 from KAIROS-A-0015 (Leptos CSR, Aurora, served at `/`), A-0010
 (PKCE), and A-0013 (single artifact); this document is the how.
 
+The design rules come from the Kairos document KAIROS-D-0024. Section 2
+gives each rule in one line and the look, "Signal" (KAIROS-A-0092).
+Section 7 names the components that each page uses. When this file and
+KAIROS-D-0024 do not agree, KAIROS-D-0024 is correct: change this file.
+
 Read Aurora's `PATTERNS.md` (rustdoc: `cargo doc -p
 colliery-io-aurora`; source repo: github.com/colliery-io/aurora-dark)
 before building a screen — it is the pick-by-intent component guide this
@@ -92,7 +97,47 @@ Two dev-stack facts worth knowing (both are deployment config, not code):
 
 ## 2. Design system: Aurora, tokens only
 
-Aurora (it was "Aurora Dark"; crates.io: `colliery-io-aurora` 0.6, the
+### The design rules (KAIROS-D-0024)
+
+Each page obeys these rules:
+
+- **The title first.** On a card and on a page, the title is the first
+  and the strongest text.
+- **A page does not repeat itself.** A card shows only the facts that
+  its page does not give.
+- **Read first.** Content shows as a page. The edit controls show after
+  the person asks to edit.
+- **One primary action.** A page has one filled button: the most likely
+  next step. The other moves are in its menu. Rare and dangerous actions
+  are in a More menu.
+- **Empty is closed.** A thing with no value is one "Add" line, not an
+  open form.
+- **Settings are not chrome.** The theme, the code preview, the agent
+  keys, the admin pages, the docs sites and the log out are in the user
+  menu.
+- **One name, one place.** The name of a team opens the page of the
+  team, from each place.
+- **Text does not explain a control.** A page has at most one line
+  below its title. A control that needs a sentence gets a better label.
+
+### The look: Signal (KAIROS-A-0092)
+
+Signal is the look of Kairos in each theme. It is not a choice in the
+theme menu.
+
+- Signal is a set of token overrides. The `:root` block at the top of
+  `app.css` sets the text sizes (`--fs-*`), the spacing (`--space-*`),
+  the control heights (`--h-*`) and the corners (`--radius-*`).
+- Signal changes no colour. The light, the dark and the hyper theme
+  keep the colours of Aurora.
+- The typeface stays IBM Plex Sans, with IBM Plex Mono for codes.
+- A component of Aurora that reads a token follows Signal. A component
+  of Aurora with a fixed size keeps that size. Do not restyle `.cl-*`
+  to correct it: send a pull request to Aurora.
+
+### Aurora
+
+Aurora (it was "Aurora Dark"; crates.io: `colliery-io-aurora` 0.7, the
 workspace key is still `aurora-dark`, so the code imports `aurora_dark`)
 is the design system. The stylesheet is a linked file: the trunk
 `pre_build` hook (`Trunk.toml`) runs `crates/kairos-web-css`. The hook
@@ -115,8 +160,8 @@ are not in the repository (KAIROS-T-0605).
 **Light, dark and hyper (COLLIERY-T-1836, KAIROS-T-0397).** Aurora has a
 light and a dark theme, and the opt-in hyper theme (neon on a dark base,
 `style/hyper.css`). With no choice, the page follows the operating system
-(`prefers-color-scheme`). The `ThemeToggle` in the top bar (`app.rs`,
-`hyper=OFFER_HYPER`) offers Light, Dark, Hyper and System. It sets
+(`prefers-color-scheme`). The Theme entry of the user menu
+(`pages/shell.rs`) offers Light, Dark, Hyper and System. It sets
 `data-theme="light"`, `"dark"` or `"hyper"` on `<html>` and stores the
 choice in the browser (`aurora-theme`); "System" removes it. `index.html` has
 Aurora's `THEME_INIT_SCRIPT` in the `<head>`, before the stylesheet, so
@@ -175,19 +220,50 @@ crates/kairos-web/
     app.rs          router, protected Shell, nav, whoami, guard
     auth.rs         PKCE + session (owned by T-0039; extend, don't fork)
     api.rs          fetch layer + mirror DTOs
-    pages.rs        one *Page component per route
+    pages.rs        the module map of the pages, and their exports
+    pages/
+      shell.rs        the user menu, the links to the level boards
+      card.rs         the parts of a card: code, initials, age
+      level_mark.rs   the flight-level square
+      team_tabs.rs    the tabs of a team page
+      for_me.rs       For me: one board of the work of the person
+      boards.rs       a board, and the directory "All teams"
+      teams.rs        the About and the Docs tab of a team
+      item.rs, item/  the item page: header, content, notes, rail
+      standup.rs, standup_groups.rs   the stand-up, the Stand-ups page
+      editor.rs       the markdown editor and its preview
+      search.rs, activity.rs, notifications.rs, agent_keys.rs,
+      repositories.rs, admin.rs      one file or folder for each area
 ```
 
+The side nav, in order: For me, Initiatives, Strategy, Stand-ups, the
+teams of the person, All teams. The top bar has the search, the inbox
+and the user menu.
+
+The main routes:
+
+| Path | Page |
+|---|---|
+| `/` | For me |
+| `/boards/:board` | a board: the Board tab of its team |
+| `/teams`, `/boards` | All teams: the directory |
+| `/teams/:slug` | the About tab of a team |
+| `/teams/:slug/board` | goes to the board of the team |
+| `/teams/:slug/docs` | the Docs tab of a team |
+| `/teams/:slug/standup` | the stand-up of a team |
+| `/standups` | the Stand-ups page |
+| `/standup-groups/:id` | the stand-up of a saved group |
+| `/items/:code` | the item page |
+
 Routes (in `app.rs`): `/login` and `/callback` are public (auth). All
-other routes are under the protected `Shell` `ParentRoute`. `/` is the
-For me page: the work of the person (T-0490). The module doc of
-`app.rs` has the full route map.
+other routes are under the protected `Shell` `ParentRoute`. The module
+doc of `app.rs` has the full route map, with search, activity,
+notifications, agent keys and the admin pages.
 
 Fan-out rules:
 
-- Put a new page in `pages.rs`. When a page outgrows a screenful,
-  move it to `src/pages/<name>.rs` (`pages` becomes a directory module).
-  **Keep the `pages::XxxPage` export stable**, so that `app.rs` changes
+- Put a new page in `src/pages/<name>.rs`, and export it from
+  `pages.rs`. **Keep the `pages::XxxPage` export stable**, so that `app.rs` changes
   only to add a route.
 - Add sub-routes under your own path segment only (`/boards/…` belongs
   to T-0040, etc.); register them in `app.rs`'s route table and keep its
@@ -309,6 +385,29 @@ Fan-out tasks should never touch `auth.rs` beyond consuming
 come from `/api/whoami` data, not token introspection.
 
 ## 7. Component patterns
+
+Use these components. Do not make a second one for the same job.
+
+- **The card** (`pages/boards.rs` `ItemCard`, `pages/for_me.rs`
+  `WorkCard`, with the parts of `pages/card.rs`). The title is the first
+  line. Below it is one quiet line: the flight-level square, the code
+  (`CardCode`: a click copies the full code), the initials of the person
+  who has the item (`CardWho`) and the age in the column (`CardAge`). A
+  card has no type pill and no repository pill when the board has one
+  type and one repository.
+- **The flight-level square** (`pages/level_mark.rs` `LevelMark`). It
+  shows before the code of an item: violet for a strategy, blue for an
+  initiative, teal for delivery work.
+- **The user menu** (`pages/shell.rs` `UserMenu`). A setting of the
+  person goes here, not in the top bar.
+- **The tabs of a team** (`pages/team_tabs.rs` `TeamTabs`): Board,
+  Stand-up, Docs, About. A page of a team shows these tabs below its
+  title.
+- **The rail of the item page** (`pages/item/rail.rs` `FactList`,
+  `RailSection`). The facts are a list. Each thing that the person can
+  change is a closed section.
+- **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
+  More menu of a board, of an item and of a row.
 
 - One `#[component]` per meaningful unit; props over context, except
   the app-wide `Auth` (context via `use_auth()`).

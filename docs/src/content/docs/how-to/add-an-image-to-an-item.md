@@ -1,0 +1,72 @@
+---
+title: "Add an image to an item"
+---
+
+This page describes Kairos 0.26.0.
+
+The content of a task, a document or an ADR can show an image: a screenshot
+or a diagram. You upload the image to Kairos, and the content gets a line of
+markdown that shows it.
+
+Kairos takes a png, jpeg, gif or webp file of 512 KB at most. It does not
+take an SVG file. A note, an initiative, a strategy and a team page take no
+uploaded image.
+
+**Before you start:** you can edit the item.
+
+## 1. Add the image in the web app
+
+1. Open the item.
+2. In the panel **Content**, select **Edit**.
+3. Put the cursor where the image must show.
+4. Paste the image from the clipboard. As an alternative, drag the image
+   file onto the content.
+5. Wait for the markdown. A line that starts with `![Uploading` shows at
+   the cursor while the upload runs. Kairos then writes a line such as
+   `![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)` in its place.
+   You can continue to type during the upload. **Save** waits for the
+   upload.
+6. Select **Preview** to see the image.
+7. Select **Save**.
+
+The text in the square brackets is the text that a reader sees when the
+image does not load. Change it to say what the image shows.
+
+## 2. If Kairos does not take the image
+
+A message above the content gives the reason.
+
+| The message has | The cause | What to do |
+|---|---|---|
+| `IMAGE_TYPE` | The file is not a png, jpeg, gif or webp image. Kairos reads the type from the file, not from its name | Save the image as a png file |
+| `IMAGE_TOO_LARGE` | The file is larger than 512 KB | Make the image smaller, or crop it |
+| `IMAGE_STORE_UNAVAILABLE` | The store of the images did not answer | Try again later. If the message stays, tell an admin |
+
+A paste of text does not upload an image. This is also true when the
+clipboard has the text and a picture of the text, as a spreadsheet gives.
+To add such a picture, save it as a file and drag the file onto the content.
+
+## 3. How long Kairos keeps an image
+
+- Kairos keeps an image while the content of an item shows it. An archived
+  item keeps its images.
+- Save the item in 3 days. Kairos deletes an image that no saved content
+  shows 3 days after the upload.
+- When you remove an image from the content, Kairos deletes it 3 days after
+  the save. Put the line back and save in those 3 days to keep the image.
+- An old version of an item does not keep an image. After Kairos deletes an
+  image, a page that shows its line shows the words "image removed".
+
+Each signed-in member of the organization can see an image.
+
+## 4. Show an image from a different site
+
+Write the markdown with the full address of the image:
+`![a chart](https://example.com/chart.png)`. Kairos does not keep that
+image. The browser of each reader gets it from that site.
+
+## Related
+
+- [Error codes](../../reference/errors/#images): the codes of the upload.
+- [Configuration](../../reference/configuration/#images-of-item-content):
+  where the operator keeps the images.

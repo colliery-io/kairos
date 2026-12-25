@@ -57,6 +57,106 @@ pub type SaveFuture = Pin<Box<dyn Future<Output = Result<i32, SaveError>>>>;
 /// The domain-specific save call (item content PATCH, team-page PATCH…).
 pub type Saver = Rc<dyn Fn(String, String, i32) -> SaveFuture>;
 
+/// One upload of an image: the file → the markdown that shows it, or the
+/// reason of the refusal as the person reads it (KAIROS-T-0826).
+pub type UploadFuture = Pin<Box<dyn Future<Output = Result<String, String>>>>;
+/// The upload call of the page. An editor with none takes no image.
+pub type Uploader = Rc<dyn Fn(web_sys::File) -> UploadFuture>;
+
+/// What the editor says under the content when it takes images.
+const IMAGE_HINT: &str =
+    "Paste or drop an image to add it: png, jpeg, gif or webp, 512 KB at most.";
+
+/// `value` with `inserted` in the place of the selection `start..end`, and
+/// the position of the cursor after it. The positions are UTF-16 code
+/// units, as a textarea gives them; a position after the end is the end.
+pub(crate) fn splice_utf16(
+    value: &str,
+    start: usize,
+    end: usize,
+    inserted: &str,
+) -> (String, usize) {
+    let units: Vec<u16> = value.encode_utf16().collect();
+    let start = start.min(units.len());
+    let end = end.clamp(start, units.len());
+    let inserted_units: Vec<u16> = inserted.encode_utf16().collect();
+    let mut new_units = Vec::with_capacity(units.len() + inserted_units.len());
+    new_units.extend_from_slice(&units[..start]);
+    new_units.extend_from_slice(&inserted_units);
+    new_units.extend_from_slice(&units[end..]);
+    (
+        String::from_utf16_lossy(&new_units),
+        start + inserted_units.len(),
+    )
+}
+
+/// Whether a paste is an upload of its files (KAIROS-T-0826). `has_text`
+/// and `has_html`: the clipboard also has plain text, and HTML.
+///
+/// A spreadsheet and a word processor put a selection on the clipboard as
+/// text, as HTML and as a picture of the text: that paste is a paste of
+/// text, and the editor leaves it to the browser. A file from a file
+/// manager has its name as text and no HTML, and an image from a web page
+/// has HTML and no text: each of those is an upload.
+pub(crate) fn paste_is_an_upload(files: usize, has_text: bool, has_html: bool) -> bool {
+    files > 0 && !(has_text && has_html)
+}
+
+/// The largest image that Kairos takes, as the server has it
+/// (`kairos_core::image_type::MAX_IMAGE_BYTES`). The page refuses a larger
+/// file with no request, so the person does not wait for the upload of a
+/// file that the server refuses.
+const MAX_IMAGE_BYTES: f64 = 512.0 * 1024.0;
+
+/// The text that stands in the content while the upload `n` of the file
+/// `name` runs. The markdown of the image takes its place, or nothing when
+/// Kairos refuses the file. It is not a URL that the renderer shows, so a
+/// preview shows it as text.
+pub(crate) fn upload_placeholder(n: u32, name: &str) -> String {
+    let name: String = name
+        .chars()
+        .filter(|c| !matches!(c, '[' | ']' | '(' | ')' | '\\') && !c.is_control())
+        .take(60)
+        .collect();
+    format!("![Uploading {name}…](kairos-upload:{n})")
+}
+
+/// `content` with the placeholder of an upload replaced by `with` (the
+/// markdown of the image, or nothing), and the UTF-16 position of
+/// `cursor` in the new text. `None`: the placeholder is not in the text
+/// (the person deleted it).
+pub(crate) fn replace_placeholder(
+    content: &str,
+    placeholder: &str,
+    with: &str,
+    cursor: usize,
+) -> Option<(String, usize)> {
+    let at = content.find(placeholder)?;
+    let before = content[..at].encode_utf16().count();
+    let old = placeholder.encode_utf16().count();
+    let new = with.encode_utf16().count();
+    let mut text = String::with_capacity(content.len() + with.len());
+    text.push_str(&content[..at]);
+    text.push_str(with);
+    text.push_str(&content[at + placeholder.len()..]);
+    let cursor = if cursor >= before + old {
+        cursor - old + new
+    } else if cursor > before {
+        before + new
+    } else {
+        cursor
+    };
+    Some((text, cursor))
+}
+
+/// The files of a list, in order.
+fn files_of(list: Option<web_sys::FileList>) -> Vec<web_sys::File> {
+    let Some(list) = list else {
+        return Vec::new();
+    };
+    (0..list.length()).filter_map(|i| list.get(i)).collect()
+}
+
 /// The toolbar's insertions: `(label, tooltip, prefix, suffix,
 /// placeholder-when-nothing-selected)`.
 const TOOLBAR: &[(&str, &str, &str, &str, &str)] = &[
@@ -308,6 +408,12 @@ pub fn MarkdownEditor(
     /// no links.
     #[prop(optional, into)]
     terms: Signal<Vec<markdown::TermLink>>,
+    /// The upload of an image (KAIROS-T-0826). With one, a paste or a drop
+    /// of an image file in the content uploads the file and puts its
+    /// markdown at the cursor. With none (a team page, an initiative, a
+    /// strategy), a paste and a drop are those of the browser.
+    #[prop(optional_no_strip)]
+    uploader: Option<Uploader>,
 ) -> impl IntoView {
     // KAIROS-T-0581: a stored draft of this item, when it differs from
     // the server copy.
@@ -571,6 +677,135 @@ pub fn MarkdownEditor(
         content.set(new_value);
     };
 
+    // KAIROS-T-0826: the uploads that run, and the refusals. An upload
+    // does not block the editor: a placeholder stands at the cursor, and
+    // the markdown of the image takes its place when the server answers.
+    // Save waits for the uploads, so that no placeholder is saved.
+    let uploading = RwSignal::new(0u32);
+    let upload_refusals = RwSignal::new(Vec::<String>::new());
+    let next_upload = StoredValue::new(0u32);
+    let takes_images = uploader.is_some();
+    let uploader = StoredValue::new_local(uploader);
+    // Put `with` in the place of `placeholder`. Each read and write is a
+    // `try_`: the upload can end after the person left the page.
+    let settle = move |placeholder: String, with: String| {
+        let Some(current) = content.try_get_untracked() else {
+            return;
+        };
+        let live = textarea_ref
+            .try_get_untracked()
+            .flatten()
+            .filter(|el| el.is_connected());
+        let cursor = live
+            .as_ref()
+            .and_then(|el| el.selection_start().ok().flatten())
+            .unwrap_or(0) as usize;
+        let Some((text, cursor)) = replace_placeholder(&current, &placeholder, &with, cursor)
+        else {
+            return;
+        };
+        if let Some(el) = &live {
+            // Element first, then the signal: the same string, so the
+            // reactive write leaves the cursor where it is put here.
+            el.set_value(&text);
+            let _ = el.set_selection_range(cursor as u32, cursor as u32);
+        }
+        let _ = content.try_set(text);
+    };
+    // Upload each file. The placeholders go at the cursor now, in the
+    // order of the files; a refused file shows its reason, and its
+    // placeholder goes.
+    let upload_files = move |files: Vec<web_sys::File>| {
+        let Some(upload) = uploader.get_value() else {
+            return;
+        };
+        let Some(el) = textarea_ref.get_untracked() else {
+            return;
+        };
+        upload_refusals.set(Vec::new());
+        let mut queued = Vec::new();
+        for file in files {
+            if file.size() > MAX_IMAGE_BYTES {
+                upload_refusals.update(|all| {
+                    all.push(format!(
+                        "{}: The image is larger than 512 KB. Make the image smaller, then \
+                         add it again.",
+                        file.name()
+                    ));
+                });
+                continue;
+            }
+            let n = next_upload.get_value() + 1;
+            next_upload.set_value(n);
+            let placeholder = upload_placeholder(n, &file.name());
+            let value = el.value();
+            let start = el.selection_start().ok().flatten().unwrap_or(0) as usize;
+            let end = el.selection_end().ok().flatten().unwrap_or(0) as usize;
+            let (new_value, cursor) = splice_utf16(&value, start, end, &placeholder);
+            el.set_value(&new_value);
+            let _ = el.set_selection_range(cursor as u32, cursor as u32);
+            content.set(new_value);
+            queued.push((file, placeholder));
+        }
+        let _ = el.focus();
+        if queued.is_empty() {
+            return;
+        }
+        uploading.update(|n| *n += 1);
+        leptos::task::spawn_local(async move {
+            for (file, placeholder) in queued {
+                let name = file.name();
+                match upload(file).await {
+                    Ok(markdown) => settle(placeholder, markdown),
+                    Err(reason) => {
+                        settle(placeholder, String::new());
+                        let _ =
+                            upload_refusals.try_update(|all| all.push(format!("{name}: {reason}")));
+                    }
+                }
+            }
+            let _ = uploading.try_update(|n| *n = n.saturating_sub(1));
+        });
+    };
+    let on_paste = move |event: web_sys::ClipboardEvent| {
+        if !takes_images {
+            return;
+        }
+        let Some(data) = event.clipboard_data() else {
+            return;
+        };
+        let files = files_of(data.files());
+        let has = |kind: &str| data.get_data(kind).is_ok_and(|text| !text.is_empty());
+        if !paste_is_an_upload(files.len(), has("text/plain"), has("text/html")) {
+            return;
+        }
+        event.prevent_default();
+        upload_files(files);
+    };
+    let on_drop = move |event: web_sys::DragEvent| {
+        if !takes_images {
+            return;
+        }
+        let files = files_of(event.data_transfer().and_then(|data| data.files()));
+        if files.is_empty() {
+            // A drop of text or of a link: that of the browser.
+            return;
+        }
+        // The browser would open the file in the place of the page.
+        event.prevent_default();
+        upload_files(files);
+    };
+    let on_dragover = move |event: web_sys::DragEvent| {
+        // Only for a drag of files: the textarea then takes the drop. A
+        // drag of text keeps the caret that the browser shows.
+        let has_files = event
+            .data_transfer()
+            .is_some_and(|data| data.types().includes(&"Files".into(), 0));
+        if takes_images && has_files {
+            event.prevent_default();
+        }
+    };
+
     view! {
         <Panel title="Content" caption="markdown">
             <div class="kairos-editor">
@@ -590,7 +825,7 @@ pub fn MarkdownEditor(
                             }}
                         </Pill>
                         <Button
-                            disabled=move || read_only.get() || !dirty()
+                            disabled=move || read_only.get() || !dirty() || uploading.get() != 0
                             loading=saving
                             loading_label="Saving…"
                             on_click=Callback::new(save)
@@ -675,6 +910,37 @@ pub fn MarkdownEditor(
                                 }).collect_view()}
                             </Group>
                         </Group>
+                        // KAIROS-T-0826: above the content, so that the person
+                        // sees them without a scroll.
+                        {move || (uploading.get() != 0).then(|| view! {
+                            <span data-testid="editor-image-uploading" role="status">
+                                <Text size="xs" dimmed=true>
+                                    "Kairos uploads the image. You can save when the upload ends."
+                                </Text>
+                            </span>
+                        })}
+                        {move || {
+                            let refusals = upload_refusals.get();
+                            (!refusals.is_empty()).then(|| view! {
+                                <div data-testid="editor-image-refused">
+                                    <Alert title="Kairos did not take the image" color=token::BAD>
+                                        <Group justify="between">
+                                            <Stack gap="xs">
+                                                {refusals.into_iter().map(|reason| view! {
+                                                    <Text size="sm" dimmed=true>{reason}</Text>
+                                                }).collect_view()}
+                                            </Stack>
+                                            <ActionIcon
+                                                title="Dismiss"
+                                                on_click=Callback::new(move |_| upload_refusals.set(Vec::new()))
+                                            >
+                                                "×"
+                                            </ActionIcon>
+                                        </Group>
+                                    </Alert>
+                                </div>
+                            })
+                        }}
                         <MentionBox value=content>
                             <textarea
                                 class="kairos-editor__textarea"
@@ -682,8 +948,16 @@ pub fn MarkdownEditor(
                                 node_ref=textarea_ref
                                 prop:value=move || content.get()
                                 on:input=move |e| content.set(event_target_value(&e))
+                                on:paste=on_paste
+                                on:drop=on_drop
+                                on:dragover=on_dragover
                             ></textarea>
                         </MentionBox>
+                        {takes_images.then(|| view! {
+                            <span data-testid="editor-image-hint">
+                                <Text size="xs" dimmed=true>{IMAGE_HINT}</Text>
+                            </span>
+                        })}
                     }.into_any()
                 }}
 
@@ -791,6 +1065,104 @@ pub fn MarkdownEditor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// KAIROS-T-0826: the markdown of an image goes in the place of the
+    /// selection, and the cursor goes after it. Positions are UTF-16 units.
+    #[test]
+    fn the_markdown_of_an_image_goes_at_the_cursor() {
+        let image = "![shot](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)";
+        // At the cursor, with no selection.
+        assert_eq!(
+            splice_utf16("See  here.", 4, 4, image),
+            (format!("See {image} here."), 4 + image.len())
+        );
+        // In the place of a selection.
+        assert_eq!(
+            splice_utf16("See THIS here.", 4, 8, "![x](/images/1)"),
+            ("See ![x](/images/1) here.".to_string(), 19)
+        );
+        // After a character that is two UTF-16 units: the position counts
+        // units, not bytes and not characters.
+        assert_eq!(
+            splice_utf16("😀 end", 3, 3, "X"),
+            ("😀 Xend".to_string(), 4)
+        );
+        // A position after the end is the end.
+        assert_eq!(splice_utf16("ab", 9, 12, "c"), ("abc".to_string(), 3));
+        assert_eq!(
+            splice_utf16("", 0, 0, image),
+            (image.to_string(), image.len())
+        );
+    }
+
+    /// KAIROS-T-0826: a paste of text is left to the browser, also when
+    /// the clipboard has a picture of that text.
+    #[test]
+    fn a_paste_of_text_is_not_an_upload() {
+        // (files, text, HTML)
+        assert!(paste_is_an_upload(1, false, false), "a screenshot");
+        assert!(paste_is_an_upload(2, false, false));
+        assert!(
+            paste_is_an_upload(1, true, false),
+            "a file of a file manager, with its name"
+        );
+        assert!(paste_is_an_upload(1, false, true), "an image of a web page");
+        assert!(
+            !paste_is_an_upload(1, true, true),
+            "cells of a spreadsheet, and a picture of them"
+        );
+        assert!(!paste_is_an_upload(0, true, false), "text alone");
+        assert!(!paste_is_an_upload(0, true, true));
+        assert!(!paste_is_an_upload(0, false, false), "nothing");
+    }
+
+    /// KAIROS-T-0826: the markdown of the image takes the place of the
+    /// placeholder of its upload, where the placeholder is at that time,
+    /// and the cursor stays at its text.
+    #[test]
+    fn the_markdown_takes_the_place_of_the_placeholder() {
+        let placeholder = upload_placeholder(1, "shot.png");
+        assert_eq!(placeholder, "![Uploading shot.png…](kairos-upload:1)");
+        let image = "![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)";
+        // The person typed before and after the placeholder in the wait.
+        let content = format!("More. Before {placeholder} after, and more.");
+        let units = |text: &str| text.encode_utf16().count();
+        let end = units(&content);
+        let (text, cursor) =
+            replace_placeholder(&content, &placeholder, image, end).expect("the placeholder");
+        assert_eq!(text, format!("More. Before {image} after, and more."));
+        assert_eq!(
+            cursor,
+            units(&text),
+            "a cursor after the placeholder moves with the text"
+        );
+        // A cursor before the placeholder stays.
+        let (_, cursor) = replace_placeholder(&content, &placeholder, image, 3).expect("there");
+        assert_eq!(cursor, 3);
+        // A cursor in the placeholder goes after the image.
+        let inside = units("More. Before ") + 4;
+        let (text, cursor) =
+            replace_placeholder(&content, &placeholder, image, inside).expect("there");
+        assert_eq!(cursor, units("More. Before ") + units(image));
+        assert!(text.contains(image));
+        // A refused file: the placeholder goes, and the content is as before.
+        let (text, _) = replace_placeholder(&content, &placeholder, "", 0).expect("there");
+        assert_eq!(text, "More. Before  after, and more.");
+        // The person deleted the placeholder: nothing to replace.
+        assert_eq!(
+            replace_placeholder("no placeholder", &placeholder, image, 0),
+            None
+        );
+        // Each upload has a placeholder of its own, and a name cannot end it.
+        assert_ne!(
+            upload_placeholder(1, "a.png"),
+            upload_placeholder(2, "a.png")
+        );
+        assert_eq!(
+            upload_placeholder(3, "a](x)[b.png"),
+            "![Uploading axb.png…](kairos-upload:3)"
+        );
+    }
 
     /// KAIROS-T-0323: the page of an item opens in Preview; the other
     /// editors open in Edit, as before. A restored draft opens in Edit

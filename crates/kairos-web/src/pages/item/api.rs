@@ -1547,6 +1547,52 @@ pub async fn delete_item(
     send_json(auth, Verb::Delete, &path, None::<&()>).await
 }
 
+/// mirror of: `kairos_client::types_images::UploadedImage` (partial): the
+/// answer to `POST /api/images`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct UploadedImage {
+    /// The markdown that shows the image: `![name](/images/<id>)`.
+    pub markdown: String,
+}
+
+/// The path of the upload of an image with the name `name`
+/// (KAIROS-T-0826).
+pub fn upload_image_path(name: &str) -> String {
+    if name.trim().is_empty() {
+        "/api/images".to_string()
+    } else {
+        format!("/api/images?name={}", crate::api::encode_component(name))
+    }
+}
+
+/// `POST /api/images` — send the bytes of `file` (KAIROS-T-0826,
+/// KAIROS-A-0091). The server finds the type from the bytes, and refuses
+/// a file that is not a png, jpeg, gif or webp image, or that is larger
+/// than 512 KB. The answer has the markdown that shows the image.
+pub async fn upload_image(auth: Auth, file: web_sys::File) -> Result<UploadedImage, ApiError> {
+    let path = upload_image_path(&file.name());
+    let mut request = gloo_net::http::Request::post(&path);
+    // KAIROS-T-0327: a cookie session has no token in memory; the browser
+    // sends the HttpOnly cookie.
+    if let Some(token) = auth.token().filter(|t| !t.is_empty()) {
+        request = request.header("authorization", &format!("Bearer {token}"));
+    }
+    let request = request.body(file).map_err(|e| {
+        ApiError::Unknown(format!("The page cannot make the request for {path}: {e}."))
+    })?;
+    let response = request.send().await.map_err(|_| ApiError::Network)?;
+    let status = response.status();
+    if status == 401 {
+        auth.expire();
+    }
+    if !(200..300).contains(&status) {
+        return Err(error_from(status, response).await);
+    }
+    response.json::<UploadedImage>().await.map_err(|e| {
+        ApiError::Unknown(format!("The page cannot read the response of {path}: {e}."))
+    })
+}
+
 /// One-line text for a *write* failure (loads use `<ErrorState/>`; writes
 /// surface inline via `Alert`, per the conventions' error rules).
 pub fn error_text(error: &ApiError) -> String {
@@ -1683,6 +1729,35 @@ mod tests {
     use super::*;
 
     /// `ItemLink` decodes the KAIROS-T-0100 wire shape.
+    /// KAIROS-T-0826: the mirror of the answer to `POST /api/images`.
+    #[test]
+    fn uploaded_image_mirror_decodes_server_shape() {
+        let image: UploadedImage = serde_json::from_value(serde_json::json!({
+            "id": "6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f",
+            "url": "/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f",
+            "markdown": "![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)",
+            "content_type": "image/png",
+            "size": 68,
+        }))
+        .expect("the mirror decodes");
+        assert_eq!(
+            image.markdown,
+            "![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)"
+        );
+    }
+
+    /// KAIROS-T-0826: the name of the file is one query parameter, encoded.
+    #[test]
+    fn the_upload_path_has_the_encoded_name() {
+        assert_eq!(upload_image_path("shot.png"), "/api/images?name=shot.png");
+        assert_eq!(
+            upload_image_path("my shot & more?.png"),
+            "/api/images?name=my%20shot%20%26%20more%3F.png"
+        );
+        assert_eq!(upload_image_path(""), "/api/images");
+        assert_eq!(upload_image_path("  "), "/api/images");
+    }
+
     #[test]
     fn item_link_mirror_decodes_server_shape() {
         let body = serde_json::json!({

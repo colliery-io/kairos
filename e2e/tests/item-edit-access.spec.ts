@@ -19,6 +19,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard } from '../helpers/api';
+import { editItem, itemMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -66,7 +67,9 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
     await expect(textarea(carol)).toHaveCount(0);
     // KAIROS-T-0836: no Save shows for a person who cannot edit.
     await expect(carol.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
-    await expect(carol.getByRole('button', { name: 'Archive', exact: true })).toHaveCount(0);
+    await expect(carol.locator('[data-testid="item-edit"]')).toHaveCount(0);
+    await expect(await itemMoreItem(carol, 'Archive')).toHaveCount(0);
+    await carol.keyboard.press('Escape');
     await expect(carol.getByRole('button', { name: 'Save metadata' })).toBeDisabled();
     await expect(carol.getByTestId('metadata-read-only-reason')).toContainText(
       'You cannot edit this item',
@@ -79,9 +82,10 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
 
   await test.step('alice sees Archive, and types a draft', async () => {
     await alice.goto(`/items/${code}`);
-    await expect(alice.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+    await expect(await itemMoreItem(alice, 'Archive')).toBeVisible();
+    await alice.keyboard.press('Escape');
     await expect(alice.getByTestId('editor-read-only-reason')).toHaveCount(0);
-    await editor(alice).getByText('Edit', { exact: true }).click();
+    await editItem(alice);
     await textarea(alice).fill(mine);
   });
 
@@ -112,7 +116,7 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
   });
 
   await test.step('a save removes the stored draft', async () => {
-    await editor(alice).getByText('Edit', { exact: true }).click();
+    await editItem(alice);
     await textarea(alice).fill('Saved by alice.');
     await alice.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(alice.locator('.cl-toast', { hasText: 'Saved' })).toBeVisible();

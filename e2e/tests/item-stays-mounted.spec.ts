@@ -19,7 +19,7 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard } from '../helpers/api';
-import { shellIsReady } from '../helpers/shell';
+import { shellIsReady, editItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -103,7 +103,7 @@ test('the item page stays mounted and loads lists on open', async ({ page }) => 
 
   const mine = 'My draft, not saved yet.';
   await test.step('a panel action reads the item once, and no panel', async () => {
-    await editor(page).getByText('Edit', { exact: true }).click();
+    await editItem(page);
     await textarea(page).fill(mine);
     const socketsBefore = sockets;
     reads.reset();

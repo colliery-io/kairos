@@ -160,6 +160,9 @@ pub(super) fn NotesPanel(
     /// links them, with the meaning on hover.
     #[prop(into)]
     terms: Signal<Vec<markdown::TermLink>>,
+    /// The note field is open (KAIROS-T-0835): the header of the page has
+    /// the "Add note" button.
+    note_open: RwSignal<bool>,
 ) -> impl IntoView {
     let code = StoredValue::new(code);
     let hash = use_location().hash;
@@ -263,7 +266,7 @@ pub(super) fn NotesPanel(
                 {move || if read_only.get() {
                     view! { <Text size="xs" dimmed=true>{read_only_reason.get()}</Text> }.into_any()
                 } else {
-                    view! { <AddNote family code=code.get_value() on_changed/> }.into_any()
+                    view! { <AddNote family code=code.get_value() on_changed open=note_open/> }.into_any()
                 }}
             </Stack>
         </Panel>
@@ -274,14 +277,18 @@ pub(super) fn NotesPanel(
 /// asks for it, and it closes after the post (KAIROS-D-0024: empty is
 /// closed).
 #[component]
-fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>) -> impl IntoView {
+fn AddNote(
+    family: Family,
+    #[prop(into)] code: String,
+    on_changed: Callback<()>,
+    open: RwSignal<bool>,
+) -> impl IntoView {
     let auth = use_auth();
     let toaster = use_toaster();
     let path = StoredValue::new(notes_path(family, &code));
     let draft = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
-    let open = RwSignal::new(false);
     let add = move |_: ()| {
         if busy.get_untracked() {
             return;
@@ -349,17 +356,8 @@ fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>)
                 </Stack>
             }.into_any()
         } else {
-            view! {
-                <span data-testid="note-open">
-                    <Button
-                        variant="default"
-                        size="xs"
-                        on_click=Callback::new(move |_| open.set(true))
-                    >
-                        "Add note"
-                    </Button>
-                </span>
-            }.into_any()
+            // KAIROS-T-0835: the header of the page opens the field.
+            ().into_any()
         }}
     }
 }

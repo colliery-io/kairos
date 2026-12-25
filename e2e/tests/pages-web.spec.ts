@@ -12,7 +12,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createRepository } from '../helpers/api';
 import { targz } from '../helpers/targz';
-import { userMenuItem } from '../helpers/shell';
+import { userMenuItem, openItemMore } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -92,6 +92,7 @@ test('pages in the web app: the switches and the links', async ({ page }) => {
     });
     expect(filled.ok(), await filled.text()).toBeTruthy();
     await page.goto(`/items/${code}`);
+    await openItemMore(page);
     await page.locator('[data-testid="open-in-site"]').click();
     await expect(page).toHaveURL(new RegExp(`/pages/demo/platform/docs/${code}/$`));
   });

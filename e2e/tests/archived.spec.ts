@@ -33,6 +33,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createItem } from '../helpers/api';
+import { itemMoreItem } from '../helpers/shell';
 
 const SERVER = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD_SLUG = 'platform-delivery';
@@ -130,9 +131,8 @@ test('an archived item reads, its history reads, and it can be restored', async 
 
   await test.step('write affordances are disabled, with the reason', async () => {
     await expect(page.getByText('read-only while put away')).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Archive', exact: true }),
-    ).toBeDisabled();
+    await expect(await itemMoreItem(page, 'Archive')).toBeDisabled();
+    await page.keyboard.press('Escape');
     // KAIROS-T-0836: a page that is read-only shows no Save and no Edit.
     await expect(
       page.getByRole('button', { name: 'Save', exact: true }),
@@ -169,9 +169,8 @@ test('an archived item reads, its history reads, and it can be restored', async 
       page.locator('.cl-toast', { hasText: `${task.short_code} is back on its board.` }),
     ).toBeVisible();
     await expect(page.locator('[data-testid="archived-banner"]')).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'Archive', exact: true }),
-    ).toBeEnabled();
+    await expect(await itemMoreItem(page, 'Archive')).toBeEnabled();
+    await page.keyboard.press('Escape');
   });
 
   // Leave the seeded board as it was found: the card goes back away.

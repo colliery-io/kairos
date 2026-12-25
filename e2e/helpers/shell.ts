@@ -90,3 +90,30 @@ export async function boardMoreItem(page: Page, name: string): Promise<Locator> 
   await openBoardMore(page);
   return more(page).getByRole('menuitem', { name, exact: true });
 }
+
+const itemMore = (page: Page) => page.locator('[data-testid="item-more"]');
+
+/** Open the More menu of an item page. It does nothing when the menu is open. */
+export async function openItemMore(page: Page): Promise<void> {
+  const trigger = itemMore(page).locator('button[aria-haspopup="menu"]');
+  await expect(trigger).toBeVisible({ timeout: 30_000 });
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click();
+  }
+  await expect(itemMore(page).locator('[role="menu"]')).toBeVisible();
+}
+
+/**
+ * One item of the More menu of an item page (KAIROS-T-0835), by its name:
+ * History, New document, Move back to <column>, Reopen, Cancel task,
+ * Archive, Delete. The menu is open after the call.
+ */
+export async function itemMoreItem(page: Page, name: string | RegExp): Promise<Locator> {
+  await openItemMore(page);
+  return itemMore(page).getByRole('menuitem', typeof name === 'string' ? { name, exact: true } : { name });
+}
+
+/** Open the editor of an item page: the Edit button is in the header. */
+export async function editItem(page: Page): Promise<void> {
+  await page.locator('[data-testid="item-edit"]').getByRole('button').click();
+}

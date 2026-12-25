@@ -31,7 +31,7 @@ import {
   getTask,
   patchTask,
 } from '../helpers/api';
-import { logOut, openUserMenu, closeUserMenu } from '../helpers/shell';
+import { logOut, openUserMenu, closeUserMenu, editItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -223,14 +223,14 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await expect(editor.getByRole('button', { name: 'Save' })).toHaveCount(0);
     await expect(editor.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
     await expect(editor.getByText(/editing v/)).toHaveCount(0);
-    await editor.getByRole('button', { name: 'Edit', exact: true }).click();
+    await editItem(page);
     await expect(contentArea).toBeVisible();
     // Cancel goes back to the content, and Edit opens the editor again.
     await contentArea.fill('A change that Cancel drops.');
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(contentArea).toHaveCount(0);
     await expect(editor.getByText('A change that Cancel drops.')).toHaveCount(0);
-    await editor.getByRole('button', { name: 'Edit', exact: true }).click();
+    await editItem(page);
     await expect(contentArea).toBeVisible();
 
     // KAIROS-T-0065/T-0078: the metadata catalog is entity-scoped at the

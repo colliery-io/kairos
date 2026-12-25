@@ -310,6 +310,11 @@ pub fn MarkdownEditor(
     /// no panel header.
     #[prop(optional)]
     read_first: bool,
+    /// The page holds whether the editor is open (KAIROS-T-0835): its
+    /// header has the Edit button, and the editor shows none. With none,
+    /// the editor holds the state and shows its own Edit button.
+    #[prop(optional)]
+    editing_signal: Option<RwSignal<bool>>,
     /// The copy on the server as the page knows it (KAIROS-T-0618). The
     /// page gives a new copy after a save or a panel action, and the
     /// editor stays mounted: [`server_change`] decides. `None` for a page
@@ -329,7 +334,17 @@ pub fn MarkdownEditor(
     });
     let draft_restored = RwSignal::new(restored.is_some());
     let mode = RwSignal::new(initial_mode(start_in_preview, restored.is_some()).to_string());
-    let editing = RwSignal::new(starts_editing(read_first, restored.is_some()));
+    let own_edit_button = editing_signal.is_none();
+    let editing = editing_signal.unwrap_or_else(|| RwSignal::new(false));
+    editing.set(starts_editing(read_first, restored.is_some()));
+    // KAIROS-T-0835: the Edit button of the page opens the editor in Edit.
+    Effect::new(move |before: Option<bool>| {
+        let now = editing.get();
+        if now && before == Some(false) {
+            mode.set("Edit".to_string());
+        }
+        now
+    });
 
     // Draft + baseline (baseline moves on take-theirs so the dirty check
     // stays honest).
@@ -603,7 +618,7 @@ pub fn MarkdownEditor(
 
     let body = view! {
         <div class="kairos-editor">
-            {move || (!editing.get() && !read_only.get()).then(|| view! {
+            {move || (own_edit_button && !editing.get() && !read_only.get()).then(|| view! {
                 <Group justify="end">
                     <span data-testid="content-edit">
                         <Button variant="default" size="xs" on_click=start_edit>"Edit"</Button>

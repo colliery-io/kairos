@@ -28,7 +28,7 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use serde::Deserialize;
 
-use super::for_me::{DEBOUNCE_MS, Debounce, MyWork, WorkItem, WorkLane};
+use super::for_me::{DEBOUNCE_MS, Debounce, MyWork, StopWork};
 use crate::api::encode_component;
 use crate::auth::use_auth;
 
@@ -57,12 +57,6 @@ pub struct Standup {
     pub people: Vec<StandupPerson>,
 }
 
-/// mirror of: `kairos_client::types_work::UnclaimedWork`.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-pub struct UnclaimedWork {
-    pub tasks: Vec<WorkItem>,
-}
-
 /// The stand-up page of a team, by its slug or its id (the page goes to
 /// the slug). The team page and the delivery board link here
 /// (KAIROS-T-0724). Pure, host-tested.
@@ -75,8 +69,6 @@ pub(crate) fn standup_href(team: &str) -> String {
 enum Stop {
     /// The person, by index in the people of the team.
     Person(usize),
-    /// The last stop: the tasks that no one claims.
-    Unclaimed,
 }
 
 /// The order of `n` people for `seed`: a Fisher-Yates shuffle with a
@@ -95,35 +87,23 @@ pub(super) fn shuffled(n: usize, seed: u64) -> Vec<usize> {
     order
 }
 
-/// The stops of the round: each person in `order`, then Unclaimed. Pure,
+/// The stops of the round: each person in `order`. The round of the page
+/// has no Unclaimed stop (KAIROS-T-0838, KAIROS-A-0093). Pure,
 /// host-tested.
 fn stops(order: &[usize]) -> Vec<Stop> {
-    order
-        .iter()
-        .map(|&i| Stop::Person(i))
-        .chain(std::iter::once(Stop::Unclaimed))
-        .collect()
+    order.iter().map(|&i| Stop::Person(i)).collect()
 }
 
-/// Where the query puts the round: the position in `stops` of the stop
+/// Where the query puts the round: the position in `stops` of the person
 /// that it names, and whether it names a person who is not in the round.
-/// `stop=unclaimed` is the last stop; `person` is a user name. An absent or
-/// unknown stop is the first. Pure, host-tested.
-fn position(
-    stops: &[Stop],
-    people: &[StandupPerson],
-    person: Option<&str>,
-    stop: Option<&str>,
-) -> (usize, bool) {
-    if stop == Some("unclaimed") {
-        return (stops.len().saturating_sub(1), false);
-    }
+/// `person` is a user name. An absent or unknown person is the first
+/// stop. Pure, host-tested.
+fn position(stops: &[Stop], people: &[StandupPerson], person: Option<&str>) -> (usize, bool) {
     let Some(name) = person else {
         return (0, false);
     };
     let found = stops.iter().position(|s| match s {
         Stop::Person(i) => people.get(*i).is_some_and(|p| p.user_name == name),
-        Stop::Unclaimed => false,
     });
     match found {
         Some(at) => (at, false),
@@ -139,7 +119,6 @@ fn stop_href(slug: &str, stop: &Stop, people: &[StandupPerson]) -> String {
             Some(p) => format!("{base}?person={}", encode_component(&p.user_name)),
             None => base,
         },
-        Stop::Unclaimed => format!("{base}?stop=unclaimed"),
     }
 }
 
@@ -152,17 +131,15 @@ fn stop_label(stop: &Stop, people: &[StandupPerson]) -> String {
             Some(p) => format!("{} (not in the team)", p.display_name),
             None => String::new(),
         },
-        Stop::Unclaimed => "Unclaimed".to_string(),
     }
 }
 
 /// The query of the URL again, for the redirect from an id to the slug:
-/// `person` and `stop` only. Pure, host-tested.
-fn keep_query(person: Option<&str>, stop: Option<&str>) -> String {
-    match (stop, person) {
-        (Some(stop), _) => format!("?stop={}", encode_component(stop)),
-        (None, Some(person)) => format!("?person={}", encode_component(person)),
-        (None, None) => String::new(),
+/// `person` only. Pure, host-tested.
+fn keep_query(person: Option<&str>) -> String {
+    match person {
+        Some(person) => format!("?person={}", encode_component(person)),
+        None => String::new(),
     }
 }
 
@@ -171,7 +148,8 @@ pub(super) fn new_seed() -> u64 {
     (js_sys::Math::random() * u64::MAX as f64) as u64 ^ (js_sys::Date::now() as u64)
 }
 
-/// The two lanes of one person.
+/// The stop of one person (KAIROS-T-0838): their Active and Blocked work
+/// in the team.
 #[component]
 fn PersonStop(slug: String, person: StandupPerson, reload: RwSignal<u32>) -> impl IntoView {
     let auth = use_auth();
@@ -194,63 +172,10 @@ fn PersonStop(slug: String, person: StandupPerson, reload: RwSignal<u32>) -> imp
                 Some(Err(error)) => view! {
                     <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                 }.into_any(),
-                Some(Ok(work)) => {
-                    let empty = work.initiatives.is_empty() && work.tasks.is_empty();
-                    view! {
-                        <Stack gap="lg">
-                            {empty.then(|| view! {
-                                <span data-testid="standup-person-empty">
-                                    <Text dimmed=true size="sm">
-                                        {format!("{} has no work in this team now.", name.get_value())}
-                                    </Text>
-                                </span>
-                            })}
-                            <WorkLane title="Initiatives" testid="standup-initiatives"
-                                items=work.initiatives/>
-                            <WorkLane title="Tasks" testid="standup-tasks" items=work.tasks/>
-                        </Stack>
-                    }.into_any()
-                }
-            }}
-        </div>
-    }
-}
-
-/// The last stop: the tasks of the team that no one claims.
-#[component]
-fn UnclaimedStop(slug: String, reload: RwSignal<u32>) -> impl IntoView {
-    let auth = use_auth();
-    let path = format!("/api/teams/{}/standup/unclaimed", encode_component(&slug));
-    let work = LocalResource::new(move || {
-        auth.track_session();
-        reload.get();
-        let path = path.clone();
-        async move { crate::api::get_json::<UnclaimedWork>(auth, &path).await }
-    });
-    view! {
-        <div data-testid="standup-unclaimed">
-            {move || match work.get() {
-                None => view! { <Loading/> }.into_any(),
-                Some(Err(error)) => view! {
-                    <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
+                Some(Ok(work)) => view! {
+                    <StopWork initiatives=work.initiatives tasks=work.tasks
+                        about=Some(name.get_value())/>
                 }.into_any(),
-                Some(Ok(work)) => {
-                    let empty = work.tasks.is_empty();
-                    view! {
-                        <Stack gap="lg">
-                            {empty.then(|| view! {
-                                <span data-testid="standup-unclaimed-empty">
-                                    <Text dimmed=true size="sm">
-                                        "Each Todo and Blocked task of this team has a claim. \
-                                         A task that no one claims shows here."
-                                    </Text>
-                                </span>
-                            })}
-                            <WorkLane title="Tasks that no one claims"
-                                testid="standup-unclaimed-tasks" items=work.tasks/>
-                        </Stack>
-                    }.into_any()
-                }
             }}
         </div>
     }
@@ -329,7 +254,7 @@ pub fn StandupPage() -> impl IntoView {
             let href = format!(
                 "{}{}",
                 standup_href(&standup.team.slug),
-                keep_query(q.get("person").as_deref(), q.get("stop").as_deref())
+                keep_query(q.get("person").as_deref())
             );
             navigate.with_value(|go| {
                 go(
@@ -374,11 +299,10 @@ pub fn StandupPage() -> impl IntoView {
                 let (at, unknown) = {
                     let q = query.read();
                     let asked = q.get("person");
-                    let (at, unknown) =
-                        position(&stops, &people, asked.as_deref(), q.get("stop").as_deref());
+                    let (at, unknown) = position(&stops, &people, asked.as_deref());
                     (at, unknown.then_some(asked).flatten())
                 };
-                let current = stops.get(at).cloned().unwrap_or(Stop::Unclaimed);
+                let current = stops.get(at).cloned();
                 let slug = team.slug.clone();
                 let previous = at
                     .checked_sub(1)
@@ -386,37 +310,45 @@ pub fn StandupPage() -> impl IntoView {
                     .map(|s| stop_href(&slug, s, &people));
                 let next = stops.get(at + 1).map(|s| stop_href(&slug, s, &people));
                 let title = format!("Stand-up: {}", team.name);
-                let heading = stop_label(&current, &people);
-                let place = format!("{} of {}", at + 1, stops.len());
+                let heading = current
+                    .as_ref()
+                    .map(|stop| stop_label(stop, &people))
+                    .unwrap_or_default();
+                let place = if stops.is_empty() {
+                    String::new()
+                } else {
+                    format!("{} of {}", at + 1, stops.len())
+                };
                 let reshuffle = {
                     let people = people.clone();
                     let slug = slug.clone();
                     Callback::new(move |_| {
                         let fresh = new_seed();
                         seed.set(fresh);
-                        let first = shuffled(people.len(), fresh)
-                            .first()
-                            .map_or(Stop::Unclaimed, |&i| Stop::Person(i));
-                        let href = stop_href(&slug, &first, &people);
+                        let href = match shuffled(people.len(), fresh).first() {
+                            Some(&i) => stop_href(&slug, &Stop::Person(i), &people),
+                            None => standup_href(&slug),
+                        };
                         navigate.with_value(|go| go(&href, Default::default()));
                     })
                 };
                 let stop_view = match current {
-                    Stop::Person(i) => match people.get(i).cloned() {
+                    Some(Stop::Person(i)) => match people.get(i).cloned() {
                         Some(person) => view! {
                             <PersonStop slug=slug.clone() person reload/>
                         }.into_any(),
                         None => view! { <Loading/> }.into_any(),
                     },
-                    Stop::Unclaimed => view! {
-                        <UnclaimedStop slug=slug.clone() reload/>
+                    // A team with no person has no stop.
+                    None => view! {
+                        <span data-testid="standup-nobody">
+                            <Text dimmed=true size="sm">"This team has no person in its stand-up."</Text>
+                        </span>
                     }.into_any(),
                 };
                 view! {
-                    <PageHeader title=title sub="Go around the team, one person at a time. \
-                        Each person shows the initiatives of the team that they own and the \
-                        tasks of the team that they or their agents claim. The last stop is \
-                        the tasks that no one claims."/>
+                    <PageHeader title=title
+                        sub="One person at a time: their Active and Blocked work in this team."/>
                     // KAIROS-T-0833: the stand-up is a tab of the page of the team.
                     <super::team_tabs::TeamTabs
                         source=super::team_tabs::TabsSource::Team(slug.clone())
@@ -483,15 +415,6 @@ mod tests {
         assert_eq!(standup.team.slug, "web");
         assert_eq!(standup.people.len(), 2);
         assert!(!standup.people[1].member);
-        let unclaimed: UnclaimedWork = serde_json::from_str(
-            r#"{"tasks": [{"id": "x", "short_code": "WEB-T-0001", "title": "Open",
-                           "entity_type": "task", "state": "todo", "reasons": ["unclaimed"],
-                           "board": {"id": "b", "slug": "web", "name": "Web"},
-                           "column_id": "c", "column_name": "Todo", "blockers": []}]}"#,
-        )
-        .expect("the unclaimed work");
-        assert_eq!(unclaimed.tasks[0].short_code, "WEB-T-0001");
-        assert!(unclaimed.tasks[0].claim.is_none());
     }
 
     #[test]
@@ -508,35 +431,28 @@ mod tests {
         assert!(orders.len() > 1, "different seeds give different orders");
     }
 
+    /// KAIROS-T-0838 (KAIROS-A-0093): the round has each person, and no
+    /// Unclaimed stop.
     #[test]
-    fn the_round_ends_with_unclaimed() {
+    fn the_round_has_each_person_and_no_unclaimed_stop() {
         assert_eq!(
             stops(&[2, 0, 1]),
-            vec![
-                Stop::Person(2),
-                Stop::Person(0),
-                Stop::Person(1),
-                Stop::Unclaimed
-            ]
+            vec![Stop::Person(2), Stop::Person(0), Stop::Person(1)]
         );
-        assert_eq!(stops(&[]), vec![Stop::Unclaimed]);
+        assert!(stops(&[]).is_empty());
     }
 
     #[test]
     fn the_query_names_the_stop() {
         let people = vec![person("robin", true), person("sam", true)];
         let round = stops(&[1, 0]);
-        assert_eq!(position(&round, &people, None, None), (0, false));
-        assert_eq!(position(&round, &people, Some("robin"), None), (1, false));
-        assert_eq!(position(&round, &people, Some("sam"), None), (0, false));
+        assert_eq!(position(&round, &people, None), (0, false));
+        assert_eq!(position(&round, &people, Some("robin")), (1, false));
+        assert_eq!(position(&round, &people, Some("sam")), (0, false));
         assert_eq!(
-            position(&round, &people, Some("jamie"), None),
+            position(&round, &people, Some("jamie")),
             (0, true),
             "an unknown person: the first stop, with a notice"
-        );
-        assert_eq!(
-            position(&round, &people, None, Some("unclaimed")),
-            (2, false)
         );
     }
 
@@ -553,14 +469,9 @@ mod tests {
             "/teams/web/standup?person=sam%20jo"
         );
         assert_eq!(
-            stop_href("web", &Stop::Unclaimed, &people),
-            "/teams/web/standup?stop=unclaimed"
-        );
-        assert_eq!(
             stop_href("web", &Stop::Person(9), &people),
             "/teams/web/standup"
         );
-        assert_eq!(stop_label(&Stop::Unclaimed, &people), "Unclaimed");
         assert_eq!(stop_label(&Stop::Person(0), &people), "ROBIN");
         assert_eq!(
             stop_label(&Stop::Person(1), &people),
@@ -570,12 +481,7 @@ mod tests {
 
     #[test]
     fn the_redirect_to_the_slug_keeps_the_stop() {
-        assert_eq!(keep_query(None, None), "");
-        assert_eq!(keep_query(Some("robin"), None), "?person=robin");
-        assert_eq!(keep_query(None, Some("unclaimed")), "?stop=unclaimed");
-        assert_eq!(
-            keep_query(Some("robin"), Some("unclaimed")),
-            "?stop=unclaimed"
-        );
+        assert_eq!(keep_query(None), "");
+        assert_eq!(keep_query(Some("robin")), "?person=robin");
     }
 }

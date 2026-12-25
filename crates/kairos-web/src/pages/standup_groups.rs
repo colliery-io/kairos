@@ -21,7 +21,7 @@ use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use serde::{Deserialize, Serialize};
 
 use super::admin::{MutationNotice, MutationOutcome};
-use super::for_me::{DEBOUNCE_MS, Debounce, MyWork, WorkLane};
+use super::for_me::{DEBOUNCE_MS, Debounce, MyWork, StopWork};
 use super::standup::{StepButton, new_seed, shuffled};
 use crate::api::encode_component;
 use crate::auth::use_auth;
@@ -252,7 +252,8 @@ pub fn StandupGroupsSection() -> impl IntoView {
     }
 }
 
-/// The two lanes of one person of the group.
+/// The stop of one person of the group (KAIROS-T-0838): their Active and
+/// Blocked work on every board.
 #[component]
 fn PersonStop(group: String, person: GroupPerson, reload: RwSignal<u32>) -> impl IntoView {
     let auth = use_auth();
@@ -275,23 +276,10 @@ fn PersonStop(group: String, person: GroupPerson, reload: RwSignal<u32>) -> impl
                 Some(Err(error)) => view! {
                     <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                 }.into_any(),
-                Some(Ok(work)) => {
-                    let empty = work.initiatives.is_empty() && work.tasks.is_empty();
-                    view! {
-                        <Stack gap="lg">
-                            {empty.then(|| view! {
-                                <span data-testid="standup-person-empty">
-                                    <Text dimmed=true size="sm">
-                                        {format!("{} has no work now.", name.get_value())}
-                                    </Text>
-                                </span>
-                            })}
-                            <WorkLane title="Initiatives" testid="standup-initiatives"
-                                items=work.initiatives/>
-                            <WorkLane title="Tasks" testid="standup-tasks" items=work.tasks/>
-                        </Stack>
-                    }.into_any()
-                }
+                Some(Ok(work)) => view! {
+                    <StopWork initiatives=work.initiatives tasks=work.tasks
+                        about=Some(name.get_value())/>
+                }.into_any(),
             }}
         </div>
     }

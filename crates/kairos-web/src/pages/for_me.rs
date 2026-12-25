@@ -145,7 +145,14 @@ fn family_of(entity_type: &str) -> Family {
 /// mixes boards), who has it when that is not the person of the page, and
 /// the board and the column. Then the open blockers.
 #[component]
-fn WorkCard(item: WorkItem, #[prop(optional_no_strip)] about: Option<String>) -> impl IntoView {
+fn WorkCard(
+    item: WorkItem,
+    #[prop(optional_no_strip)] about: Option<String>,
+    /// Mark a card in the state Blocked: a list with no columns needs it
+    /// (KAIROS-T-0838).
+    #[prop(optional)]
+    mark_blocked: bool,
+) -> impl IntoView {
     let holder = who(&item, about.as_deref());
     let WorkItem {
         short_code,
@@ -160,6 +167,7 @@ fn WorkCard(item: WorkItem, #[prop(optional_no_strip)] about: Option<String>) ->
     let href = format!("/items/{short_code}");
     let code_attr = short_code.clone();
     let place = format!("{} / {column_name}", board.name);
+    let blocked = mark_blocked && state == "blocked";
     view! {
         <article class="kairos-card" data-testid="work-card"
             data-code=code_attr data-state=state>
@@ -173,6 +181,9 @@ fn WorkCard(item: WorkItem, #[prop(optional_no_strip)] about: Option<String>) ->
                     </span>
                 })}
                 <span data-testid="work-board" data-board=board.slug>{place}</span>
+                {blocked.then(|| view! {
+                    <span data-testid="work-blocked"><Pill color=token::GOLD>"Blocked"</Pill></span>
+                })}
             </div>
             {(!blockers.is_empty()).then(|| view! {
                 <Stack gap="xs">
@@ -278,6 +289,79 @@ pub(super) fn WorkLane(
                 </div>
             </Stack>
         </section>
+    }
+}
+
+/// The items of a stand-up stop (KAIROS-T-0838, KAIROS-A-0093): the items
+/// in the state Active, then those in the state Blocked, each in the
+/// order of the answer. An item in Todo is not at the stop. Pure,
+/// host-tested.
+pub(super) fn stop_items(items: &[WorkItem]) -> Vec<WorkItem> {
+    ["active", "blocked"]
+        .into_iter()
+        .flat_map(|state| {
+            items
+                .iter()
+                .filter(move |item| item.state == state)
+                .cloned()
+        })
+        .collect()
+}
+
+/// One list of a stand-up stop: a label with a count, then the cards. It
+/// renders nothing with no item.
+#[component]
+fn StopGroup(
+    label: &'static str,
+    testid: &'static str,
+    items: Vec<WorkItem>,
+    about: Option<String>,
+) -> impl IntoView {
+    (!items.is_empty()).then(|| {
+        let count = items.len().to_string();
+        view! {
+            <section data-testid=testid>
+                <Stack gap="xs">
+                    <Group gap="xs">
+                        <Text bright=true bold=true size="sm">{label}</Text>
+                        <Text dimmed=true size="xs">{count}</Text>
+                    </Group>
+                    {items.into_iter().map(|item| {
+                        let about = about.clone();
+                        view! { <WorkCard item about mark_blocked=true/> }
+                    }).collect_view()}
+                </Stack>
+            </section>
+        }
+    })
+}
+
+/// The work of one person at a stand-up stop (KAIROS-T-0838,
+/// KAIROS-A-0093): the Active and the Blocked initiatives, then the Active
+/// and the Blocked tasks, as two short lists with no columns. `about`: the
+/// person of the stop, whom a card does not name again.
+#[component]
+pub(super) fn StopWork(
+    initiatives: Vec<WorkItem>,
+    tasks: Vec<WorkItem>,
+    #[prop(optional_no_strip)] about: Option<String>,
+) -> impl IntoView {
+    let initiatives = stop_items(&initiatives);
+    let tasks = stop_items(&tasks);
+    let nothing = initiatives.is_empty() && tasks.is_empty();
+    view! {
+        <div class="kairos-stop" data-testid="standup-work">
+            <Stack gap="md">
+                {nothing.then(|| view! {
+                    <span data-testid="standup-person-empty">
+                        <Text dimmed=true size="sm">"Nothing Active."</Text>
+                    </span>
+                })}
+                <StopGroup label="Initiatives" testid="standup-initiatives" items=initiatives
+                    about=about.clone()/>
+                <StopGroup label="Tasks" testid="standup-tasks" items=tasks about/>
+            </Stack>
+        </div>
     }
 }
 
@@ -550,6 +634,24 @@ mod tests {
     }
 
     use super::*;
+
+    /// KAIROS-T-0838: a stand-up stop has the Active items, then the
+    /// Blocked items, and no Todo item.
+    #[test]
+    fn a_stop_has_the_active_then_the_blocked_items() {
+        let items = vec![
+            item("WEB-T-0001", "todo"),
+            item("WEB-T-0002", "blocked"),
+            item("WEB-T-0003", "active"),
+            item("WEB-T-0004", "active"),
+        ];
+        let codes: Vec<String> = stop_items(&items)
+            .into_iter()
+            .map(|item| item.short_code)
+            .collect();
+        assert_eq!(codes, vec!["WEB-T-0003", "WEB-T-0004", "WEB-T-0002"]);
+        assert!(stop_items(&[item("WEB-T-0001", "todo")]).is_empty());
+    }
 
     fn item(code: &str, state: &str) -> WorkItem {
         WorkItem {

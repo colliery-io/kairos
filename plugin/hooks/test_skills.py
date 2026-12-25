@@ -1277,5 +1277,88 @@ class CodeIndexFirst(unittest.TestCase):
         self.assertIn("higher RULES_VERSION gives the new text once more", rules)
 
 
+class ProceduralTextIsCheckedBeforeTheWrite(unittest.TestCase):
+    """KAIROS-T-0852 (COLLIERY-I-0734): the skills that write procedural
+    text check it before the write, by one shared step."""
+
+    STEP = os.path.join(SKILLS, "meta", "kairos", "CHECK-TEXT.md")
+    FILES = (
+        "workflow/decompose/SKILL.md",
+        "workflow/triage/ACCEPTANCE-CRITERIA.md",
+        "workflow/implement/SKILL.md",
+        "review/diataxis-review/SKILL.md",
+        "engineering/grill-with-docs/SKILL.md",
+    )
+
+    def test_the_step_names_the_two_checks_and_what_to_do_with_a_finding(self):
+        text = read(self.STEP)
+        for phrase in (
+            "call the MCP tool `check_text` with `text` and `kind`",
+            "run `kairos plain check <file> --kind <kind>`",
+            "`instruction`",
+            "`description`",
+            "`error`",
+            "Correct each finding.",
+            "Do the check again.",
+            "Stop after 2 checks.",
+            "Name each finding that stays, with its rule ID.",
+            "Keep the fact (STE-M1).",
+            'say "not checked"',
+            "Only the user adds a term.",
+        ):
+            self.assertIn(phrase, text)
+
+    def test_the_step_is_for_procedural_text_only(self):
+        text = read(self.STEP)
+        self.assertIn("Do not do this step for the text of the relaxed level", text)
+        self.assertIn("a commit message", text)
+
+    def test_the_step_has_short_sentences_and_no_item_code(self):
+        text = read(self.STEP)
+        self.assertIsNone(re.search(r"\b[A-Z][A-Z0-9]*-[A-Z]-[0-9]{4}\b", text))
+        self.assertNotIn("http", text)
+        prose = "\n".join(
+            line for line in text.splitlines() if line and not line.startswith("#")
+        )
+        for sentence in sentences(prose):
+            with self.subTest(sentence=sentence[:60]):
+                self.assertLessEqual(len(sentence.split()), 25)
+
+    def test_each_of_the_five_skills_links_to_the_step(self):
+        for rel in self.FILES:
+            with self.subTest(file=rel):
+                path = os.path.join(SKILLS, rel)
+                text = read(path)
+                link = re.search(r"\]\(([^)]*CHECK-TEXT\.md)\)", text)
+                self.assertIsNotNone(link, rel)
+                target = os.path.normpath(os.path.join(os.path.dirname(path), link.group(1)))
+                self.assertEqual(target, self.STEP)
+
+    def test_the_links_of_the_step_and_of_the_skills_to_the_reference_resolve(self):
+        for rel in self.FILES + ("meta/kairos/CHECK-TEXT.md",):
+            with self.subTest(file=rel):
+                path = os.path.join(SKILLS, rel)
+                link = re.search(
+                    r"\]\(([^)]*simplified-technical-english\.md)\)", read(path)
+                )
+                self.assertIsNotNone(link, rel)
+                target = os.path.normpath(os.path.join(os.path.dirname(path), link.group(1)))
+                self.assertTrue(os.path.isfile(target), target)
+
+    def test_no_skill_cites_an_item_code_beside_the_reference(self):
+        beside = re.compile(
+            r"simplified-technical-english\.md\)\s*\(?[A-Z][A-Z0-9]*-[A-Z]-[0-9]{4}"
+        )
+        for root, _dirs, names in os.walk(SKILLS):
+            for name in names:
+                if not name.endswith(".md"):
+                    continue
+                path = os.path.join(root, name)
+                text = read(path)
+                with self.subTest(file=os.path.relpath(path, SKILLS)):
+                    self.assertIsNone(beside.search(text))
+                    self.assertNotIn("KAIROS-S-0009", text)
+
+
 if __name__ == "__main__":
     unittest.main()

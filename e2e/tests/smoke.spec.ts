@@ -83,18 +83,15 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await expect(tiles.filter({ hasText: 'Platform Delivery' })).toBeVisible();
     // seed-demo provisions 5 boards.
     await expect(tiles).toHaveCount(5);
-    // KAIROS-T-0319: the delivery band is one grid, so at laptop width the
-    // 2 delivery boards are in one row. Each tile links to its team.
+    // KAIROS-T-0319: the band of the teams is one grid, so at laptop width
+    // the 2 teams are in one row. KAIROS-T-0832: a tile of the band is a
+    // team; it has the name of the team and of its board, and it opens the
+    // board of the team.
     const platform = tiles.filter({ hasText: 'Platform Delivery' });
     const web = tiles.filter({ hasText: 'Web Delivery' });
-    await expect(platform.getByRole('link', { name: 'Platform', exact: true })).toHaveAttribute(
-      'href',
-      '/teams/platform',
-    );
-    await expect(web.getByRole('link', { name: 'Web', exact: true })).toHaveAttribute(
-      'href',
-      '/teams/web',
-    );
+    await expect(platform).toContainText('Platform');
+    await expect(platform.getByRole('link')).toHaveAttribute('href', '/boards/platform-delivery');
+    await expect(web.getByRole('link')).toHaveAttribute('href', '/boards/web-delivery');
     const platformBox = await platform.boundingBox();
     const webBox = await web.boundingBox();
     expect(platformBox && webBox && Math.abs(platformBox.y - webBox.y) < 1).toBe(true);

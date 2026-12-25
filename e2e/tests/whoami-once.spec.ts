@@ -86,31 +86,23 @@ test('whoami: a reload asks once, and the admin pages ask no more', async ({ pag
   });
 });
 
-test('teams: the members of every team are asked for together', async ({ page }) => {
+// KAIROS-T-0832: the directory "All teams" has the boards and the teams.
+// It asks for no members: the About tab of a team has its roster.
+test('the directory asks for the members of no team', async ({ page }) => {
   await signIn(page);
 
-  // The order of the events: each members request, and each answer.
-  const events: ('request' | 'answer')[] = [];
+  let members = 0;
   const isMembers = (url: string) => /^\/api\/teams\/[^/]+\/members$/.test(new URL(url).pathname);
   page.on('request', (request) => {
-    if (request.method() === 'GET' && isMembers(request.url())) events.push('request');
-  });
-  page.on('requestfinished', (request) => {
-    if (request.method() === 'GET' && isMembers(request.url())) events.push('answer');
+    if (request.method() === 'GET' && isMembers(request.url())) members += 1;
   });
 
   await page.waitForLoadState('networkidle');
-  events.length = 0;
+  members = 0;
   await page.getByRole('link', { name: 'All teams', exact: true }).click();
   await expect(page.locator('.kairos-board-tile').first()).toBeVisible();
   const tiles = await page.locator('.kairos-board-tile').count();
   expect(tiles, 'the seed has more than one team').toBeGreaterThan(1);
   await page.waitForLoadState('networkidle');
-
-  const requests = events.filter((e) => e === 'request').length;
-  expect(requests, 'one members request for each team').toBe(tiles);
-  // Every request went before the first answer came.
-  expect(events.slice(0, requests)).toEqual(Array(requests).fill('request'));
-  // Each tile still shows its count.
-  await expect(page.locator('.kairos-board-tile').first()).toContainText(/\d+ members?/);
+  expect(members, 'no members request').toBe(0);
 });

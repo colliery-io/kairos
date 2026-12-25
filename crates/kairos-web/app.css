@@ -368,6 +368,26 @@
   margin-bottom: var(--space-sm);
 }
 
+/* KAIROS-T-0834: the one board of For me. Active is first and wide. A
+   column with no item is narrow. */
+.kairos-forme .kairos-forme__column--wide {
+  flex: 1.6 1 0;
+}
+
+.kairos-forme .kairos-forme__column--empty {
+  flex: 0 0 auto;
+  min-width: 9rem;
+}
+
+/* The label between the initiatives and the tasks of a column. */
+.kairos-forme__label {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* KAIROS-T-0833: the filter groups of a board are one toolbar. They sit on
    one line and wrap when the page is narrow. */
 .kairos-board__toolbar {

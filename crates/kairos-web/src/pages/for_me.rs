@@ -281,6 +281,91 @@ pub(super) fn WorkLane(
     }
 }
 
+/// The columns of the one board of the page (KAIROS-T-0834), as
+/// `(index in [`COLUMNS`], state, heading)`: Active is first, because that
+/// is where the attention of the person goes.
+const BOARD_COLUMNS: [(usize, &str, &str); 3] = [
+    (1, "active", "Active"),
+    (0, "todo", "Todo"),
+    (2, "blocked", "Blocked"),
+];
+
+/// One group of a column of the board: a small label, then the cards. It
+/// renders nothing with no item.
+#[component]
+fn BoardGroup(
+    label: &'static str,
+    testid: &'static str,
+    items: Vec<WorkItem>,
+    about: Option<String>,
+) -> impl IntoView {
+    (!items.is_empty()).then(|| {
+        view! {
+            <div data-testid=testid>
+                <Stack gap="xs">
+                    <span class="kairos-forme__label">{label}</span>
+                    {items.into_iter().map(|item| {
+                        let about = about.clone();
+                        view! { <WorkCard item about/> }
+                    }).collect_view()}
+                </Stack>
+            </div>
+        }
+    })
+}
+
+/// The one board of the page (KAIROS-T-0834, KAIROS-D-0024): the
+/// initiatives and the tasks of the person share the columns, with a
+/// label between them. Active is first and wide. A column with no item is
+/// narrow.
+#[component]
+fn MyBoard(
+    initiatives: Vec<WorkItem>,
+    tasks: Vec<WorkItem>,
+    about: Option<String>,
+) -> impl IntoView {
+    let initiatives = columns_of(&initiatives);
+    let tasks = columns_of(&tasks);
+    view! {
+        <div class="kairos-board kairos-forme" data-testid="for-me-board">
+            {BOARD_COLUMNS.iter().map(|(index, state, heading)| {
+                let column_initiatives = initiatives[*index].clone();
+                let column_tasks = tasks[*index].clone();
+                let size = column_initiatives.len() + column_tasks.len();
+                let empty = size == 0;
+                let about_initiatives = about.clone();
+                let about_tasks = about.clone();
+                view! {
+                    <section
+                        class="kairos-board__column kairos-forme__column"
+                        class:kairos-forme__column--wide=*state == "active"
+                        class:kairos-forme__column--empty=empty
+                        data-column=*state
+                    >
+                        <header class="kairos-board__column-head">
+                            <Group gap="xs">
+                                <Text bright=true bold=true size="sm">{*heading}</Text>
+                                <Text dimmed=true size="xs">{size.to_string()}</Text>
+                            </Group>
+                        </header>
+                        <div class="kairos-board__cards">
+                            <Stack gap="sm">
+                                {empty.then(|| view! {
+                                    <Text dimmed=true size="xs">"No items."</Text>
+                                })}
+                                <BoardGroup label="Initiatives" testid="for-me-initiatives"
+                                    items=column_initiatives about=about_initiatives/>
+                                <BoardGroup label="Tasks" testid="for-me-tasks"
+                                    items=column_tasks about=about_tasks/>
+                            </Stack>
+                        </div>
+                    </section>
+                }
+            }).collect_view()}
+        </div>
+    }
+}
+
 /// The page when the person has no work: what to do next.
 #[component]
 fn NoWork() -> impl IntoView {
@@ -371,15 +456,37 @@ pub fn ForMePage() -> impl IntoView {
     let live_guard: StoredValue<Option<super::boards::live::LiveBoardGuard>, LocalStorage> =
         StoredValue::new_local(Some(guard));
     on_cleanup(move || live_guard.set_value(None));
-    // KAIROS-T-0804: the lane "Created by me" is closed when the page
-    // loads. The page holds the state, so a read of the work keeps it.
+    // KAIROS-T-0804: the items that the person created are closed when the
+    // page loads. The page holds the state, so a read of the work keeps it.
+    // KAIROS-T-0834: a link in the header opens them; they are not a block
+    // of the page.
     let created_open = RwSignal::new(false);
+    let created_count = Memo::new(move |_| {
+        my_work
+            .get()
+            .and_then(Result::ok)
+            .map_or(0, |work| work.created.len())
+    });
+    let header_right: Children = Box::new(move || {
+        view! {
+            {move || (created_count.get() > 0).then(|| view! {
+                <span data-testid="for-me-created-link">
+                    <Button
+                        variant="default"
+                        size="xs"
+                        on_click=Callback::new(move |_| created_open.update(|open| *open = !*open))
+                    >
+                        {move || format!("Created by me · {}", created_count.get())}
+                    </Button>
+                </span>
+            })}
+        }
+        .into_any()
+    });
 
     view! {
-        <PageHeader title="For me" sub="The initiatives that you own, and the tasks that you or \
-                                        your agents claim, the tasks under your initiatives, and \
-                                        the tasks that these block. Also the items that you \
-                                        created. Done items do not show."/>
+        <PageHeader title="For me" sub="Your initiatives and your tasks that are not done."
+            right=header_right/>
         <div data-testid="for-me">
             {move || match my_work.get() {
                 None => view! { <Loading/> }.into_any(),
@@ -393,10 +500,13 @@ pub fn ForMePage() -> impl IntoView {
                     view! {
                         <Stack gap="lg">
                             <NoWork/>
-                            {(!work.created.is_empty()).then(|| view! {
-                                <WorkLane title="Created by me" testid="for-me-created"
-                                    items=work.created open=created_open/>
-                            })}
+                            {move || {
+                                let created = work.created.clone();
+                                (created_open.get() && !created.is_empty()).then(|| view! {
+                                    <WorkLane title="Created by me" testid="for-me-created"
+                                        items=created/>
+                                })
+                            }}
                         </Stack>
                     }.into_any()
                 }
@@ -406,12 +516,15 @@ pub fn ForMePage() -> impl IntoView {
                     let me = me.get().and_then(Result::ok).map(|me| me.user.display_name);
                     view! {
                         <Stack gap="lg">
-                            <WorkLane title="Initiatives" testid="for-me-initiatives"
-                                items=work.initiatives about=me.clone()/>
-                            <WorkLane title="Tasks" testid="for-me-tasks" items=work.tasks
-                                about=me.clone()/>
-                            <WorkLane title="Created by me" testid="for-me-created"
-                                items=work.created open=created_open about=me/>
+                            <MyBoard initiatives=work.initiatives tasks=work.tasks about=me.clone()/>
+                            {move || {
+                                let created = work.created.clone();
+                                let me = me.clone();
+                                (created_open.get() && !created.is_empty()).then(|| view! {
+                                    <WorkLane title="Created by me" testid="for-me-created"
+                                        items=created about=me/>
+                                })
+                            }}
                         </Stack>
                     }.into_any()
                 }

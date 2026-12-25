@@ -763,4 +763,5 @@ Request body (required): `application/octet-stream`, [`ImageFile`](../schemas/#i
 | `413` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The image is larger than 512 KB (IMAGE_TOO_LARGE) |
 | `415` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The body is not a png, jpeg, gif or webp image (IMAGE_TYPE) |
 | `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The body is empty |
+| `503` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The store of the images did not answer; nothing is stored (IMAGE_STORE_UNAVAILABLE) |
 

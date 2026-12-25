@@ -224,15 +224,7 @@ pub fn delete_if_unused(
         }
         // `image_bytes` goes with the row (ON DELETE CASCADE).
         delete(conn, id)?;
-        if locked.backend != POSTGRES {
-            sql_query(
-                "INSERT INTO image_removals (image_id, backend) VALUES ($1, $2) \
-                 ON CONFLICT (image_id) DO NOTHING",
-            )
-            .bind::<SqlUuid, _>(id)
-            .bind::<Text, _>(&locked.backend)
-            .execute(conn)?;
-        }
+        record_removal(conn, id, &locked.backend)?;
         Ok(Some(RemovedImage {
             id,
             backend: locked.backend,
@@ -275,6 +267,24 @@ pub fn sweep_unused(
         }
     }
     Ok(removed)
+}
+
+/// Record that the backend `backend` can hold bytes of the image `id`,
+/// whose row is gone: the pass `image-sweep` deletes them. For a put that
+/// failed after the row was written (KAIROS-T-0825): a put that timed out
+/// can still arrive in the store.
+pub fn record_removal(conn: &mut PgConnection, id: Uuid, backend: &str) -> Result<(), DieselError> {
+    if backend == POSTGRES {
+        return Ok(());
+    }
+    sql_query(
+        "INSERT INTO image_removals (image_id, backend) VALUES ($1, $2) \
+         ON CONFLICT (image_id) DO NOTHING",
+    )
+    .bind::<SqlUuid, _>(id)
+    .bind::<Text, _>(backend)
+    .execute(conn)?;
+    Ok(())
 }
 
 /// The removed images of the tenant of the connection whose bytes a

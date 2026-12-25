@@ -328,6 +328,7 @@ pub fn base_config(scratch_url: &str) -> AppConfig {
         cli_download_url: None,
         cli_dir: None,
         pages: Default::default(),
+        images: Default::default(),
         bootstrap_admin: None,
         bootstrap_password: None,
         bootstrap_password_hash: None,

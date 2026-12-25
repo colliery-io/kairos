@@ -73,6 +73,10 @@ pub struct AppState {
     /// `KAIROS_PAGES_STORE` is set. `None`: a publish is refused; the
     /// rendered sites still work.
     pub site_store: Option<crate::site_store::SiteStore>,
+    /// The store of the bytes of the images of item content
+    /// (KAIROS-T-0822, KAIROS-T-0825): Postgres, and the object store of
+    /// `KAIROS_IMAGES_STORE` when it is set.
+    pub image_store: crate::image_store::ImageStore,
     /// The retention settings of this server (KAIROS-A-0004,
     /// KAIROS-T-0366). `serve` sets them from the environment; a state of
     /// [`build_state`] or [`state_with`] has the defaults. `/readyz` and
@@ -92,6 +96,10 @@ pub enum BuildError {
     /// The site store of `KAIROS_PAGES_STORE` could not start (KAIROS-T-0405).
     #[error(transparent)]
     SiteStore(#[from] crate::site_store::StoreError),
+    /// The object store of `KAIROS_IMAGES_STORE` could not start
+    /// (KAIROS-T-0825).
+    #[error("the image store of KAIROS_IMAGES_STORE cannot start: {0}")]
+    ImageStore(String),
 }
 
 /// Build the shared state: connect the pool and resolve the OIDC issuer
@@ -178,6 +186,19 @@ pub async fn build_state(config: AppConfig) -> Result<AppState, BuildError> {
     } else {
         None
     };
+    // KAIROS-T-0825: the object store of the images, when one is set. A
+    // worker serves no image and runs no image sweep, so it opens no store
+    // (as for the site store).
+    let image_store = if config.role.serves_api() {
+        crate::image_store::ImageStore::new(&config.images, blocking.clone()).map_err(|e| {
+            BuildError::ImageStore(match e {
+                crate::site_store::StoreError::Build(reason) => reason,
+                other => other.to_string(),
+            })
+        })?
+    } else {
+        crate::image_store::ImageStore::postgres(blocking.clone())
+    };
     Ok(AppState {
         config: Arc::new(config),
         pool,
@@ -192,6 +213,7 @@ pub async fn build_state(config: AppConfig) -> Result<AppState, BuildError> {
         tenant_readiness: Arc::new(crate::tenant_readiness::TenantReadiness::default()),
         jobs,
         site_store,
+        image_store,
         retention: Arc::new(kairos_core::retention::RetentionConfig::default()),
     })
 }
@@ -400,6 +422,8 @@ pub fn state_with(config: AppConfig, pool: TenantPool, auth: Arc<Authenticator>)
     )
     .register(&jobs);
     let site_store = site_store(&config, &jobs).expect("the site store of a test config starts");
+    let image_store = crate::image_store::ImageStore::new(&config.images, blocking.clone())
+        .expect("the image store of a test config starts");
     AppState {
         config: Arc::new(config),
         pool,
@@ -416,6 +440,7 @@ pub fn state_with(config: AppConfig, pool: TenantPool, auth: Arc<Authenticator>)
         tenant_readiness: Arc::new(crate::tenant_readiness::TenantReadiness::default()),
         jobs,
         site_store,
+        image_store,
         retention: Arc::new(kairos_core::retention::RetentionConfig::default()),
     }
 }

@@ -38,6 +38,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use diesel::Connection as _;
 use kairos_client::types_images::{UploadImageQuery, UploadedImage};
 use kairos_core::image_type::{self, ImageType, MAX_IMAGE_BYTES};
 use kairos_db::images::NewImage;
@@ -56,6 +57,10 @@ use crate::middleware::tenant::TenantContext;
 /// keeps it. Not longer, so that a deleted image and a signed-out browser
 /// do not show it for long.
 const CACHE_CONTROL: &str = "private, max-age=3600";
+
+/// The longest wait for the store to keep the bytes of an upload. Below
+/// the request timeout of `/api` (30 s by default).
+const PUT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// `POST /api/images`.
 pub(crate) fn router() -> Router<AppState> {
@@ -227,6 +232,7 @@ fn is_length_limit(error: &axum::Error) -> bool {
         (status = 413, description = "The image is larger than 512 KB (IMAGE_TOO_LARGE)", body = kairos_client::types::ErrorEnvelope),
         (status = 415, description = "The body is not a png, jpeg, gif or webp image (IMAGE_TYPE)", body = kairos_client::types::ErrorEnvelope),
         (status = 422, description = "The body is empty", body = kairos_client::types::ErrorEnvelope),
+        (status = 503, description = "The store of the images did not answer; nothing is stored (IMAGE_STORE_UNAVAILABLE)", body = kairos_client::types::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn upload_image(
@@ -278,12 +284,28 @@ pub(crate) async fn upload_image(
             .map_err(ApiError::internal)
         })
         .await?;
-    if let Err(error) = backend.put(&tenant.slug, id, bytes).await {
-        // No row without its bytes: a later read would find nothing.
+    // KAIROS-T-0825: an object store that does not answer must not hold the
+    // request until the request timeout: the handler would stop there, and
+    // the row would stay with no bytes.
+    let put = match tokio::time::timeout(PUT_TIMEOUT, backend.put(&tenant.slug, id, bytes)).await {
+        Ok(result) => result,
+        Err(_) => Err(crate::image_store::unavailable(format!(
+            "the put of the image {id} had no answer after {} s",
+            PUT_TIMEOUT.as_secs()
+        ))),
+    };
+    if let Err(error) = put {
+        // No row without its bytes: a later read would find nothing. A put
+        // that failed late can still arrive in an object store, so the
+        // sweep gets a record of it.
         let removed = state
             .blocking
             .run(&tenant.slug, move |conn| {
-                kairos_db::images::delete(conn, id).map_err(ApiError::internal)
+                conn.transaction::<_, diesel::result::Error, _>(|conn| {
+                    kairos_db::images::delete(conn, id)?;
+                    kairos_db::images::record_removal(conn, id, backend_name)
+                })
+                .map_err(ApiError::internal)
             })
             .await;
         if let Err(e) = removed {
@@ -343,9 +365,12 @@ pub(crate) async fn get_image(
         )));
     };
     let store = store(&state);
+    // KAIROS-T-0825: the image is in a store that this server does not
+    // have (KAIROS_IMAGES_STORE was set, and is not set here).
     let Some(backend) = store.named(&row.backend) else {
-        return Err(ApiError::internal(format!(
-            "the image {image_id} is in the backend {:?}, which this server does not have",
+        return Err(crate::image_store::unavailable(format!(
+            "the image {image_id} is in the backend {:?}, which this server does not have: \
+             set KAIROS_IMAGES_STORE as it was",
             row.backend
         )));
     };

@@ -14,6 +14,12 @@ Take a backup you can actually restore from, and restore from it.
   `KAIROS_SECRETS_KEY`, `KAIROS_WEB_CLIENT_SECRET`, plus database roles if you
   manage them in the cluster. There is nothing on the pods to capture: the image is stateless and
   the chart mounts no volume.
+- With `KAIROS_IMAGES_STORE=s3`, back up a third thing: **the bucket of the
+  images**. The database dump has the rows of the images, not their bytes. An
+  image whose object is not in the bucket shows as "image removed". With the
+  default (`postgres`), the images are in the database dump, and this step does
+  not apply. See
+  [Images of item content](../../reference/configuration/#images-of-item-content).
 - Keep `KAIROS_WEBHOOK_SIGNING_KEY` with the database password. Losing it is not
   data loss but it is an outage — every forge connection has to be rotated and
   re-pasted in the forge.
@@ -141,6 +147,10 @@ curl -fsS https://<host>/readyz          # ready
 kairos admin tenants list                 # every tenant, with schema_exists true
 kairos boards list --tenant <slug>        # one tenant's boards actually answer
 ```
+
+With `KAIROS_IMAGES_STORE=s3`, restore the bucket of the images to the same
+time as the dump, under the same prefix. Then open an item that shows an
+image, and make sure that the image shows.
 
 Restore **forward or level, never backward**: the dump's schema must be the
 binary's version or older. Migrations are forward-only — there is no `revert`

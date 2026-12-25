@@ -439,6 +439,9 @@ pub struct AppConfig {
     /// `KAIROS_PAGES_*` (KAIROS-T-0405): the store of the uploaded
     /// repository sites ([`crate::site_store`]).
     pub pages: crate::site_store::PagesSettings,
+    /// `KAIROS_IMAGES_*` (KAIROS-T-0825): the object store of the images of
+    /// item content ([`crate::image_store`]). Default: Postgres keeps them.
+    pub images: crate::image_store::ImageSettings,
     /// `KAIROS_BOOTSTRAP_ADMIN` (KAIROS-T-0204): the email of a first-boot admin,
     /// created **only when the deployment has no users at all**.
     ///
@@ -870,6 +873,7 @@ impl AppConfig {
                     .unwrap_or_else(|| crate::version::DEFAULT_CLI_DIR.to_string()),
             )),
             pages: crate::site_store::parse_settings(&get)?,
+            images: crate::image_store::parse_settings(&get)?,
             bootstrap_admin,
             bootstrap_password,
             bootstrap_password_hash,
@@ -1865,6 +1869,18 @@ mod tests {
                 )
             });
         }
+
+        // The image store (KAIROS-T-0825) reads its S3 variables only with
+        // KAIROS_IMAGES_STORE=s3.
+        let _ = crate::image_store::parse_settings(&|var: &str| {
+            record(
+                var,
+                Some(match var {
+                    "KAIROS_IMAGES_STORE" => "s3".to_string(),
+                    _ => "x".to_string(),
+                }),
+            )
+        });
 
         // Embedding config branches on the provider, and the remote and local
         // arms read disjoint variables. Drive every arm, or the union is short.

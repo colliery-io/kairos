@@ -1166,6 +1166,52 @@ installs from these links.
 | `KAIROS_CLI_DIR` | path | `/usr/share/kairos/cli` | The folder of the CLI tarballs of this version and their `.sha256` files. The image holds the four tarballs there. The server serves them at `GET /cli/<file>` (open), and `/version` names them: `<KAIROS_PUBLIC_URL>/cli/<file>`, or the path `/cli/<file>` when `KAIROS_PUBLIC_URL` is not set. For a platform with no tarball in the folder, `/version` names the GitHub release. |
 | `KAIROS_CLI_DOWNLOAD_URL` | URL | not set | A mirror of the GitHub releases for the tarballs of the CLI. When set, `/version` names the mirror, not the tarballs of the server. A mirror has the layout of the GitHub releases: `<url>/download/v<version>/kairos-<version>-<target>.tar.gz`, with the `.sha256` beside each. |
 
+### Images of item content
+
+A person or an agent sends an image with `POST /api/images`. The content of
+a task, a document or an ADR then shows it (KAIROS-A-0091). By default, Kairos
+keeps each image in PostgreSQL, and the database dump has the images.
+
+With `KAIROS_IMAGES_STORE=s3`, Kairos keeps each new image in an S3 bucket.
+An image that was in PostgreSQL before the change stays there, and Kairos
+still serves it. No image moves between the two. The credentials of the
+bucket come from the standard AWS variables or from the role of the
+instance.
+
+The database dump does not have the images of the bucket. It has only their
+rows. You must back up the bucket: see
+[Back up and restore](../../how-to/back-up-and-restore/).
+
+The key of an image in the bucket is `<prefix>/<tenant slug>/<image id>`.
+
+Obey these rules:
+
+- Set the same values on each server that serves the API. A server with the
+  role `worker` does not use them.
+- Keep `s3` set while the bucket has images. A server with no bucket cannot
+  read an image of the bucket: it answers 503 `IMAGE_STORE_UNAVAILABLE`.
+- There is no `disk` store for images. With no bucket, PostgreSQL keeps the
+  images.
+- When you delete a tenant, also delete the objects under
+  `<prefix>/<tenant slug>/`. Kairos does not delete them.
+- The Helm chart has no value for these variables: set them with `extraEnv`.
+  The reference Compose file passes them to the server. It passes no AWS
+  credentials. Add `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the
+  `environment` of the service.
+
+| Variable | Type | Default | Description |
+|---|---|---|---|
+| `KAIROS_IMAGES_STORE` | `postgres` or `s3` | `postgres` | Where Kairos keeps each new image. A different value stops the server at start. |
+| `KAIROS_IMAGES_S3_BUCKET` | string | not set | The bucket. Required with `s3`: with no value, the server stops at start and names this variable. |
+| `KAIROS_IMAGES_S3_PREFIX` | string | `images` | The start of each key. The default keeps the images apart from the docs sites and the archives when they use the same bucket, so that a lifecycle rule for one does not delete the other. |
+| `KAIROS_IMAGES_S3_ENDPOINT` | URL | not set | The endpoint of a store that is not AWS S3 (MinIO, for example). Kairos then uses path-style URLs. |
+| `KAIROS_IMAGES_S3_REGION` | string | not set | The region of the bucket. |
+
+The pass `image-sweep` runs each hour. It deletes an image that is not in
+use 3 days after its last use. For an image in the bucket, the pass deletes
+the row first and the object after. When the bucket does not answer, the
+next run of the pass tries again.
+
 ## Default board configurations
 
 Provisioning a tenant seeds one configuration per flight level, and creating a

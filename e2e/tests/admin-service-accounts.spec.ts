@@ -223,7 +223,7 @@ test('the initiative create dialog makes a bucket', async ({ page }) => {
     await modal.getByRole('button', { name: 'Create' }).click();
     await expect(card()).toBeVisible({ timeout: 10_000 });
     await expect(card()).toContainText('bucket · bug');
-    code = ((await card().locator('.kairos-card__code').getAttribute('data-code')) ?? '').trim();
+    code = ((await card().locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
     expect(code, 'the new initiative').toBeTruthy();
     const initiative = await api(token, 'GET', `/api/initiatives/${code}`);
     expect(initiative.is_bucket).toBe(true);

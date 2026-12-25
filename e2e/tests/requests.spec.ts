@@ -189,7 +189,7 @@ test('requests: a member who does not manage a delivery board sends a request to
     // Planned lane.
     const card = cardIn(carol, platform.entryColumnName, 'support', plainTitle);
     await expect(card).toBeVisible();
-    await expect(card.locator('.kairos-card__code')).toHaveAttribute('data-code', plain);
+    await expect(card.locator('.kairos-card__code')).toHaveAttribute('data-copy', plain);
     await expect(cardIn(carol, platform.entryColumnName, 'planned', plainTitle)).toHaveCount(0);
     const notice = carol.locator('[data-testid="request-sent"]');
     await expect(notice).toContainText(

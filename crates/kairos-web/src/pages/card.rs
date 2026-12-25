@@ -66,7 +66,8 @@ fn has_clipboard(navigator: &web_sys::Navigator) -> bool {
 
 /// The code of a card. A click copies the full code: the card has no copy
 /// button, and the title is the link to the item. `short`: show the code
-/// without the prefix of its board.
+/// without the prefix of its board. `data-copy` holds the full code; the
+/// card of a page can hold `data-code`, so the button does not.
 #[component]
 pub(crate) fn CardCode(#[prop(into)] code: String, #[prop(optional)] short: bool) -> impl IntoView {
     let toaster = use_toaster();
@@ -87,7 +88,7 @@ pub(crate) fn CardCode(#[prop(into)] code: String, #[prop(optional)] short: bool
         <button
             type="button"
             class="cl-mono kairos-card__code"
-            data-code=attr
+            data-copy=attr
             title=tip
             on:click=move |ev: leptos::ev::MouseEvent| {
                 ev.stop_propagation();

@@ -49,7 +49,7 @@ journey(
       await openBoard(page, 'initiatives');
       const card = page.locator('article.kairos-card', { has: page.locator('.kairos-card__progress') }).first();
       await expect(card).toBeVisible();
-      initiative = ((await card.locator('.kairos-card__code').getAttribute('data-code')) ?? '').trim();
+      initiative = ((await card.locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
       // The card badge and the detail bar have to agree; a newcomer who
       // sees 1/5 on the board and something else inside stops trusting it.
       const badge = (await card.locator('.kairos-card__progress').innerText()).replace(/\s+/g, ' ').trim();

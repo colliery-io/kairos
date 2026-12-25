@@ -19,8 +19,8 @@ async function createFromHeader(page: Page, kind: string, title: string): Promis
   const created = card(page, title);
   await expect(created).toBeVisible();
   const codeLink = created.locator('.kairos-card__code');
-  await expect(codeLink).toHaveAttribute('data-code', /[A-Z0-9]+-[A-Z]-\d{4}/);
-  return ((await codeLink.getAttribute('data-code')) ?? '').trim();
+  await expect(codeLink).toHaveAttribute('data-copy', /[A-Z0-9]+-[A-Z]-\d{4}/);
+  return ((await codeLink.getAttribute('data-copy')) ?? '').trim();
 }
 
 /**

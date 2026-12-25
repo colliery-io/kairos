@@ -134,13 +134,11 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await expect(created.locator('a.kairos-card__title')).toBeVisible();
     await expect(created.locator('button.kairos-card__code')).toBeVisible();
     await expect(created.locator('button.kairos-card__code')).toHaveAttribute(
-      'data-code',
+      'data-copy',
       /^PLATFORM-T-\d{4}$/,
     );
     await expect(created.locator('.cl-pill', { hasText: /^task$/ })).toHaveCount(0);
-    await expect(
-      created.getByRole('button', { name: 'Copy link' }),
-    ).toBeVisible();
+    await expect(created.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
   });
 
   // 5. Transition the new task by drag-and-drop (KAIROS-T-0064/T-0075) -----

@@ -547,6 +547,22 @@ pub fn router(state: AppState) -> Router {
             )),
     );
 
+    // KAIROS-T-0822: `GET /images/{id}`, the bytes of an image of the content
+    // of an item. Outside `/api`, because the URL is in the content. Behind
+    // the SAME auth → tenant stack: each signed-in member reads an image.
+    let protected = protected.merge(
+        crate::api::images::read_router()
+            .route_layer(axum_middleware::from_fn(crate::input::refuse_unknown_input))
+            .route_layer(axum_middleware::from_fn_with_state(
+                state.clone(),
+                tenant::require_tenant,
+            ))
+            .route_layer(axum_middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_auth,
+            )),
+    );
+
     Router::new()
         // KAIROS-T-0022: the A-0005 §5 WebSocket event channel. Auth →
         // tenant enforcement (plus the browser token fallback) and the

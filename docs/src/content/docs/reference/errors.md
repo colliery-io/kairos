@@ -335,6 +335,20 @@ reports a state conflict rather than a malformed request.
 | `NO_QUERY_PROVIDER` | 422 | `POST /api/code-index/query-vector` names a model of vectors that the organization has no provider for: not the embedded model of the server, and not the remote provider of the organization. The vector provider changed after the index was made. Build the index again | `model` |
 | `QUERY_VECTOR_FAILED` | 502 | The provider of the model did not give the vector of the query: the remote endpoint failed or did not answer, its secret does not open, or the vector has a different dimension | `model` |
 
+### Images
+
+`POST /api/images` sends one image for the content of a task, a document or
+an ADR. `GET /images/{id}` gives its bytes to each signed-in member of the
+organization.
+
+| Code | Status | Meaning | `details` |
+|---|---|---|---|
+| `IMAGE_TOO_LARGE` | 413 | The body of `POST /api/images` is larger than 512 KB (524288 bytes). Kairos stored nothing. Make the image smaller | `field` (`body`), `max_bytes` |
+| `IMAGE_TYPE` | 415 | The body of `POST /api/images` is not a png, jpeg, gif or webp file. Kairos finds the type from the first bytes of the file, not from its name or from the `Content-Type` header. Kairos does not take an SVG file, because an SVG file can contain a script | `field` (`body`), `allowed` (the names of the types) |
+
+An empty body gets `VALIDATION` (422). An id that no image has gets
+`NOT_FOUND` (404) from `GET /images/{id}`.
+
 ### Deployment and integration
 
 | Code | Status | Meaning |

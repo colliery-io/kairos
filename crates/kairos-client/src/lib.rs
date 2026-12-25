@@ -19,6 +19,8 @@ pub mod types_code_index;
 pub mod types_dispatch;
 pub mod types_forge;
 pub mod types_graph;
+// KAIROS-T-0822: an image that the content of an item shows.
+pub mod types_images;
 pub mod types_org;
 pub mod types_repositories;
 pub mod types_search;

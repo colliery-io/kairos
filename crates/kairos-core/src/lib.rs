@@ -14,6 +14,7 @@ pub mod forge_filter;
 pub mod forge_sync;
 pub mod graph;
 pub mod history_diff;
+pub mod image_type;
 pub mod items;
 pub mod key_scope;
 pub mod notifications;

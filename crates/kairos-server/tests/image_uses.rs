@@ -166,6 +166,12 @@ fn state(conn: &mut PgConnection, image: Uuid) -> (bool, bool) {
     (row.used, row.last_used_at.is_some())
 }
 
+#[derive(QueryableByName)]
+struct Rows {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}
+
 const IN_USE: (bool, bool) = (true, false);
 const NEVER_USED: (bool, bool) = (false, false);
 const LEFT: (bool, bool) = (false, true);
@@ -493,7 +499,8 @@ async fn the_current_content_of_an_item_puts_an_image_in_use_against_live_stack(
     assert!(refused.is_err(), "an image in use cannot be deleted");
 
     // --- a purge of the item removes its uses ----------------------------
-    // The task is archived: the purge deletes its row.
+    // The task is archived: the purge deletes its row. Only the task named
+    // the image, so the image goes too (KAIROS-T-0824).
     api.json(
         Method::POST,
         &format!("/api/tasks/{task_code}/purge"),
@@ -501,7 +508,15 @@ async fn the_current_content_of_an_item_puts_an_image_in_use_against_live_stack(
         StatusCode::OK,
     )
     .await;
-    assert_eq!(state(&mut conn, by_mcp), LEFT, "the task is purged");
+    let left: i64 = sql_query(
+        "SELECT (SELECT count(*) FROM org_acme.image_uses WHERE image_id = $1) \
+              + (SELECT count(*) FROM org_acme.images WHERE id = $1) AS n",
+    )
+    .bind::<SqlUuid, _>(by_mcp)
+    .get_result::<Rows>(&mut conn)
+    .expect("count")
+    .n;
+    assert_eq!(left, 0, "the task is purged: no use and no image");
 
     // --- an image that is gone: the picture "image removed" --------------
     // Delete the image that only version 2 of the task names, as the sweep

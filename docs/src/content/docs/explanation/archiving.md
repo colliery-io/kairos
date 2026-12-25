@@ -322,7 +322,10 @@ in one column, and the queries of the task do not change.
 question of erasure below, for a task only. The GUI asks the person to type the
 code of the task first. The purge removes the task and the rows that are about
 the task only: its history, its metadata, its edges, its forge links, its
-external references, its forge intake row and its claim. The activity log
+external references, its forge intake row and its claim. The purge also
+removes each image that only the content of the task shows (KAIROS-T-0824).
+An image that a different item shows stays. An archive removes no image: the
+images of an archived item stay as long as the item stays. The activity log
 keeps its rows, because the log is the audit of the organization, and the
 purge adds one row that names the code and the title. The retention sweeper
 does not remove items, so this is the one path that does, and a later sweep of

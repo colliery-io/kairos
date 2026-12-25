@@ -357,6 +357,12 @@ An image is in use when the current content of a task, a document or an ADR
 contains `/images/<id>`. A note does not count. An old version of an item
 does not count.
 
+Kairos deletes an image that is not in use 3 days after its last use. For an
+image that no content showed, the 3 days start at the upload. A pass named
+`image-sweep` does this each hour, and logs the number of images that it
+deleted. The purge of a task does not wait: it deletes the images that only
+that task shows.
+
 ### Deployment and integration
 
 | Code | Status | Meaning |

@@ -12,6 +12,10 @@
 /// The largest image that Kairos takes: 512 KB.
 pub const MAX_IMAGE_BYTES: usize = 512 * 1024;
 
+/// The days that an image that is not in use stays (KAIROS-A-0091 rule 8):
+/// 3 days after its last use, or after its upload if no content named it.
+pub const UNUSED_IMAGE_DAYS: i64 = 3;
+
 /// The start of the URL of an image on the Kairos host. The id of the image
 /// follows.
 pub const IMAGE_PATH_PREFIX: &str = "/images/";

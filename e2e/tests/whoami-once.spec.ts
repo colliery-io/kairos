@@ -15,6 +15,7 @@
 // restore, the one that has the probe.
 
 import { test, expect, type Page } from '@playwright/test';
+import { userMenuItem } from '../helpers/shell';
 
 const EMAIL = process.env.E2E_LOCAL_EMAIL ?? 'alice@kairos.test';
 const PASSWORD = process.env.E2E_LOCAL_PASSWORD ?? 'alice-local-password';
@@ -57,15 +58,16 @@ test('whoami: a reload asks once, and the admin pages ask no more', async ({ pag
       timeout: 15_000,
     });
     // The header and the Admin nav entry both need whoami.
-    await expect(page.locator('.cl-appshell__header').getByText('alice')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
+    // KAIROS-T-0831: the name of the person and Admin are in the user menu.
+    await expect(await userMenuItem(page, 'Admin')).toBeVisible();
+    await expect(page.locator('[data-testid="whoami"]')).toContainText('alice');
     await page.waitForLoadState('networkidle');
     expect(whoami.count(), 'the session probe only').toBe(1);
   });
 
   await test.step('the admin pages read the same whoami', async () => {
     whoami.start();
-    await page.getByRole('link', { name: 'Admin', exact: true }).click();
+    await (await userMenuItem(page, 'Admin')).click();
     await expect(page.getByRole('tab', { name: 'Members' })).toBeVisible();
     await page.getByRole('tab', { name: 'Boards' }).click();
     await expect(page).toHaveURL(/\/admin\/boards$/);
@@ -99,7 +101,7 @@ test('teams: the members of every team are asked for together', async ({ page })
 
   await page.waitForLoadState('networkidle');
   events.length = 0;
-  await page.getByRole('link', { name: 'Teams', exact: true }).click();
+  await page.getByRole('link', { name: 'All teams', exact: true }).click();
   await expect(page.locator('.kairos-board-tile').first()).toBeVisible();
   const tiles = await page.locator('.kairos-board-tile').count();
   expect(tiles, 'the seed has more than one team').toBeGreaterThan(1);

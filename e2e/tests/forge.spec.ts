@@ -180,7 +180,7 @@ test('forge: seeded links → signed delivery → live merge → replay is ignor
   await test.step('team page lists open work and hides merged', async () => {
     await page
       .locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Teams', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
     await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform' }).first().click();

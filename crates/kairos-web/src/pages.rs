@@ -288,6 +288,10 @@ mod level_mark;
 // The parts of an item card (KAIROS-T-0830).
 mod card;
 
+// The nav links of the level boards and the user menu (KAIROS-T-0831).
+mod shell;
+pub use shell::{LevelBoardsNav, UserMenu};
+
 // Item detail (KAIROS-T-0041): detail per entity type, markdown edit +
 // preview, 409 conflict merge, metadata, create-from-template, soft delete.
 pub(crate) mod item;

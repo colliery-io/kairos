@@ -43,6 +43,95 @@
   --radius-chip: 4px;
 }
 
+/* The top bar (KAIROS-T-0831): the search, then the inbox and the user
+   menu at the end. The search gives way first on a narrow screen, so the
+   menu button of the shell and the user menu stay on the screen. */
+.kairos-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-width: 0;
+}
+
+.kairos-topbar form {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 420px;
+}
+
+.kairos-topbar__end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+
+/* The page under the shell. On a narrow screen it takes the width of the
+   screen and no more: `width: 0` stops wide content from widening the
+   shell, and `min-width: 100%` fills the screen. Wide content then scrolls
+   in the box, and the top bar and the menu button stay in view. */
+@media (max-width: 768px) {
+  .kairos-page {
+    width: 0;
+    min-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+/* The user menu: the initials of the person open it. */
+.kairos-user {
+  display: inline-block;
+}
+
+.kairos-user__trigger {
+  display: grid;
+  place-items: center;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--inset);
+  color: var(--ice);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kairos-user__trigger:hover {
+  border-color: var(--ice);
+}
+
+.kairos-user__trigger:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.kairos-user__who {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-sm) 10px;
+}
+
+.kairos-user__name {
+  color: var(--fg-bright);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.kairos-user__org {
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.kairos-user__setting {
+  padding: 0 10px var(--space-sm);
+}
+
 /* The flight-level square: violet strategy, ice initiative, teal
    delivery. The colour comes from the component, as a token. */
 .kairos-level {

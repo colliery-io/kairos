@@ -31,6 +31,7 @@ import {
   getTask,
   patchTask,
 } from '../helpers/api';
+import { logOut } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -327,9 +328,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
 
   // 8. Logout --------------------------------------------------------------
   await test.step('logout', async () => {
-    await page.locator('.cl-appshell__header')
-      .getByRole('button', { name: 'Log out' })
-      .click();
+    await logOut(page);
     await page.waitForURL(/\/login/);
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });

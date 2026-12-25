@@ -23,6 +23,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dragTo } from '../helpers/drag';
 import { mintToken } from '../helpers/auth';
+import { logOut, userMenuItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -188,7 +189,7 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
   // 6. /teams directory lists both seeded teams ----------------------------
   await test.step('teams directory lists both teams', async () => {
     await navbar(page)
-      .getByRole('link', { name: 'Teams', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
     await page.waitForURL(/\/teams$/);
     const tiles = page.locator('.kairos-board-tile');
@@ -202,9 +203,8 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
 
   // 7. Activity: the server filters by the members of the team ------------
   await test.step('the activity filter by team is a filter of the server', async () => {
-    await navbar(page)
-      .getByRole('link', { name: 'Activity', exact: true })
-      .click();
+    // KAIROS-T-0831: Activity is in the user menu.
+    await (await userMenuItem(page, 'Activity')).click();
     await page.waitForURL(/\/activity$/);
 
     // The page gives the meaning of the filter before the person uses it.
@@ -278,9 +278,7 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
   // 8. Logout then reload must NOT silently sign back in (KAIROS-T-0071:
   //    logout removes the stored refresh token) ----------------------------
   await test.step('logout, then reload stays logged out', async () => {
-    await page.locator('.cl-appshell__header')
-      .getByRole('button', { name: 'Log out' })
-      .click();
+    await logOut(page);
     await page.waitForURL(/\/login/);
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
 

@@ -20,6 +20,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, readTask } from '../helpers/api';
+import { userMenuItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -186,7 +187,7 @@ test('a task is claimed, handed off, released, cancelled and deleted', async ({
 test('the Agent keys page makes a key, rotates it and revokes it', async ({ page }) => {
   const name = `e2e-key-${Date.now()}`;
   await test.step('login via Dex as alice', () => login(page));
-  await page.locator('a[href="/agent-keys"]').first().click();
+  await (await userMenuItem(page, 'Agent keys')).click();
   await page.waitForURL(/\/agent-keys/);
 
   await test.step('make a key: the secret shows once', async () => {

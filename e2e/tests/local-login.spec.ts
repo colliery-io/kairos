@@ -12,6 +12,7 @@
 // see the form, rather than on the class names (see docs/gui-conventions.md).
 
 import { test, expect } from '@playwright/test';
+import { logOut } from '../helpers/shell';
 
 const EMAIL = process.env.E2E_LOCAL_EMAIL ?? 'alice@kairos.test';
 const PASSWORD = process.env.E2E_LOCAL_PASSWORD ?? 'alice-local-password';
@@ -88,7 +89,7 @@ test('local login: the form signs in with a password and reaches a board', async
   await expect(page.locator('section.kairos-board__column').first()).toBeVisible();
 
   // --- logout lands back on the form --------------------------------------
-  await page.locator('.cl-appshell__header').getByRole('button', { name: 'Log out' }).click();
+  await logOut(page);
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel('Email')).toBeVisible();
 });
@@ -143,7 +144,7 @@ test('local login: the session survives a reload and a new tab, and logout ends 
   const loggedOut = page.waitForResponse(
     (r) => r.url().endsWith('/api/logout') && r.request().method() === 'POST',
   );
-  await page.locator('.cl-appshell__header').getByRole('button', { name: 'Log out' }).click();
+  await logOut(page);
   expect((await loggedOut).status()).toBe(204);
   await expect(page).toHaveURL(/\/login$/);
   expect((await context.cookies()).find((c) => c.name === 'kairos_session')).toBeUndefined();

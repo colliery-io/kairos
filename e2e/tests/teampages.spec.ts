@@ -327,7 +327,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
   await test.step('web team page: reads open, no write affordances for bob', async () => {
     await page
       .locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Teams', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
     await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Web' }).click();

@@ -38,12 +38,12 @@
 //! *redirects to the issuer* (A-0015 "unauthenticated hits show the login
 //! redirect"), remembering the requested path for after the callback.
 
-use aurora_dark::components::{Button, Group, Loading, Pill, Stack, Text};
+use aurora_dark::components::{Loading, Stack, Text};
 use aurora_dark::frame::{
     AppShell, CenterScreen, SideNav, SideNavGroup, SideNavLink, ToastStack, provide_toaster,
 };
-use aurora_dark::theme::{ThemeToggle, provide_theme};
-use aurora_dark::tokens::{ApiError, token};
+use aurora_dark::theme::provide_theme;
+use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 use leptos_router::components::{Outlet, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::hooks::use_location;
@@ -157,33 +157,37 @@ fn Shell() -> impl IntoView {
                     <BrandMark/>
                     <Text bright=true bold=true>"Kairos"</Text>
                 }.into_any())
+                // KAIROS-T-0831: the top bar has the search, the inbox and
+                // the user menu. The settings are in the menu.
                 header=Box::new(move || view! {
-                    <Group justify="end" gap="sm">
+                    <div class="kairos-topbar">
                         <pages::ShellSearchBox/>
-                        <span data-testid="for-me-link">
-                            <Button variant="subtle" size="xs" href="/">"For me"</Button>
-                        </span>
-                        <pages::NotificationBell/>
-                        <WhoamiBadge whoami/>
-                        <pages::CodePeekSetting/>
-                        <ThemeToggle hyper=OFFER_HYPER/>
-                        <LogoutButton/>
-                    </Group>
+                        <div class="kairos-topbar__end">
+                            <pages::NotificationBell/>
+                            <pages::UserMenu whoami/>
+                        </div>
+                    </div>
                 }.into_any())
+                // KAIROS-T-0831: a short, fixed nav. For me, the initiative
+                // and strategy boards, the teams of the person, then the
+                // directories. "Boards" stays until the boards and the
+                // teams are one directory (KAIROS-T-0832).
                 navbar=Box::new(move || view! {
                     <SideNav>
-                        <NavLink href="/boards" label="Boards"/>
-                        <NavLink href="/teams" label="Teams"/>
-                        <NavLink href="/search" label="Search"/>
-                        <NavLink href="/activity" label="Activity"/>
-                        <NavLink href="/agent-keys" label="Agent keys"/>
-                        <pages::admin::AdminNavLink/>
-                        <DocsSitesNavLink whoami/>
+                        <NavLink href="/" label="For me"/>
+                        <pages::LevelBoardsNav/>
                         <MyTeamsNav whoami/>
+                        <NavLink href="/teams" label="All teams"/>
+                        <NavLink href="/boards" label="Boards"/>
                     </SideNav>
                 }.into_any())
             >
-                <Outlet/>
+                // KAIROS-T-0831: on a narrow screen, content that is wider
+                // than the screen (a board, a table) scrolls in this box,
+                // and the page does not scroll sideways.
+                <div class="kairos-page">
+                    <Outlet/>
+                </div>
             </AppShell>
             <pages::CodePeek/>
         </Show>
@@ -325,22 +329,6 @@ pub(crate) fn docs_sites_path() -> Option<String> {
         .map(|me| format!("/pages/{}/", me.organization.slug))
 }
 
-/// The nav link to the docs sites of the organization (KAIROS-T-0408). The
-/// server renders them: a full page load, not a route of the app.
-#[component]
-fn DocsSitesNavLink(whoami: LocalResource<Result<api::Whoami, ApiError>>) -> impl IntoView {
-    move || {
-        whoami.get().and_then(|result| result.ok()).map(|me| {
-            let href = format!("/pages/{}/", me.organization.slug);
-            view! {
-                <SideNavLink href=href active=Signal::derive(|| false) attr:rel="external">
-                    "Docs sites"
-                </SideNavLink>
-            }
-        })
-    }
-}
-
 /// One left-nav entry: an Aurora `SideNavLink`. Plain anchors are fine:
 /// the leptos router intercepts same-origin clicks. The link is active on
 /// its own path and on each path under it (`aria-current="page"`).
@@ -354,44 +342,6 @@ pub(crate) fn NavLink(#[prop(into)] href: String, #[prop(into)] label: String) -
     });
     view! {
         <SideNavLink href=href active=active>{label}</SideNavLink>
-    }
-}
-
-/// Who am I, which org, which role — the A-0015 whoami display. Follows
-/// the async-view convention (loading → error → value). Consumes the
-/// shell's shared whoami resource.
-#[component]
-fn WhoamiBadge(whoami: LocalResource<Result<api::Whoami, ApiError>>) -> impl IntoView {
-    view! {
-        {move || match whoami.get() {
-            None => view! { <Text dimmed=true size="sm">"…"</Text> }.into_any(),
-            Some(Err(_)) => view! {
-                <Pill color=token::BAD>"whoami unavailable"</Pill>
-            }.into_any(),
-            Some(Ok(me)) => view! {
-                <Group gap="sm">
-                    <Text bright=true size="sm">{me.user.display_name.clone()}</Text>
-                    <Pill color=token::ICE>{me.organization.slug.clone()}</Pill>
-                    <Pill color=token::VIOLET>{me.organization.role.clone()}</Pill>
-                </Group>
-            }.into_any(),
-        }}
-    }
-}
-
-/// Drop the in-memory session; the shell guard (which sees the explicit
-/// sign-out) then redirects to `/login`.
-#[component]
-fn LogoutButton() -> impl IntoView {
-    let auth = use_auth();
-    view! {
-        <Button
-            variant="default"
-            size="xs"
-            on_click=Callback::new(move |_| auth.logout())
-        >
-            "Log out"
-        </Button>
     }
 }
 

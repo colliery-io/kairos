@@ -12,6 +12,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createRepository } from '../helpers/api';
 import { targz } from '../helpers/targz';
+import { userMenuItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -66,7 +67,7 @@ test('pages in the web app: the switches and the links', async ({ page }) => {
 
   await test.step('the nav and the team row link to the docs sites', async () => {
     await page.goto('/boards');
-    await expect(page.getByRole('link', { name: 'Docs sites' })).toHaveAttribute(
+    await expect(await userMenuItem(page, 'Docs sites')).toHaveAttribute(
       'href',
       '/pages/demo/',
     );

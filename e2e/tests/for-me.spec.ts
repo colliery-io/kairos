@@ -82,7 +82,7 @@ test('the For me page shows the work of alice, live', async ({ page }) => {
     });
     // KAIROS-T-0830: the page is about alice, so her card does not name her.
     await expect(card(mine).locator('[data-testid="work-holder"]')).toHaveCount(0);
-    await expect(card(mine).locator('.kairos-card__code')).toHaveAttribute('data-code', mine);
+    await expect(card(mine).locator('.kairos-card__code')).toHaveAttribute('data-copy', mine);
     await expect(card(mine).locator('[data-testid="work-board"]')).toHaveAttribute(
       'data-board',
       'platform-delivery',

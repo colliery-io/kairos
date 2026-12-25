@@ -297,7 +297,7 @@ test('repositories: team panel → board lens → cross-team filing → any repo
     const created = page.locator('article.kairos-card', { hasText: title });
     await expect(created).toBeVisible({ timeout: 10_000 });
     await expect(created.locator('.kairos-card__repo[data-repo="portal-web"]')).toBeVisible();
-    linkedAcross = ((await created.locator('.kairos-card__code').getAttribute('data-code')) ?? '').trim();
+    linkedAcross = ((await created.locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
   });
 
   await test.step('the item page shows a link to a repository of a different team with no warning', async () => {

@@ -47,7 +47,7 @@ const column = (page: Page, name: string, lane: Lane = 'planned'): Locator =>
 /** The code of the card at the bottom of Backlog of the planned lane. */
 async function bottomOfBacklog(page: Page): Promise<string> {
   const bottom = column(page, 'Backlog').locator('article.kairos-card').last();
-  return ((await bottom.locator('.kairos-card__code').getAttribute('data-code')) ?? '').trim();
+  return ((await bottom.locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
 }
 
 test('drag and drop: a card at the bottom of a long column moves with no scroll, and to a different lane', async ({

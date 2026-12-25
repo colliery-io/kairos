@@ -133,9 +133,13 @@ test('an archived item reads, its history reads, and it can be restored', async 
     await expect(
       page.getByRole('button', { name: 'Archive', exact: true }),
     ).toBeDisabled();
+    // KAIROS-T-0836: a page that is read-only shows no Save and no Edit.
     await expect(
       page.getByRole('button', { name: 'Save', exact: true }),
-    ).toBeDisabled();
+    ).toHaveCount(0);
+    await expect(
+      page.locator('.kairos-editor').getByRole('button', { name: 'Edit', exact: true }),
+    ).toHaveCount(0);
     // Nothing to type into: the content renders instead of an editor.
     await expect(page.locator('.kairos-editor__textarea')).toHaveCount(0);
     await expect(

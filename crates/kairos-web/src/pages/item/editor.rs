@@ -78,6 +78,8 @@ pub fn ContentEditor(
             saver
             // KAIROS-T-0323: a ticket is read more than it is changed.
             start_in_preview=true
+            // KAIROS-T-0836: the content reads as a page until Edit.
+            read_first=true
         />
     }
 }

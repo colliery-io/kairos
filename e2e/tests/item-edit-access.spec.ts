@@ -64,7 +64,8 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
     await expect(reason).toContainText(`manage_tasks on the board ${BOARD}`);
     await expect(editor(carol).getByText('Edit', { exact: true })).toHaveCount(0);
     await expect(textarea(carol)).toHaveCount(0);
-    await expect(carol.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    // KAIROS-T-0836: no Save shows for a person who cannot edit.
+    await expect(carol.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
     await expect(carol.getByRole('button', { name: 'Archive', exact: true })).toHaveCount(0);
     await expect(carol.getByRole('button', { name: 'Save metadata' })).toBeDisabled();
     await expect(carol.getByTestId('metadata-read-only-reason')).toContainText(

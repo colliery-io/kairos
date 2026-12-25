@@ -401,8 +401,12 @@
   font-size: var(--fs-xs);
 }
 
-/* The code: a click copies it. */
+/* The code: a click copies it. It is the containing block of its hidden
+   prefix: with none, the prefix is placed against the page, does not
+   scroll with its column, and makes the page as tall as the longest
+   column. */
 .kairos-card__code {
+  position: relative;
   padding: 0;
   border: 0;
   background: none;

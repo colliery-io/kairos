@@ -19,6 +19,7 @@
 //! | `/teams/:slug/docs` | the Docs tab of a team | KAIROS-T-0833 |
 //! | `/teams/:slug/standup` | the stand-up of the team | KAIROS-T-0723 |
 //! | `/standup-groups/:id` | an AdHoc stand-up: a saved group of people | KAIROS-T-0764 |
+//! | `/standups` | the stand-ups of the person: teams and groups | KAIROS-T-0839 |
 //! | `/teams/:slug/pages/*path` | one page of the team | T-0086 |
 //! | `/admin`        | admin overview       | T-0043     |
 //! | `/admin/boards` | board list + create/delete | T-0043 |
@@ -93,6 +94,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("teams/:slug/docs") view=pages::TeamPage/>
                     <Route path=path!("teams/:slug/standup") view=pages::StandupPage/>
                     <Route path=path!("standup-groups/:id") view=pages::StandupGroupPage/>
+                    <Route path=path!("standups") view=pages::StandupsPage/>
                     <Route path=path!("teams/:slug/pages/*path") view=pages::TeamDocPage/>
                     <ParentRoute path=path!("admin") view=pages::AdminPage>
                         <Route path=path!("") view=pages::admin::AdminHomePage/>
@@ -182,6 +184,8 @@ fn Shell() -> impl IntoView {
                     <SideNav>
                         <NavLink href="/" label="For me"/>
                         <pages::LevelBoardsNav/>
+                        // KAIROS-T-0839: the one place that starts a stand-up.
+                        <NavLink href="/standups" label="Stand-ups"/>
                         <MyTeamsNav whoami/>
                         <NavLink href="/teams" label="All teams"/>
                     </SideNav>

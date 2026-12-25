@@ -464,6 +464,22 @@
   margin-top: var(--space-xs);
 }
 
+/* KAIROS-T-0839: a row of the Stand-ups page: the name, then Start. */
+.kairos-standups__row {
+  align-items: center;
+  border-bottom: 1px solid var(--border-soft);
+  display: flex;
+  gap: var(--space-md);
+  justify-content: space-between;
+  padding: var(--space-xs) 0;
+}
+
+.kairos-standups__people {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-xs);
+}
+
 /* KAIROS-T-0834: the one board of For me. Active is first and wide. A
    column with no item is narrow. */
 .kairos-forme .kairos-forme__column--wide {

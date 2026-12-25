@@ -359,10 +359,10 @@ mod watching;
 mod standup;
 pub use standup::StandupPage;
 
-// The AdHoc stand-up at `/standup-groups/:id`, and its section of the
-// "for me" page (KAIROS-T-0764).
+// The AdHoc stand-up at `/standup-groups/:id` (KAIROS-T-0764), and the
+// Stand-ups page at `/standups` (KAIROS-T-0839).
 mod standup_groups;
-pub use standup_groups::StandupGroupPage;
+pub use standup_groups::{StandupGroupPage, StandupsPage};
 
 /// Router fallback.
 #[component]

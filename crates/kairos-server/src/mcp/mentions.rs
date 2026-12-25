@@ -32,6 +32,9 @@ const WORDS: &[(&str, &str)] = &[
     ("fetch_index", "a tool of the kairos-code server"),
     ("module_map", "a tool of the kairos-code server"),
     ("code_search", "a tool of the kairos-code server"),
+    // KAIROS-T-0827: the proxy of the CLI answers this tool itself; the
+    // server does not serve it.
+    ("upload_image", "a tool of kairos mcp-proxy"),
 ];
 
 /// Texts that name a tool or an argument that the check cannot place,

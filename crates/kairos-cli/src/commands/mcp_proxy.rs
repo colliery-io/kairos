@@ -54,6 +54,15 @@
 //! agent does not see why. The proxy serves MCP with no tools: the
 //! instructions of the server give the reason and the commands to run, as
 //! the fallback of `plugin/bin/kairos-code` does. Stderr has the same text.
+//!
+//! KAIROS-T-0827 (KAIROS-A-0091): the proxy has one tool of its own,
+//! `upload_image`. The server cannot read a file of the computer of the
+//! agent, and the bytes of an image must not go through the model. So the
+//! proxy adds the tool to the answer of `tools/list` (the work profile and
+//! the profile `all`), and it answers a call of the tool itself: it reads
+//! the file at `path`, sends it to `POST /api/images` of the deployment
+//! with the credential of the proxy, and gives the markdown of the answer.
+//! Each other call goes to the server as before.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -118,6 +127,12 @@ enum Credential {
 struct Upstream {
     http: reqwest::Client,
     endpoint: String,
+    /// The base URL of the deployment: the endpoint with no `/mcp…`
+    /// (KAIROS-T-0827, for `POST /api/images`).
+    api_base: String,
+    /// True when the proxy adds its own tools to `tools/list`: the work
+    /// profile and the profile `all`.
+    local_tools: bool,
     credential: Credential,
     tenant: Option<String>,
     session: Mutex<Option<String>>,
@@ -458,9 +473,16 @@ impl Upstream {
             .timeout(timeout)
             .build()
             .map_err(|e| CliError::Failure(format!("The CLI cannot make an HTTP client: {e}.")))?;
+        let api_base = endpoint
+            .rsplit_once("/mcp")
+            .map(|(base, _)| base.to_string())
+            .unwrap_or_else(|| endpoint.clone());
+        let local_tools = !endpoint.ends_with("?profile=admin");
         Ok(Upstream {
             http,
             endpoint,
+            api_base,
+            local_tools,
             credential,
             tenant,
             session: Mutex::new(None),
@@ -491,6 +513,18 @@ impl Upstream {
             }
         };
         let id = message.get("id").cloned();
+        // KAIROS-T-0827: the tool of the proxy. The call does not go to the
+        // server.
+        if self.local_tools
+            && let Some(arguments) = upload_call(&message)
+        {
+            return match id {
+                Some(id) => vec![self.upload_image(id, arguments).await],
+                None => Vec::new(),
+            };
+        }
+        let lists_tools =
+            self.local_tools && message.get("method").and_then(Value::as_str) == Some("tools/list");
         let retry = Retry::of(&message);
         let key = request_key(&message).map(str::to_string);
         let read = retry == Retry::Read;
@@ -499,6 +533,7 @@ impl Upstream {
         let mut sent_before = false;
         let failure = loop {
             match self.post(line).await {
+                Ok(lines) if lists_tools => return add_local_tools(lines),
                 Ok(lines) => return lines,
                 Err(Failure::Unavailable { sent, .. })
                     if retry != Retry::None && attempts <= self.backoff.len() =>
@@ -621,6 +656,87 @@ impl Upstream {
         })
     }
 
+    /// Answer a call of `upload_image` (KAIROS-T-0827): read the file,
+    /// send it to `POST /api/images`, and give the markdown. A refusal of
+    /// the arguments, of the file or of the server is a tool error with its
+    /// reason.
+    async fn upload_image(&self, id: Value, arguments: &Value) -> String {
+        let (path, name) = match upload_arguments(arguments) {
+            Ok(arguments) => arguments,
+            Err(refusal) => return tool_result(id, refusal, true),
+        };
+        let path = match project_config::folder_here() {
+            Some(folder) if path.is_relative() => folder.join(path),
+            _ => path,
+        };
+        let (file_name, bytes) = match super::images::read_image_file(&path) {
+            Ok(file) => file,
+            // The form of a refusal of the server: the code, then the text.
+            Err(CliError::Coded { code, text, .. }) => {
+                return tool_result(id, format!("{code}: {text}"), true);
+            }
+            Err(e) => return tool_result(id, e.to_string(), true),
+        };
+        let token = match self.token().await {
+            Ok(token) => token,
+            Err(why) => return tool_result(id, why, true),
+        };
+        let query = kairos_client::types_images::UploadImageQuery {
+            name: Some(name.unwrap_or(file_name)),
+        };
+        let mut request = self
+            .http
+            .post(format!("{}/api/images", self.api_base))
+            .query(&query)
+            .bearer_auth(token)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes);
+        if let Some(tenant) = &self.tenant {
+            request = request.header("X-Tenant", tenant);
+        }
+        let response = match request.send().await {
+            Ok(response) => response,
+            // No connection: the request did not get to the deployment.
+            Err(e) if e.is_connect() => {
+                return tool_result(id, UPLOAD_NOT_SENT.to_string(), true);
+            }
+            // A timeout or a reset: the deployment can have the image
+            // (KAIROS-T-0682: say what is known, not more).
+            Err(_) => return tool_result(id, UPLOAD_UNKNOWN.to_string(), true),
+        };
+        let status = response.status();
+        let Ok(body) = response.text().await else {
+            return tool_result(id, UPLOAD_UNKNOWN.to_string(), true);
+        };
+        if status == reqwest::StatusCode::CREATED {
+            return match serde_json::from_str::<kairos_client::types_images::UploadedImage>(&body) {
+                Ok(image) => tool_result(id, uploaded_text(&image), false),
+                Err(_) => tool_result(
+                    id,
+                    "The deployment stored the image, but the proxy cannot read its answer, so \
+                     it has no markdown to give. Call upload_image again: Kairos deletes the \
+                     first image after 3 days, because no content names it."
+                        .to_string(),
+                    true,
+                ),
+            };
+        }
+        let reason = match serde_json::from_str::<kairos_client::types::ErrorEnvelope>(&body) {
+            // A refusal of the server: it stored nothing.
+            Ok(envelope) if status == reqwest::StatusCode::UNAUTHORIZED => format!(
+                "{}: {} Run `kairos login`, or set {} to an agent key.",
+                envelope.error.code,
+                envelope.error.message,
+                auth::KEY_VARS.join(" or ")
+            ),
+            Ok(envelope) => format!("{}: {}", envelope.error.code, envelope.error.message),
+            // No envelope: a proxy in front of the server answered.
+            Err(_) if unavailable(status) => UPLOAD_UNKNOWN.to_string(),
+            Err(_) => refusal(status, &format!("{}/api/images", self.api_base), &body),
+        };
+        tool_result(id, reason, true)
+    }
+
     /// End the session of the server, when it gave one.
     async fn end(&self) {
         let Some(session) = self.session.lock().await.clone() else {
@@ -637,6 +753,149 @@ impl Upstream {
             .send()
             .await;
     }
+}
+
+/// The message of an upload that did not get to the deployment.
+const UPLOAD_NOT_SENT: &str = "The deployment is unavailable (maybe an upgrade). The upload did \
+     not get to it, so Kairos stored no image. Call upload_image again later.";
+
+/// The message of an upload with no answer: the deployment can have the
+/// image.
+const UPLOAD_UNKNOWN: &str = "The deployment is unavailable or did not answer (maybe an upgrade). \
+     Kairos may or may not have stored the image, and the proxy has no markdown to give. Call \
+     upload_image again later. An image that no content names is deleted after 3 days.";
+
+/// The name of the tool of the proxy (KAIROS-T-0827).
+const UPLOAD_TOOL: &str = "upload_image";
+
+/// The arguments of [`UPLOAD_TOOL`].
+const UPLOAD_ARGUMENTS: [&str; 2] = ["path", "name"];
+
+/// The definition of [`UPLOAD_TOOL`] for `tools/list`.
+fn upload_tool() -> Value {
+    json!({
+        "name": UPLOAD_TOOL,
+        "description": "Upload one image file of this computer to Kairos: a png, jpeg, gif or \
+            webp file of 512 KB at most (no SVG). `path` is the path of the file; give an \
+            absolute path (the proxy does not expand `~`). The proxy reads the file, so send no image bytes. The answer has \
+            the markdown that shows the image: `![name](/images/<id>)`. The upload changes \
+            no item: write that markdown yourself into the content of a task, a document or \
+            an ADR, with `update_item` or `edit_item`. A note, an initiative and a strategy \
+            take no uploaded image. Kairos deletes an image that no content names after 3 \
+            days. `name` sets the alt text (default: the name of the file).",
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "The path of the image file on this computer. A relative \
+                        path is from the folder of the session.",
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The alt text of the markdown. Default: the name of the file.",
+                },
+            },
+            "required": ["path"],
+        },
+    })
+}
+
+/// The arguments of a call of [`UPLOAD_TOOL`], when the message is one.
+fn upload_call(message: &Value) -> Option<&Value> {
+    if message.get("method").and_then(Value::as_str) != Some("tools/call") {
+        return None;
+    }
+    let params = message.get("params")?;
+    if params.get("name").and_then(Value::as_str) != Some(UPLOAD_TOOL) {
+        return None;
+    }
+    Some(params.get("arguments").unwrap_or(&Value::Null))
+}
+
+/// Read the arguments of [`UPLOAD_TOOL`]: the path, and the name when
+/// given. An unknown argument, a missing path and a value that is not text
+/// are refused, and the refusal names the argument.
+fn upload_arguments(arguments: &Value) -> Result<(std::path::PathBuf, Option<String>), String> {
+    let known = UPLOAD_ARGUMENTS.join(", ");
+    let empty = serde_json::Map::new();
+    let map = match arguments {
+        Value::Null => &empty,
+        Value::Object(map) => map,
+        _ => {
+            return Err(format!(
+                "The arguments of upload_image are not an object. Its arguments are: {known}."
+            ));
+        }
+    };
+    if let Some(unknown) = map
+        .keys()
+        .find(|key| !UPLOAD_ARGUMENTS.contains(&key.as_str()))
+    {
+        return Err(format!(
+            "upload_image does not accept the argument `{unknown}`. Its arguments are: {known}."
+        ));
+    }
+    let text = |name: &str| -> Result<Option<String>, String> {
+        match map.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value.clone())),
+            Some(_) => Err(format!(
+                "The argument `{name}` of upload_image must be text that is not empty."
+            )),
+        }
+    };
+    let Some(path) = text("path")? else {
+        return Err(
+            "upload_image needs the argument `path`: the path of the image file.".to_string(),
+        );
+    };
+    Ok((std::path::PathBuf::from(path), text("name")?))
+}
+
+/// The text of a successful upload: the markdown, and what to do with it.
+fn uploaded_text(image: &kairos_client::types_images::UploadedImage) -> String {
+    format!(
+        "Uploaded the image ({}, {} bytes). It is in no item yet.\n\nMarkdown:\n{}\n\nWrite \
+         this markdown into the content of a task, a document or an ADR with `update_item` or \
+         `edit_item`. Kairos deletes an image that no content names after 3 days.",
+        image.content_type, image.size, image.markdown
+    )
+}
+
+/// The answer of a tool call that the proxy made itself.
+fn tool_result(id: Value, text: String, is_error: bool) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": { "content": [{ "type": "text", "text": text }], "isError": is_error },
+    })
+    .to_string()
+}
+
+/// Add the tools of the proxy to each `tools/list` answer in `lines`. A
+/// line that is not such an answer stays as it is. The proxy answers each
+/// call of its tool itself, so its definition takes the place of a tool of
+/// the server with the same name.
+fn add_local_tools(lines: Vec<String>) -> Vec<String> {
+    lines
+        .into_iter()
+        .map(|line| {
+            let Ok(mut message) = serde_json::from_str::<Value>(&line) else {
+                return line;
+            };
+            let Some(tools) = message
+                .pointer_mut("/result/tools")
+                .and_then(Value::as_array_mut)
+            else {
+                return line;
+            };
+            tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some(UPLOAD_TOOL));
+            tools.push(upload_tool());
+            message.to_string()
+        })
+        .collect()
 }
 
 /// True for the statuses of a deployment that is down or that is not
@@ -941,6 +1200,366 @@ mod tests {
 
     fn keyed_call(name: &str, key: &str) -> String {
         json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {"short_code": "ACME-T-0001", "request_key": key}}}).to_string()
+    }
+
+    /// A stub deployment that gives one fixed answer to each request and
+    /// keeps the text of each request (the head and the body).
+    async fn stub_fixed(
+        status: &'static str,
+        body: String,
+    ) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let requests = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let body = body.clone();
+                let requests = requests.clone();
+                tokio::spawn(async move {
+                    let mut data = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        let Ok(n) = socket.read(&mut buf).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        data.extend_from_slice(&buf[..n]);
+                        let text = String::from_utf8_lossy(&data).to_string();
+                        if let Some(end) = text.find("\r\n\r\n") {
+                            let length = text[..end]
+                                .lines()
+                                .find_map(|l| {
+                                    l.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                                })
+                                .unwrap_or(0);
+                            if data.len() >= end + 4 + length {
+                                break;
+                            }
+                        }
+                    }
+                    requests
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&data).to_string());
+                    let answer = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(answer.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        (format!("http://{addr}/mcp"), seen)
+    }
+
+    fn upload(arguments: Value) -> String {
+        json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "upload_image", "arguments": arguments}}).to_string()
+    }
+
+    /// The text and the error flag of a tool answer.
+    fn tool_answer(lines: Vec<String>) -> (String, bool) {
+        let message = answer(lines);
+        assert_eq!(message["id"], 7, "{message}");
+        (
+            message["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_else(|| panic!("no text: {message}"))
+                .to_string(),
+            message["result"]["isError"].as_bool().expect("isError"),
+        )
+    }
+
+    const UPLOADED: &str = r#"{"id":"6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f","url":"/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f","markdown":"![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)","content_type":"image/png","size":12}"#;
+
+    /// KAIROS-T-0827: the proxy reads the file at the path, sends its bytes
+    /// to `POST /api/images` with its credential and its tenant, and gives
+    /// the markdown. No call goes to `/mcp`.
+    #[tokio::test]
+    async fn upload_image_sends_the_file_and_gives_the_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\nBYTES").unwrap();
+        let (endpoint, seen) = stub_fixed("201 Created", UPLOADED.to_string()).await;
+        let mut upstream = proxy(endpoint);
+        upstream.tenant = Some("acme".into());
+
+        let (text, is_error) = tool_answer(
+            upstream
+                .forward(&upload(json!({ "path": path.display().to_string() })))
+                .await,
+        );
+        assert!(!is_error, "{text}");
+        assert!(
+            text.contains("![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)"),
+            "{text}"
+        );
+        assert!(text.contains("update_item"), "{text}");
+        assert!(text.contains("edit_item"), "{text}");
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "one request, and none to /mcp");
+        let request = &seen[0];
+        assert!(
+            request.starts_with("POST /api/images?name=shot.png HTTP/1.1"),
+            "{request}"
+        );
+        let head = request.to_ascii_lowercase();
+        assert!(head.contains("authorization: bearer test-key"), "{request}");
+        assert!(head.contains("x-tenant: acme"), "{request}");
+        assert!(
+            request.ends_with("PNG\r\n\u{1a}\nBYTES"),
+            "the bytes of the file"
+        );
+    }
+
+    /// `name` sets the alt text: it is the name that the server gets.
+    #[tokio::test]
+    async fn upload_image_sends_the_given_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("IMG_0001.png");
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        let (endpoint, seen) = stub_fixed("201 Created", UPLOADED.to_string()).await;
+        let upstream = proxy(endpoint);
+        let (_, is_error) = tool_answer(
+            upstream
+                .forward(&upload(
+                    json!({ "path": path.display().to_string(), "name": "the board" }),
+                ))
+                .await,
+        );
+        assert!(!is_error);
+        assert!(
+            seen.lock().unwrap()[0].starts_with("POST /api/images?name=the+board HTTP/1.1"),
+            "{}",
+            seen.lock().unwrap()[0]
+        );
+    }
+
+    /// A path that does not exist, or that is not a file, is refused and
+    /// named, and nothing goes to the deployment.
+    #[tokio::test]
+    async fn upload_image_refuses_a_path_that_is_not_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (endpoint, seen) = stub_fixed("201 Created", UPLOADED.to_string()).await;
+        let upstream = proxy(endpoint);
+        let missing = dir.path().join("no-such.png").display().to_string();
+        let (text, is_error) =
+            tool_answer(upstream.forward(&upload(json!({ "path": missing }))).await);
+        assert!(is_error);
+        assert!(text.starts_with("VALIDATION: "), "{text}");
+        assert!(
+            text.contains("no-such.png") && text.contains("does not exist"),
+            "{text}"
+        );
+
+        let folder = dir.path().display().to_string();
+        let (text, is_error) =
+            tool_answer(upstream.forward(&upload(json!({ "path": folder }))).await);
+        assert!(is_error);
+        assert!(
+            text.contains(&folder) && text.contains("is not a file"),
+            "{text}"
+        );
+        assert!(seen.lock().unwrap().is_empty(), "no request");
+    }
+
+    /// An unknown argument, a missing path and a path that is not text are
+    /// refused, and the refusal names the argument.
+    #[tokio::test]
+    async fn upload_image_refuses_an_unknown_argument_and_names_it() {
+        let (endpoint, seen) = stub_fixed("201 Created", UPLOADED.to_string()).await;
+        let upstream = proxy(endpoint);
+        let (text, is_error) = tool_answer(
+            upstream
+                .forward(&upload(
+                    json!({ "path": "/tmp/x.png", "file": "/tmp/x.png" }),
+                ))
+                .await,
+        );
+        assert!(is_error);
+        assert!(text.contains("`file`"), "{text}");
+        assert!(text.contains("path, name"), "{text}");
+
+        let (text, is_error) = tool_answer(upstream.forward(&upload(json!({}))).await);
+        assert!(is_error);
+        assert!(text.contains("`path`"), "{text}");
+        let (text, is_error) = tool_answer(upstream.forward(&upload(json!({ "path": 7 }))).await);
+        assert!(is_error);
+        assert!(text.contains("`path`"), "{text}");
+        assert!(seen.lock().unwrap().is_empty(), "no request");
+    }
+
+    /// A refusal of the server (the type, the size) comes back with its
+    /// code and its reason.
+    #[tokio::test]
+    async fn upload_image_gives_the_refusal_of_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drawing.svg");
+        std::fs::write(&path, b"<svg/>").unwrap();
+        let refusal = r#"{"error":{"code":"IMAGE_TYPE","message":"The body is not a png, jpeg, gif or webp image. Kairos reads the type from the first bytes of the file, not from its name. Kairos does not take an SVG file.","details":{"field":"body"}}}"#;
+        let (endpoint, _) = stub_fixed("415 Unsupported Media Type", refusal.to_string()).await;
+        let upstream = proxy(endpoint);
+        let (text, is_error) = tool_answer(
+            upstream
+                .forward(&upload(json!({ "path": path.display().to_string() })))
+                .await,
+        );
+        assert!(is_error);
+        assert!(
+            text.starts_with("IMAGE_TYPE: The body is not a png"),
+            "{text}"
+        );
+        assert!(text.contains("SVG"), "{text}");
+    }
+
+    /// A file over 512 KB is refused by the proxy, with the limit, and it
+    /// is not sent.
+    #[tokio::test]
+    async fn upload_image_refuses_a_file_over_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("large.png");
+        std::fs::write(
+            &path,
+            vec![0u8; kairos_client::types_images::MAX_IMAGE_BYTES + 1],
+        )
+        .unwrap();
+        let (endpoint, seen) = stub_fixed("201 Created", UPLOADED.to_string()).await;
+        let upstream = proxy(endpoint);
+        let (text, is_error) = tool_answer(
+            upstream
+                .forward(&upload(json!({ "path": path.display().to_string() })))
+                .await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("IMAGE_TOO_LARGE: "), "{text}");
+        assert!(
+            text.contains("512 KB") && text.contains("large.png"),
+            "{text}"
+        );
+        assert!(seen.lock().unwrap().is_empty(), "no request");
+    }
+
+    /// The text says what is known about the image: stored or not.
+    #[tokio::test]
+    async fn upload_image_says_what_the_deployment_did() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        let call = upload(json!({ "path": path.display().to_string() }));
+
+        // A 201 that the proxy cannot read: the image is stored.
+        let (endpoint, _) = stub_fixed("201 Created", "not json".to_string()).await;
+        let (text, is_error) = tool_answer(proxy(endpoint).forward(&call).await);
+        assert!(is_error);
+        assert!(text.contains("stored the image"), "{text}");
+        assert!(!text.contains("stored no image"), "{text}");
+
+        // A 503 page of a proxy in front, and a reset: not known.
+        let (endpoint, _) = stub(Stub::Html503).await;
+        let (text, is_error) = tool_answer(proxy(endpoint).forward(&call).await);
+        assert!(is_error);
+        assert!(
+            text.contains("may or may not have stored the image"),
+            "{text}"
+        );
+        let (endpoint, _) = stub(Stub::Reset).await;
+        let (text, _) = tool_answer(proxy(endpoint).forward(&call).await);
+        assert!(
+            text.contains("may or may not have stored the image"),
+            "{text}"
+        );
+
+        // No connection: nothing is stored.
+        let (text, is_error) =
+            tool_answer(proxy("http://127.0.0.1:9/mcp".into()).forward(&call).await);
+        assert!(is_error);
+        assert!(text.contains("stored no image"), "{text}");
+
+        // A 401 says how to sign in.
+        let refusal =
+            r#"{"error":{"code":"UNAUTHORIZED","message":"The token is not valid.","details":{}}}"#;
+        let (endpoint, _) = stub_fixed("401 Unauthorized", refusal.to_string()).await;
+        let (text, is_error) = tool_answer(proxy(endpoint).forward(&call).await);
+        assert!(is_error);
+        assert!(text.starts_with("UNAUTHORIZED: "), "{text}");
+        assert!(text.contains("kairos login"), "{text}");
+    }
+
+    /// A tool of the server with the name of the tool of the proxy: the
+    /// list has the definition of the proxy, one time.
+    #[test]
+    fn the_definition_of_the_proxy_wins() {
+        let listed = r#"{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"upload_image","description":"of the server"},{"name":"get_item"}]}}"#;
+        let lines = add_local_tools(vec![listed.to_string(), "not json".to_string()]);
+        let message: Value = serde_json::from_str(&lines[0]).unwrap();
+        let tools = message["result"]["tools"].as_array().unwrap();
+        let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names, ["get_item", "upload_image"]);
+        assert_ne!(tools[1]["description"], "of the server");
+        assert_eq!(lines[1], "not json");
+    }
+
+    /// `tools/list` of the work profile has the tools of the server and
+    /// `upload_image`. The description says that the agent writes the
+    /// markdown into the content itself. The admin profile does not get it.
+    #[tokio::test]
+    async fn tools_list_has_the_tool_of_the_proxy() {
+        let listed = r#"{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_item","description":"x","inputSchema":{"type":"object"}}]}}"#;
+        let (endpoint, _) = stub_fixed("200 OK", listed.to_string()).await;
+        let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string();
+        let message = answer(proxy(endpoint.clone()).forward(&list).await);
+        let tools = message["result"]["tools"].as_array().expect("tools");
+        let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names, ["get_item", "upload_image"]);
+        let tool = &tools[1];
+        let description = tool["description"].as_str().expect("description");
+        assert!(
+            description.contains("write that markdown yourself into the content"),
+            "{description}"
+        );
+        assert!(
+            description.contains("`update_item` or `edit_item`"),
+            "{description}"
+        );
+        assert!(description.contains("512 KB"), "{description}");
+        assert_eq!(tool["inputSchema"]["required"], json!(["path"]));
+        assert_eq!(tool["inputSchema"]["additionalProperties"], json!(false));
+        let arguments: Vec<&String> = tool["inputSchema"]["properties"]
+            .as_object()
+            .expect("properties")
+            .keys()
+            .collect();
+        assert_eq!(arguments, ["name", "path"]);
+
+        // The admin profile: the answer of the server as it is, and a call
+        // of the tool goes to the server.
+        let admin = proxy(format!("{endpoint}?profile=admin"));
+        assert!(!admin.local_tools);
+        let message = answer(admin.forward(&list).await);
+        assert_eq!(
+            message["result"]["tools"].as_array().expect("tools").len(),
+            1
+        );
+    }
+
+    /// The base URL of the API is the endpoint with no `/mcp`.
+    #[test]
+    fn the_api_base_is_the_deployment() {
+        assert_eq!(
+            proxy("https://kairos.example/mcp".into()).api_base,
+            "https://kairos.example"
+        );
+        assert_eq!(
+            proxy("https://kairos.example/mcp?profile=all".into()).api_base,
+            "https://kairos.example"
+        );
+        assert!(proxy("https://kairos.example/mcp?profile=all".into()).local_tools);
     }
 
     #[test]

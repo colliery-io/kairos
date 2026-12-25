@@ -30,3 +30,5 @@ Everything this skill needs is already in the conversation — stress-testing a 
 
    Finish by telling the user both short codes. Breaking the initiative into tasks is `/kairos:decompose`, when the user is ready.
 
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

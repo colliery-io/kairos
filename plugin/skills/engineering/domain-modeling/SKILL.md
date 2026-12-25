@@ -98,3 +98,5 @@ First apply the bar above. A decision that does not pass gets its lighter home: 
 5. A decision that changes an existing ADR. It changes a part of it: `link_items` with `amends` from the new ADR to the old one, and the new ADR names the part. It replaces all of it: `link_items` with `supersedes` from the new ADR to the old one. The old one stays as it is (KAIROS-A-0069).
 6. Show the short code of the ADR, and write it on the task or the initiative.
 7. A spec or a plan that the decision needs is a document, not an ADR. `promote_note` with `kind: document` makes a draft. When the user agrees with the text, `set_lifecycle` with `lifecycle: published` publishes it. A document is not on a board, so `transition_item` does not move it.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

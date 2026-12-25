@@ -123,3 +123,5 @@ Follow [READER-GRILL.md](../../meta/grilling/READER-GRILL.md) with these roots, 
 2. Give the verdict of step 6, the short code of each document, each statement that waits for a ruling with its owner, and the initiatives in order.
 3. A document starts as a draft. When the user agrees with the text, `set_lifecycle` with `lifecycle: published` publishes it.
 4. Tell the user the column of the strategy. Do not move it.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

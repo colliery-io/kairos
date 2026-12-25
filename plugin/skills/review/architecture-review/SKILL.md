@@ -38,3 +38,5 @@ Do not propose interfaces yet. Ask: "Which of these would you like to explore?"
 When the user picks a candidate, invoke the `grilling` skill and walk its design tree — constraints, dependencies, the shape of the deepened module, what sits behind the seam, which tests survive. The reference's design-it-twice rule binds any interface that crystallizes here.
 
 If the user rejects a candidate for a load-bearing reason, offer to record it — `create_item` with `item_type: adr` — framed as: "Want me to record this as an ADR so future architecture reviews don't re-suggest it?" Skip ephemeral reasons ("not worth it right now") and self-evident ones.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

@@ -28,3 +28,5 @@ The two branches produce very different artifacts — getting this wrong wastes 
 ## When done
 
 The _answer_ is the only thing worth keeping from a prototype. Capture it somewhere durable, along with the question it was answering: on the Kairos item the prototype was serving (`append_note`), or — when the answer is a hard-to-reverse decision worth recording on its own — as a Kairos ADR (`create_item` with `item_type: adr`, linked to that item). When no item is in play, make one (a task on the team board, `create_item`) and write the answer there: a note file next to the prototype is lost with the prototype, and a decision about the system belongs in Kairos, not in the repository (COLLIERY-I-0628). The commit message of the prototype names the item. If the user is around, that capture is a quick conversation; if not, leave the placeholder so they (or you, on the next pass) can fill in the verdict before deleting the prototype.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

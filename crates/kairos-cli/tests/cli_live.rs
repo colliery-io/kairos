@@ -896,4 +896,160 @@ async fn project_config_and_mcp_proxy(base_url: &str, key: &str) {
         .as_str()
         .unwrap_or_default();
     assert!(text.contains("alice@kairos.test"), "{called}");
+
+    // --- KAIROS-T-0827: the tool of the proxy, and `kairos images upload` --
+    // A png of one pixel, an SVG, and a path that is no file, in the folder
+    // of the session.
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    std::fs::write(project.join("shot.png"), PNG).expect("write the png");
+    std::fs::write(
+        project.join("drawing.svg"),
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+    )
+    .expect("write the svg");
+    let is_image_markdown = |text: &str, name: &str| {
+        let Some(rest) = text.strip_prefix(&format!("![{name}](/images/")) else {
+            return false;
+        };
+        rest.strip_suffix(')')
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok() && id.len() == 36)
+    };
+
+    // The list of the proxy has its own tool, with the tools of the server.
+    assert!(names.contains(&"upload_image"), "{names:?}");
+    // A relative path is from the folder of the session.
+    send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+        "params": {"name": "upload_image", "arguments": {"path": "shot.png"}},
+    }))
+    .await;
+    let uploaded = next().await;
+    assert_eq!(uploaded["id"], 4, "{uploaded}");
+    assert_eq!(uploaded["result"]["isError"], false, "{uploaded}");
+    let text = uploaded["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    let markdown = text
+        .lines()
+        .find(|line| line.starts_with("!["))
+        .unwrap_or_else(|| panic!("no markdown in {text:?}"));
+    assert!(is_image_markdown(markdown, "shot.png"), "{markdown}");
+    assert!(text.contains("`update_item` or `edit_item`"), "{text}");
+    // The refusal of the server comes back with its code and its reason.
+    let svg = project.join("drawing.svg").display().to_string();
+    send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+        "params": {"name": "upload_image", "arguments": {"path": svg}},
+    }))
+    .await;
+    let refused = next().await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let text = refused["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.starts_with("IMAGE_TYPE: "), "{text}");
+    // A path that is no file, and an unknown argument, are named.
+    send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+        "params": {"name": "upload_image", "arguments": {"path": "no-such.png"}},
+    }))
+    .await;
+    let refused = next().await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let text = refused["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        text.contains("no-such.png") && text.contains("does not exist"),
+        "{text}"
+    );
+    send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": "upload_image", "arguments": {"path": "shot.png", "file": "x"}},
+    }))
+    .await;
+    let refused = next().await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("`file`"),
+        "{refused}"
+    );
+
+    // The command prints the markdown, and nothing else.
+    let run = async |args: &[&str]| {
+        let output = kairos(args).output().await.expect("kairos images upload");
+        (
+            output.status.code().expect("exit code"),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let (code, stdout, stderr) = run(&["images", "upload", "shot.png"]).await;
+    assert_eq!(code, 0, "{stderr}");
+    assert!(is_image_markdown(stdout.trim_end(), "shot.png"), "{stdout}");
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    // `--name` sets the alt text. `--json` gives the id, the URL and the
+    // markdown.
+    let (code, stdout, stderr) = run(&[
+        "images",
+        "upload",
+        "shot.png",
+        "--name",
+        "the board",
+        "--json",
+    ])
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    let image: serde_json::Value = serde_json::from_str(&stdout).expect("JSON");
+    let id = image["id"].as_str().expect("id");
+    assert_eq!(image["url"], format!("/images/{id}"));
+    assert_eq!(image["markdown"], format!("![the board](/images/{id})"));
+    assert_eq!(image["content_type"], "image/png");
+    assert_eq!(image["size"], PNG.len());
+    // A path that does not exist, and a folder: exit 1, and the path is
+    // named. With --json the error is the envelope.
+    let (code, stdout, stderr) = run(&["images", "upload", "no-such.png"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("no-such.png") && stderr.contains("does not exist"),
+        "{stderr}"
+    );
+    let (code, _, stderr) = run(&["images", "upload", ".", "--json"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    let envelope: serde_json::Value = serde_json::from_str(&stderr).expect("the envelope");
+    assert_eq!(envelope["error"]["code"], "VALIDATION", "{envelope}");
+    assert_eq!(envelope["error"]["details"]["field"], "path", "{envelope}");
+    assert!(
+        envelope["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("is not a file"),
+        "{envelope}"
+    );
+    // The refusal of the server keeps its code and its reason.
+    let (code, _, stderr) = run(&["images", "upload", "drawing.svg", "--json"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    let envelope: serde_json::Value = serde_json::from_str(&stderr).expect("the envelope");
+    assert_eq!(envelope["error"]["code"], "IMAGE_TYPE", "{envelope}");
+    assert!(
+        envelope["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("not a png, jpeg, gif or webp image"),
+        "{envelope}"
+    );
+    // An unknown argument is a usage error (exit 64) that names it.
+    let (code, _, stderr) = run(&["images", "upload", "shot.png", "--nam", "x"]).await;
+    assert_eq!(code, 64, "{stderr}");
+    assert!(stderr.contains("--nam"), "{stderr}");
 }

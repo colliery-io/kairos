@@ -69,3 +69,5 @@ The columns of the board are the same as for each initiative.
 
 - No dataset, run record or result table in Kairos. Give a link.
 - No new note format. A checkpoint and an answer are plain notes.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

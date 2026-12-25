@@ -54,7 +54,7 @@ No check reads the relaxed level. A reviewer can cite a rule.
 | STE-R3 | Keep the facts. Do not remove or add a number, a unit, a qualification or a step to make a sentence short. |
 | STE-R4 | Use the plain word: "use", not "utilize". Do not use idioms. |
 | STE-R5 | Name the actor when you know it. The passive is permitted. |
-| STE-R6 | Let the tense follow the time: past for completed work, present for the state now, future for a plan. |
+| STE-R6 | Let the tense follow the time: past for completed work, present for the state at this time, future for a plan. |
 | STE-R7 | State a doubt one time, where it is a fact. Mark what you did not check. |
 | STE-R8 | Keep code, commands, paths, names and quotes exact. |
 

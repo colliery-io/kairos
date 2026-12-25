@@ -17,8 +17,15 @@ gives them again after a compaction; this hook then covers the sessions
 that start with no wiring.
 The marker carries the version of the rules, so a plugin update with a
 higher RULES_VERSION gives the new text once more (3: the code index line,
-KAIROS-T-0759; 4: the notifications line, KAIROS-T-0761). Markers older than 30
-days are removed.
+KAIROS-T-0759; 4: the notifications line, KAIROS-T-0761; 5: the writing
+card, KAIROS-T-0851). Markers older than 30 days are removed.
+
+After the rules comes the writing card (KAIROS-T-0851, COLLIERY-I-0734): the
+relaxed rules for all text, then the rules of full STE for procedural text,
+from `references/simplified-technical-english.md`. The card serves a session
+in any project, so it names no item code and no term of the Kairos product.
+`test_kairos_rules.py` holds each word pair of the card to the word list of
+`crates/kairos-plain/data`.
 
 The rules cite items. With a `deployment_url` in the wiring (read with
 session_start.wiring: `kairos config show`), each short code in the rules is
@@ -42,7 +49,7 @@ if HERE not in sys.path:
 import git_guard  # noqa: E402  (simple_commands, words_of)
 import session_start  # noqa: E402  (the wiring)
 
-RULES_VERSION = 4
+RULES_VERSION = 5
 
 KAIROS_TOOL = re.compile(r"^mcp__(?:plugin_kairos_)?kairos[A-Za-z0-9_-]*__")
 SESSION_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -58,6 +65,70 @@ RULES = """Kairos rules (once per session, from the kairos plugin):
 - Mark what you did not check as "not checked", in notes and in replies.
 - Code index first (COLLIERY-I-0671): find code with `code_search`, `symbol`, `callers`, `references` and `path` of the `kairos-code` server before you read a file. grep is for literal text only. After you change code, run `kairos index update`.
 - Notifications: while some are unread, each Kairos answer ends with `## Your notifications`. Act on each one, or tell the person about it, then mark it read with `mark_events_read` (`ids`). Do not mark a notification read before you have read it."""
+
+# The STE reference of the plugin: the rules with their IDs.
+REFERENCE = os.path.normpath(
+    os.path.join(HERE, "..", "references", "simplified-technical-english.md")
+)
+
+# The frequent words that the word list does not approve, each with the words
+# to write (KAIROS-T-0851). A word and its replacements are rows of
+# `crates/kairos-plain/data/not-approved-words.tsv`: the test of the card
+# fails when a pair is not there.
+CARD_WORDS = (
+    ("every", ("each", "all")),
+    ("never", ("do not",)),
+    ("create", ("make",)),
+    ("delete", ("remove",)),
+    ("both", ("the two",)),
+    ("another", ("one more", "different")),
+    ("once", ("one time", "when")),
+    ("may", ("can",)),
+    ("would", ("can",)),
+    ("now", ("at this time",)),
+    ("kind", ("type",)),
+    ("way", ("procedure",)),
+    ("reason", ("cause",)),
+)
+
+CARD = """Writing rules (from the kairos plugin):
+All text (the relaxed level, not checked):
+- One idea in each sentence. Aim for 25 words or fewer.
+- One term for one concept. Use the terms of the dictionary and of your project.
+- Keep the facts: do not remove or add a number, a unit, a qualification or a step.
+- Use the plain word. No idioms.
+- Name the actor when you know it.
+- Past for completed work, present for the state at this time, future for a plan.
+- State a doubt one time. Mark what you did not check.
+- Code, commands, paths, names and quotes stay exact.
+Procedural text (full STE, checked): a tutorial, how-to or reference page, an acceptance criterion, an error message, CLI help text, a prompt. Also:
+- One instruction in one sentence, in the imperative, 20 words or fewer. A description: 25 words or fewer. A paragraph: 6 sentences or fewer.
+- Active voice. Simple present, past and future only.
+- Keep each article. No noun cluster of more than 3 words. No chain of -ing words.
+- A condition before the instruction. A warning before the step. Numbered steps when the sequence is important.
+- No contraction, semicolon, dash as punctuation or Latin abbreviation. Digits for numbers.
+- Approved words: {words}.
+- Check before you write: `kairos plain check <file>` for a file, the MCP tool `check_text` for other text. Correct each finding. With no check, say "not checked".
+- The rules with their IDs: {reference}"""
+
+
+def card_words():
+    """The word pairs of the card on one line: `make (not create)`. Two
+    words with the same replacement share an entry: `can (not may, not
+    would)`."""
+    grouped = {}
+    for word, instead in CARD_WORDS:
+        grouped.setdefault(" or ".join(instead), []).append(word)
+    return ", ".join(
+        f"{instead} ({', '.join(f'not {word}' for word in words)})"
+        for instead, words in grouped.items()
+    )
+
+
+def card():
+    """The writing card (pure; testable)."""
+    return CARD.format(words=card_words(), reference=REFERENCE)
+
 
 CITE_WITH_URL = (
     "Cite every item as a link: `{url}/items/<CODE>`, for example {example}. "
@@ -110,14 +181,20 @@ def linkify(text, url):
     return SHORT_CODE.sub(lambda match: f"{url}/items/{match.group(1)}", text)
 
 
-def build_context(url):
-    """The rules text for a deployment url, or for none (pure; testable)."""
+def build_rules(url):
+    """The Kairos rules for a deployment url, or for none (pure; testable)."""
     url = (url or "").rstrip("/")
     if url:
         cite = CITE_WITH_URL.format(url=url, example=f"{url}/items/COLLIERY-I-0627")
     else:
         cite = CITE_BARE
     return linkify(RULES.format(cite=cite), url)
+
+
+def build_context(url):
+    """The rules text, then the writing card (pure; testable). The session
+    start, the first Kairos tool call and a compaction give this text."""
+    return f"{build_rules(url)}\n\n{card()}"
 
 
 def runs_kairos(command):

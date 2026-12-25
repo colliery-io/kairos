@@ -140,3 +140,224 @@ pub fn delete_bytes(conn: &mut PgConnection, id: Uuid) -> Result<(), DieselError
         .execute(conn)?;
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// The delete of the images that are not in use (KAIROS-T-0824)
+// ---------------------------------------------------------------------------
+
+/// An image that a sweep or a purge removed: its row is gone, and its bytes
+/// in `image_bytes` with it. The bytes of another backend are still there,
+/// and a row of `image_removals` says so ([`pending_removals`]).
+#[derive(Debug, Clone, PartialEq, Eq, QueryableByName)]
+pub struct RemovedImage {
+    #[diesel(sql_type = SqlUuid)]
+    pub id: Uuid,
+    /// [`POSTGRES`] or [`OBJECT_STORE`].
+    #[diesel(sql_type = Text)]
+    pub backend: String,
+}
+
+#[derive(QueryableByName)]
+struct Locked {
+    #[diesel(sql_type = Text)]
+    backend: String,
+    #[diesel(sql_type = Timestamptz)]
+    idle_since: DateTime<Utc>,
+}
+
+#[derive(QueryableByName)]
+struct InUse {
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    used: bool,
+}
+
+#[derive(QueryableByName)]
+struct ImageId {
+    #[diesel(sql_type = SqlUuid)]
+    id: Uuid,
+}
+
+/// Delete the image `id` when it is not in use (KAIROS-A-0091 rules 7 and
+/// 8). With `idle_before`, also only when its last use (or its upload, for
+/// an image that no content named) is before that time. `None`: the image
+/// stays, or there is no such image.
+///
+/// A write of content can put the image back at the same time. So the
+/// order is: lock the row of the image (`FOR UPDATE`), then read its uses
+/// in a NEW statement, then delete. The trigger of a write reads the image
+/// `FOR KEY SHARE` before it adds a use, so one of the two waits for the
+/// other: a write that came first has its use committed before the read
+/// here, and a write that comes second finds no image. A single
+/// `DELETE … WHERE NOT EXISTS` does not do this: it reads the uses before
+/// it waits for the lock.
+///
+/// The row goes first, and the bytes of a backend other than Postgres go
+/// later: the same transaction writes a row of `image_removals`, and the
+/// pass `image-sweep` deletes the bytes and then that row. With the bytes
+/// first, a write that puts the image back between the two steps would
+/// leave an image with no bytes.
+pub fn delete_if_unused(
+    conn: &mut PgConnection,
+    id: Uuid,
+    idle_before: Option<DateTime<Utc>>,
+) -> Result<Option<RemovedImage>, DieselError> {
+    conn.transaction(|conn| {
+        let locked: Option<Locked> = sql_query(
+            "SELECT backend, coalesce(last_used_at, uploaded_at) AS idle_since \
+               FROM images WHERE id = $1 FOR UPDATE",
+        )
+        .bind::<SqlUuid, _>(id)
+        .get_result(conn)
+        .optional()?;
+        let Some(locked) = locked else {
+            return Ok(None);
+        };
+        if idle_before.is_some_and(|before| locked.idle_since >= before) {
+            return Ok(None);
+        }
+        let in_use: InUse =
+            sql_query("SELECT EXISTS (SELECT 1 FROM image_uses WHERE image_id = $1) AS used")
+                .bind::<SqlUuid, _>(id)
+                .get_result(conn)?;
+        if in_use.used {
+            return Ok(None);
+        }
+        // `image_bytes` goes with the row (ON DELETE CASCADE).
+        delete(conn, id)?;
+        if locked.backend != POSTGRES {
+            sql_query(
+                "INSERT INTO image_removals (image_id, backend) VALUES ($1, $2) \
+                 ON CONFLICT (image_id) DO NOTHING",
+            )
+            .bind::<SqlUuid, _>(id)
+            .bind::<Text, _>(&locked.backend)
+            .execute(conn)?;
+        }
+        Ok(Some(RemovedImage {
+            id,
+            backend: locked.backend,
+        }))
+    })
+}
+
+/// The images that the current content of the item names.
+pub fn used_by_item(conn: &mut PgConnection, item_id: Uuid) -> Result<Vec<Uuid>, DieselError> {
+    let rows: Vec<ImageId> =
+        sql_query("SELECT image_id AS id FROM image_uses WHERE item_id = $1 ORDER BY image_id")
+            .bind::<SqlUuid, _>(item_id)
+            .load(conn)?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
+}
+
+/// Delete each image of the tenant of the connection that is not in use and
+/// whose last use (or upload) is before `idle_before`. Each image is a
+/// transaction of its own ([`delete_if_unused`]), so a failure keeps the
+/// images that the run removed before it. `progress` runs for each image.
+/// Returns the number of images that it removed.
+pub fn sweep_unused(
+    conn: &mut PgConnection,
+    idle_before: DateTime<Utc>,
+    progress: &mut dyn FnMut(),
+) -> Result<u64, DieselError> {
+    let candidates: Vec<ImageId> = sql_query(
+        "SELECT i.id FROM images i \
+          WHERE coalesce(i.last_used_at, i.uploaded_at) < $1 \
+            AND NOT EXISTS (SELECT 1 FROM image_uses u WHERE u.image_id = i.id) \
+          ORDER BY i.id",
+    )
+    .bind::<Timestamptz, _>(idle_before)
+    .load(conn)?;
+    let mut removed = 0;
+    for candidate in candidates {
+        progress();
+        if delete_if_unused(conn, candidate.id, Some(idle_before))?.is_some() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+/// The removed images of the tenant of the connection whose bytes a
+/// backend other than Postgres still holds, oldest first.
+pub fn pending_removals(conn: &mut PgConnection) -> Result<Vec<RemovedImage>, DieselError> {
+    sql_query("SELECT image_id AS id, backend FROM image_removals ORDER BY removed_at, image_id")
+        .load(conn)
+}
+
+/// The bytes of the removed image `id` are gone from its backend: forget
+/// it.
+pub fn clear_removal(conn: &mut PgConnection, id: Uuid) -> Result<(), DieselError> {
+    sql_query("DELETE FROM image_removals WHERE image_id = $1")
+        .bind::<SqlUuid, _>(id)
+        .execute(conn)?;
+    Ok(())
+}
+
+/// What one run of [`sweep_pass`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SweepOutcome {
+    /// The images that the run removed, in each tenant.
+    pub removed: u64,
+    /// For each tenant with some: the removed images whose bytes a backend
+    /// other than Postgres still holds. From this run, from a purge, and
+    /// from an earlier run whose backend failed.
+    pub pending: Vec<(String, Vec<RemovedImage>)>,
+    /// The tenants whose sweep failed, each with the error. The other
+    /// tenants are done.
+    pub failed: Vec<(String, String)>,
+}
+
+/// The sweep of each tenant (KAIROS-T-0824): [`sweep_unused`] with
+/// `idle_before` = `now` minus `days` days, in the schema of each tenant,
+/// then [`pending_removals`]. A tenant that fails (a schema that did not
+/// migrate) does not stop the tenants after it: [`SweepOutcome::failed`]
+/// names it.
+pub fn sweep_pass(
+    conn: &mut PgConnection,
+    now: DateTime<Utc>,
+    days: i64,
+    progress: &mut dyn FnMut(),
+) -> Result<SweepOutcome, crate::tenant::TenantError> {
+    let idle_before = now - chrono::Duration::days(days);
+    let mut outcome = SweepOutcome::default();
+    for tenant_info in crate::tenant::list_tenants(conn)? {
+        progress();
+        if !tenant_info.schema_exists {
+            continue;
+        }
+        let schema = crate::tenant::tenant_schema_name(&tenant_info.slug);
+        sql_query(format!("SET search_path TO \"{schema}\"")).execute(conn)?;
+        let result = sweep_unused(conn, idle_before, progress)
+            .and_then(|removed| Ok((removed, pending_removals(conn)?)));
+        let reset = sql_query("SET search_path TO DEFAULT").execute(conn);
+        match result {
+            Ok((removed, pending)) => {
+                outcome.removed += removed;
+                if !pending.is_empty() {
+                    outcome.pending.push((tenant_info.slug.clone(), pending));
+                }
+            }
+            Err(e) => outcome
+                .failed
+                .push((tenant_info.slug.clone(), e.to_string())),
+        }
+        reset?;
+    }
+    Ok(outcome)
+}
+
+/// Forget the removed images `ids` of the tenant `slug`: their bytes are
+/// gone from their backend ([`clear_removal`] for each).
+pub fn clear_removals(
+    conn: &mut PgConnection,
+    slug: &str,
+    ids: &[Uuid],
+) -> Result<(), DieselError> {
+    let schema = crate::tenant::tenant_schema_name(slug);
+    sql_query(format!("SET search_path TO \"{schema}\"")).execute(conn)?;
+    let result = ids.iter().try_for_each(|id| clear_removal(conn, *id));
+    let reset = sql_query("SET search_path TO DEFAULT").execute(conn);
+    result?;
+    reset?;
+    Ok(())
+}

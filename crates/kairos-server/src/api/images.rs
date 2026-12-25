@@ -70,7 +70,7 @@ pub(crate) fn read_router() -> Router<AppState> {
 
 /// The store of the images of this server.
 fn store(state: &AppState) -> ImageStore {
-    ImageStore::postgres(state.blocking.clone())
+    ImageStore::of(state)
 }
 
 /// An image in the OpenAPI document: the bytes of a png, jpeg, gif or webp

@@ -1180,6 +1180,22 @@ async fn start_background(state: &AppState, retention: kairos_core::retention::R
     {
         tracing::error!(error = ?e, "issue sync: the first run of the pass was not added");
     }
+    // KAIROS-T-0824: the sweep of the images that are not in use.
+    if role.runs_pass(crate::periodic::IMAGE_SWEEP)
+        && let Err(e) = state
+            .jobs
+            .add_periodic(
+                crate::periodic::IMAGE_SWEEP,
+                crate::periodic::IMAGE_SWEEP_INTERVAL,
+                crate::periodic::image_sweep_pass(
+                    state.config.database_url.clone(),
+                    crate::image_store::ImageStore::of(state),
+                ),
+            )
+            .await
+    {
+        tracing::error!(error = ?e, "image sweep: the first run of the pass was not added");
+    }
     // KAIROS-T-0366, KAIROS-T-0376: retention is a periodic job. The queue
     // gives each run to one server, and each run adds the next.
     if !role.runs_pass(crate::periodic::RETENTION) {

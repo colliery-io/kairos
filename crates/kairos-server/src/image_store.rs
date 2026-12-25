@@ -103,6 +103,55 @@ impl ImageStore {
         }
     }
 
+    /// The store of this server.
+    pub fn of(state: &crate::app::AppState) -> Self {
+        ImageStore::postgres(state.blocking.clone())
+    }
+
+    /// A store with `backends`. The first takes the new images; a read
+    /// looks in each of them, by the name in the row of the image.
+    ///
+    /// # Panics
+    ///
+    /// When `backends` is empty.
+    pub fn with_backends(backends: Vec<Arc<dyn ImageBackend>>) -> Self {
+        assert!(!backends.is_empty(), "an image store has a backend");
+        ImageStore { backends }
+    }
+
+    /// Delete, in its backend, the bytes of each removed image of the
+    /// tenant (`image_removals`: KAIROS-T-0824). Returns the ids whose bytes
+    /// are gone now, for [`kairos_db::images::clear_removals`]. An image
+    /// whose backend failed, or whose backend this server does not have, is
+    /// logged and is not in the result: the next run tries again.
+    pub async fn delete_removed(
+        &self,
+        tenant: &str,
+        removed: &[kairos_db::images::RemovedImage],
+    ) -> Vec<Uuid> {
+        let mut done = Vec::new();
+        for image in removed {
+            let deleted = match self.named(&image.backend) {
+                Some(backend) => backend
+                    .delete(tenant, image.id)
+                    .await
+                    .map_err(|e| e.message),
+                None => Err("this server does not have the backend".to_string()),
+            };
+            match deleted {
+                Ok(()) => done.push(image.id),
+                Err(reason) => tracing::warn!(
+                    image = %image.id,
+                    tenant,
+                    backend = %image.backend,
+                    reason,
+                    "the bytes of a removed image are still in its backend"
+                ),
+            }
+        }
+        done
+    }
+
     /// The backend of a new image.
     pub fn for_new(&self) -> &dyn ImageBackend {
         self.backends[0].as_ref()

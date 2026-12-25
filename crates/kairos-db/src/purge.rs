@@ -26,7 +26,11 @@
 //! - its forge intake row (`forge_issue_intake`, KAIROS-T-0570). Intake
 //!   makes nothing for an issue that has a row, so with the row kept, the
 //!   issue of a purged task could never be imported again;
-//! - the notifications about it (`notifications`, KAIROS-T-0381).
+//! - the notifications about it (`notifications`, KAIROS-T-0381);
+//! - the images that only its content names (`images`, `image_bytes`,
+//!   KAIROS-T-0824, KAIROS-A-0091 rule 8). An image that another item
+//!   names stays. The bytes that a backend other than Postgres holds go in
+//!   the next run of the pass `image-sweep` (`image_removals`).
 //!
 //! A purge of a task that blocks (live, and not done) frees the items that
 //! it blocks (KAIROS-T-0568): each one gets `blocker_cleared` and, with no
@@ -77,6 +81,9 @@ pub enum PurgeError {
 pub struct Purged {
     pub short_code: String,
     pub title: String,
+    /// The number of images that only this task used (KAIROS-T-0824,
+    /// KAIROS-A-0091 rule 8): the purge removed them.
+    pub images: usize,
 }
 
 /// Delete a task for good (module docs). The task can be live or
@@ -148,7 +155,18 @@ pub fn purge_task(
                 .filter(crate::schema::task_cancellations::task_id.eq(task_id)),
         )
         .execute(conn)?;
+        // KAIROS-T-0824: the images of the content of the task. The delete
+        // of the row removes its uses (the trigger of KAIROS-T-0823). An
+        // image that no other item names goes now; an image that another
+        // item names stays.
+        let images = crate::images::used_by_item(conn, task_id)?;
         diesel::delete(tasks::table.filter(tasks::id.eq(task_id))).execute(conn)?;
+        let mut removed_images = 0;
+        for image in images {
+            if crate::images::delete_if_unused(conn, image, None)?.is_some() {
+                removed_images += 1;
+            }
+        }
         // Its vectors and its mark for the embedding sweep (KAIROS-T-0743).
         // After the other deletes, so that no later write marks it again.
         crate::embeddings::forget_item(conn, task_id)?;
@@ -168,6 +186,10 @@ pub fn purge_task(
                 details: format!("short_code:{short_code} title:{title}"),
             })
             .execute(conn)?;
-        Ok(Purged { short_code, title })
+        Ok(Purged {
+            short_code,
+            title,
+            images: removed_images,
+        })
     })
 }

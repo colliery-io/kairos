@@ -53,6 +53,9 @@ pub const ISSUE_SYNC: &str = "issue-sync";
 /// or whose check is stale (KAIROS-T-0731).
 pub const SECTION_CHECKS: &str = "section-checks";
 
+/// The sweep of the images that are not in use (KAIROS-T-0824).
+pub const IMAGE_SWEEP: &str = "image-sweep";
+
 /// The dedupe key of the runs of the pass `pass`.
 pub fn key(pass: &str) -> String {
     format!("periodic:{pass}")
@@ -462,4 +465,114 @@ fn section_checks_run(database_url: &str, handle: &JobHandle) -> Result<(), JobE
         );
     }
     Ok(())
+}
+
+/// How often the sweep of the images runs (KAIROS-T-0824). An image goes
+/// after days, so one hour is soon enough.
+pub const IMAGE_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// The sweep of the images that are not in use (KAIROS-T-0824,
+/// KAIROS-A-0091 rule 8): [`image_sweep_run`] with the time of the run. A
+/// failed pass is tried again.
+pub fn image_sweep_pass(database_url: String, store: crate::image_store::ImageStore) -> PassFn {
+    Arc::new(move |handle: JobHandle| {
+        let (url, store) = (database_url.clone(), store.clone());
+        Box::pin(async move {
+            image_sweep_run(url, store, chrono::Utc::now(), Some(handle))
+                .await
+                .map(|_| ())
+        })
+    })
+}
+
+/// One run of the sweep of the images.
+///
+/// 1. On a connection of its own, [`kairos_db::images::sweep_pass`]
+///    deletes, in each tenant, each image that is not in use and whose last
+///    use (or upload) is more than
+///    [`kairos_core::image_type::UNUSED_IMAGE_DAYS`] days before `now`. The
+///    rows go, with the bytes that Postgres holds.
+/// 2. The store deletes the bytes that another backend holds, for each
+///    removed image that `image_removals` names: those of this run, of a
+///    purge, and of an earlier run whose backend failed.
+/// 3. The rows of `image_removals` whose bytes are gone are deleted.
+///
+/// Logs and returns the number of images that step 1 removed. A tenant
+/// whose sweep failed makes the run fail after the other tenants are done,
+/// so the queue tries the pass again.
+pub async fn image_sweep_run(
+    database_url: String,
+    store: crate::image_store::ImageStore,
+    now: chrono::DateTime<chrono::Utc>,
+    handle: Option<JobHandle>,
+) -> Result<u64, JobError> {
+    let days = kairos_core::image_type::UNUSED_IMAGE_DAYS;
+    let connect = |url: &str| {
+        kairos_db::establish_migration_connection(url).map_err(|e| {
+            tracing::error!(error = %e, "image sweep: the pass cannot connect to the database");
+            JobError::retry(format!(
+                "The image-sweep pass cannot connect to the database: {e}"
+            ))
+        })
+    };
+    let stopped = |e| JobError::retry(format!("The image-sweep pass stopped: {e}"));
+
+    let url = database_url.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        let mut conn = connect(&url)?;
+        kairos_db::images::sweep_pass(&mut conn, now, days, &mut || {
+            if let Some(handle) = &handle {
+                handle.progress();
+            }
+        })
+        .map_err(|e| {
+            tracing::error!(error = %e, "image sweep: the pass failed");
+            JobError::retry(format!("The image-sweep pass failed: {e}"))
+        })
+    })
+    .await
+    .map_err(stopped)??;
+
+    let mut bytes_deleted = 0;
+    let mut bytes_left = 0;
+    let mut cleared = Vec::new();
+    for (tenant, pending) in &outcome.pending {
+        let done = store.delete_removed(tenant, pending).await;
+        bytes_deleted += done.len();
+        bytes_left += pending.len() - done.len();
+        if !done.is_empty() {
+            cleared.push((tenant.clone(), done));
+        }
+    }
+    if !cleared.is_empty() {
+        tokio::task::spawn_blocking(move || {
+            let mut conn = connect(&database_url)?;
+            for (tenant, ids) in &cleared {
+                kairos_db::images::clear_removals(&mut conn, tenant, ids).map_err(|e| {
+                    tracing::error!(error = %e, tenant, "image sweep: a removal was not cleared");
+                    JobError::retry(format!("The image-sweep pass failed: {e}"))
+                })?;
+            }
+            Ok::<(), JobError>(())
+        })
+        .await
+        .map_err(stopped)??;
+    }
+    tracing::info!(
+        removed = outcome.removed,
+        bytes_deleted,
+        bytes_left,
+        days,
+        "image sweep: pass done"
+    );
+    if let Some((tenant, error)) = outcome.failed.first() {
+        for (tenant, error) in &outcome.failed {
+            tracing::error!(tenant, error, "image sweep: the sweep of a tenant failed");
+        }
+        return Err(JobError::retry(format!(
+            "The image-sweep pass failed for {} tenant(s). The first is {tenant}: {error}",
+            outcome.failed.len()
+        )));
+    }
+    Ok(outcome.removed)
 }

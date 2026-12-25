@@ -483,6 +483,17 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
         .call_refused("update_item", write(&widget_code, widget, 1))
         .await;
     assert!(text.contains("STE-V1: \"widget\""), "{text}");
+    // KAIROS-T-0848: `check_text` reads the same dictionary. "widget" is in
+    // no list, so it is a finding only with `unknown_words`.
+    let check = |unknown_words: bool| json!({ "text": "Write the widget.", "unknown_words": unknown_words });
+    let text = mcp.call_ok("check_text", check(false)).await;
+    assert!(text.contains("No finding."), "{text}");
+    let text = mcp.call_ok("check_text", check(true)).await;
+    assert!(
+        text.contains("- line 1, column 11, STE-V1: \"widget\"."),
+        "{text}"
+    );
+    assert!(text.contains("the 0 terms of the dictionary"), "{text}");
     let dictionary = |board: &str| {
         json!({
             "item_type": "document",
@@ -510,6 +521,10 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
     .await;
     mcp.call_ok("update_item", write(&widget_code, widget, 1))
         .await;
+    // KAIROS-T-0848: the term of the dictionary is not a finding now.
+    let text = mcp.call_ok("check_text", check(true)).await;
+    assert!(text.contains("No finding."), "{text}");
+    assert!(text.contains("the 1 term of the dictionary"), "{text}");
 
     // 13. An `ears` section (KAIROS-T-0732): the template takes the type, a
     // requirement that fits no frame is refused with its rule and the

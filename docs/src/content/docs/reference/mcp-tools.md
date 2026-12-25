@@ -3,8 +3,8 @@ title: "MCP tools"
 ---
 
 Kairos serves the Model Context Protocol at `/mcp`. The surface is exactly
-eighty-four tools. A drift gate in the test suite
-asserts that `tools/list` returns these eighty-four and no others. The same
+eighty-five tools. A drift gate in the test suite
+asserts that `tools/list` returns these eighty-five and no others. The same
 gate asserts that this page has one section for each tool.
 
 The promise is for one release: this page agrees with `tools/list`. The count
@@ -22,7 +22,7 @@ organization.
 
 | URL | Profile | Tools |
 |---|---|---|
-| `/mcp` or `/mcp?profile=work` | work (the default) | The work on items, the repository directory and code index builds, the members, claims, notifications, notices and watches, the scales and templates, board flow, dispatch rules and team pages to read: 52 tools. |
+| `/mcp` or `/mcp?profile=work` | work (the default) | The work on items, the repository directory and code index builds, the members, claims, notifications, notices and watches, the scales and templates, the plain-language check of a text, board flow, dispatch rules and team pages to read: 53 tools. |
 | `/mcp?profile=admin` | admin | Teams, boards, columns and transitions, grants, metadata definitions and templates, the writes of dispatch rules and webhook targets, agent triage, the writes of team pages, org read tokens, the delete of repositories, purge, the count of the refusals: the other 32 tools. |
 | `/mcp?profile=all` | all | Each tool. |
 
@@ -50,7 +50,8 @@ The work tools:
   `list_watches`;
   `get_events`, `mark_events_read`, `send_notice`;
 - people: `list_members`;
-- scales and templates: `list_metadata_definitions`, `list_templates`;
+- scales, templates and the plain-language check: `list_metadata_definitions`,
+  `list_templates`, `check_text`;
 - team pages, to read: `team_pages`;
 - the flow of a board and its dispatch rules, to read: `board_flow`,
   `list_dispatch_rules`;
@@ -1065,6 +1066,56 @@ flag.
 REST: `GET /api/templates` and `GET /api/templates/{id}`.
 
 Refuses: `NOT_FOUND` for a `slug` that names no template.
+
+### `check_text`
+
+Checks a text against the plain-language rules before you write it to an
+item (KAIROS-T-0848). The tool writes nothing. `kairos plain check` gives
+the same findings for a file.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `text` | string | yes | none | The text: markdown prose. With `kind: error`, the texts of errors, 1 on each line. 262144 bytes at most. |
+| `kind` | string | no | `instruction` | `instruction`, `description` or `error`. It sets the rules. |
+| `unknown_words` | boolean | no | `false` | Also report each word that is in no list. |
+
+The kind sets the rules:
+
+| Kind | Use it for | The rules |
+|---|---|---|
+| `instruction` | An acceptance criterion, a step of a procedure. | A sentence has 20 words or fewer (STE-S2). |
+| `description` | A reference text. | A sentence has 25 words or fewer (STE-S3). |
+| `error` | The texts of errors. | Each line is 1 text. STE-C1 to STE-C7 apply. |
+
+The rules are those of the plain-language check of a `plain` section. See
+[Typed sections on an MCP write](#typed-sections-on-an-mcp-write). For
+markdown prose, the tool does not check code, headings, tables and quotes.
+
+The vocabulary (STE-V1) has 2 cases:
+
+- The word list gives a replacement for the word. The tool reports the
+  word and names the replacement. If the word is a term of your project,
+  add it to the dictionary of the organization.
+- The word is in no list. The tool reports the word only with
+  `unknown_words: true`.
+
+A term of the dictionary of the organization is not a finding.
+
+```
+# Check of the text (instruction)
+
+2 findings. Correct each one, then call the tool again.
+- line 1, column 1, STE-V1: "Utilize". "Utilize" is not in the vocabulary. Write "use", not "Utilize". If "Utilize" is a term of your project, add it to the dictionary.
+- line 1, column 20, STE-C4: ";". Semicolon. Write two sentences.
+
+The vocabulary is the word list and the 0 terms of the dictionary of the organization. The check did not report the words that are in no list: send `unknown_words: true` to get them.
+```
+
+REST: none. The CLI command is `kairos plain check`.
+
+Refuses: `VALIDATION` for a `kind` that is not a kind of text, with the
+kinds in `details.allowed`. `VALIDATION` for a text of more than 262144
+bytes.
 
 ## Searching
 

@@ -23,7 +23,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dragTo } from '../helpers/drag';
 import { mintToken } from '../helpers/auth';
-import { logOut, userMenuItem } from '../helpers/shell';
+import { logOut, userMenuItem, openUserMenu, closeUserMenu } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -50,7 +50,10 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     await page.goto('/boards');
     const header = page.locator('.cl-appshell__header');
     await expect(header.getByText('bob', { exact: true })).toBeVisible();
-    await expect(header.locator('.cl-pill', { hasText: 'member' })).toBeVisible();
+    // KAIROS-T-0831: the role is in the user menu.
+    await openUserMenu(page);
+    await expect(header.locator('[data-testid="whoami"]')).toContainText('member');
+    await closeUserMenu(page);
   });
 
   // 1b. Reload survives (KAIROS-T-0071): the stored refresh token restores

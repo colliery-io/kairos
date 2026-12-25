@@ -31,7 +31,7 @@ import {
   getTask,
   patchTask,
 } from '../helpers/api';
-import { logOut } from '../helpers/shell';
+import { logOut, openUserMenu, closeUserMenu } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -71,8 +71,10 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await page.goto('/boards');
     const header = page.locator('.cl-appshell__header');
     await expect(header.getByText('alice', { exact: true })).toBeVisible();
-    await expect(header.locator('.cl-pill', { hasText: 'demo' })).toBeVisible();
-    await expect(header.locator('.cl-pill', { hasText: 'admin' })).toBeVisible();
+    // KAIROS-T-0831: the organization and the role are in the user menu.
+    await openUserMenu(page);
+    await expect(header.locator('[data-testid="whoami"]')).toContainText('demo · admin');
+    await closeUserMenu(page);
   });
 
   // 2. Board list renders the seeded boards --------------------------------

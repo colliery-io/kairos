@@ -19,6 +19,7 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard } from '../helpers/api';
+import { shellIsReady } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -78,6 +79,9 @@ test('the item page stays mounted and loads lists on open', async ({ page }) => 
   const code: string = task.short_code;
 
   await login(page);
+  // KAIROS-T-0831: the shell reads the boards once for each tab, for its
+  // nav links. The count starts after that read.
+  await shellIsReady(page);
   const reads = recordReads(page);
   let sockets = 0;
   page.on('websocket', () => {

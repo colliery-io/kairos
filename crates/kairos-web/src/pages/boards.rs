@@ -36,8 +36,10 @@ use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{query_signal_with_options, use_params_map};
 
-use super::copy_link;
+use super::card::{CardAge, CardCode, CardWho};
+use super::item::api::Family;
 use super::item::code_picker::CodePicker;
+use super::level_mark::LevelMark;
 use super::repositories;
 use crate::auth::use_auth;
 use data::EntityKind;
@@ -64,15 +66,6 @@ fn level_color(level: &str) -> &'static str {
         "delivery" => token::TEAL,
         "adr" => token::GOLD,
         _ => token::SKIP,
-    }
-}
-
-fn kind_color(kind: EntityKind) -> &'static str {
-    match kind {
-        EntityKind::Strategy => token::VIOLET,
-        EntityKind::Initiative => token::ICE,
-        EntityKind::Task => token::TEAL,
-        EntityKind::Adr => token::GOLD,
     }
 }
 
@@ -1056,6 +1049,11 @@ struct CardModel {
     /// Blocked-by/blocks counts — `Some` only with live blocks edges
     /// (KAIROS-T-0091).
     blocks: Option<data::BlocksCounts>,
+    /// The full days in the column (KAIROS-T-0649): the age of the card.
+    days: Option<i64>,
+    /// The board has tasks of more than one repository (KAIROS-T-0830):
+    /// only then does a card name its repository.
+    many_repositories: bool,
     key: CardKey,
 }
 
@@ -1128,6 +1126,18 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             .map(|teams| teams.iter().map(|team| team.slug.clone()).collect())
             .unwrap_or_default()
     };
+    // KAIROS-T-0830: a card names its repository only when the board has
+    // tasks of more than one. The lens filters the cards later, so this
+    // reads the full board.
+    let many_repositories = view
+        .items
+        .columns
+        .iter()
+        .flat_map(|group| group.tasks.iter())
+        .filter_map(|task| task.repository.as_ref().map(|r| r.slug.as_str()))
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+        > 1;
     let card =
         |kind: EntityKind,
          (short_code, version, column_id): (&str, i32, &str),
@@ -1147,8 +1157,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             meta.extend(priority.map(priority_pill));
             // KAIROS-T-0649: the days in the column and the notes count.
             let days = entered.and_then(|at| days_in_column(at, now));
-            meta.extend(days.and_then(days_pill).map(|pill| (pill, token::MUTED)));
-            meta.extend(notes.and_then(notes_pill).map(|pill| (pill, token::MUTED)));
+            // KAIROS-T-0830: the age is on the quiet line of the card, and
+            // the notes count is not on the card.
             let extras = CardExtras {
                 work_class: work_class.as_deref(),
                 repository: repository.as_deref(),
@@ -1182,6 +1192,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 teams,
                 progress,
                 blocks,
+                days,
+                many_repositories,
                 meta,
             }
         };
@@ -1211,11 +1223,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             let column_id = group.column.id.as_str();
             let mut cards: Vec<CardModel> = Vec::new();
             cards.extend(group.strategies.iter().map(|item| {
-                // KAIROS-T-0411: the owner, as a pill.
-                let meta = data::owner_pill(item.owner.as_ref())
-                    .map(|pill| (pill, token::TEAL))
-                    .into_iter()
-                    .collect();
+                // KAIROS-T-0830: the owner is the initials on the card.
+                let meta = Vec::new();
                 card(
                     EntityKind::Strategy,
                     (&item.short_code, item.version, column_id),
@@ -1236,10 +1245,6 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 if item.is_bucket {
                     let bucket = item.bucket_type.clone().unwrap_or_default();
                     meta.push((format!("bucket · {bucket}"), token::GOLD));
-                }
-                // KAIROS-T-0411: the owner, as a pill.
-                if let Some(pill) = data::owner_pill(item.owner.as_ref()) {
-                    meta.push((pill, token::TEAL));
                 }
                 // KAIROS-T-0779: the size, shaded by the setting of the board.
                 if let Some(pill) = data::size_pill(
@@ -2999,24 +3004,6 @@ fn days_text(days: u32) -> String {
     }
 }
 
-/// The pill of the days in the column: `None` before the first full day.
-/// Pure, host-tested.
-fn days_pill(days: i64) -> Option<String> {
-    u32::try_from(days)
-        .ok()
-        .filter(|days| *days >= 1)
-        .map(|days| format!("{} in column", days_text(days)))
-}
-
-/// The pill of the notes count: `None` for no notes. Pure, host-tested.
-fn notes_pill(count: i64) -> Option<String> {
-    match count {
-        ..=0 => None,
-        1 => Some("1 note".to_string()),
-        n => Some(format!("{n} notes")),
-    }
-}
-
 /// The pill of the priority metadata of a card. A high priority has the
 /// colour of a warning; red stays for faults.
 fn priority_pill(value: &str) -> (String, &'static str) {
@@ -3614,13 +3601,17 @@ fn LaneColumns(
                                     children=move |card: CardModel| {
                                         let CardModel {
                                             kind, short_code, title, meta, work_class,
-                                            repository, claim, state, owner, teams, progress, blocks, key: _,
+                                            repository, claim, state, owner, teams, progress, blocks,
+                                            days, many_repositories, key: _,
                                         } = card;
+                                        let owner_name = owner.as_ref().map(|owner| owner.display_name.clone());
                                         let owner = owner.map(|owner| owner.user_id);
+                                        // KAIROS-T-0830: one repository on the board: the page gives it.
+                                        let repository = repository.filter(|_| many_repositories);
                                         view! {
                                             <ItemCard
                                                 kind short_code title meta work_class repository
-                                                claim state owner teams progress blocks
+                                                claim state owner owner_name days teams progress blocks
                                                 targets=targets_for_cards.get_value()
                                                 source_column=column_for_cards.get_value()
                                                 drag powers
@@ -3773,6 +3764,16 @@ fn MoveTasksDialog(
 // Cards
 // ---------------------------------------------------------------------------
 
+/// The flight level of a card, for its square.
+fn family_of(kind: EntityKind) -> Family {
+    match kind {
+        EntityKind::Strategy => Family::Strategy,
+        EntityKind::Initiative => Family::Initiative,
+        EntityKind::Task => Family::Task,
+        EntityKind::Adr => Family::Adr,
+    }
+}
+
 /// The text of the claim chip of a card (KAIROS-T-0359): the name of the
 /// person, and "(agent)" when the agent of the person made the claim.
 fn claim_label(claim: &data::TaskClaim) -> String {
@@ -3812,8 +3813,11 @@ fn state_title(state: &data::TaskState) -> String {
     )
 }
 
-/// One board card: short code (the detail link, KAIROS-T-0076) with its
-/// copy-link button, plain-text title, type, key metadata, and
+/// One board card (KAIROS-T-0830, KAIROS-D-0024): the title (the link to
+/// the item), then one quiet line: the flight-level square, the code (a
+/// click copies it), who has the item, its age in the column, and the
+/// repository and the teams when the board does not give them. Then the
+/// pills of what needs attention, and
 /// drag-and-drop between columns (KAIROS-T-0064 — draggable only when the
 /// board allows moves from here). The keyboard-accessible transition path
 /// is the item detail page's move control (KAIROS-T-0075).
@@ -3838,8 +3842,13 @@ fn ItemCard(
     /// The user id of the owner of the card (KAIROS-T-0416), carried into
     /// the drag so an owner lane can refuse a drop.
     owner: Option<String>,
-    /// The teams of a strategy or an initiative (KAIROS-T-0322) — one pill
-    /// each; none for an item with no team.
+    /// The name of the owner of a strategy or an initiative: the initials
+    /// on the card. A task shows its claimant.
+    owner_name: Option<String>,
+    /// The full days in the column: the age on the card.
+    days: Option<i64>,
+    /// The teams of a strategy or an initiative (KAIROS-T-0322) — one
+    /// quiet word each; none for an item with no team.
     teams: Vec<String>,
     /// Children rollup badge (KAIROS-T-0080) — renders only when `Some`.
     progress: Option<data::ProgressCounts>,
@@ -3859,9 +3868,22 @@ fn ItemCard(
     powers: Signal<BoardPowers>,
 ) -> impl IntoView {
     let href = format!("/items/{short_code}");
-    let code_text = short_code.clone();
     let graph_code = short_code.clone();
     let code_for_copy = short_code.clone();
+    // The live state goes to the hover text of the title (KAIROS-T-0830):
+    // the card has one quiet line.
+    let state_tip = state
+        .as_ref()
+        .and_then(|s| state_label(s).map(|label| format!("{label} — {}", state_title(s))))
+        .unwrap_or_default();
+    let who = match (&claim, owner_name) {
+        (Some(claim), _) => Some((claim.display_name.clone(), claim_title(claim))),
+        (None, Some(name)) => {
+            let tip = format!("{name} is the owner.");
+            Some((name, tip))
+        }
+        (None, None) => None,
+    };
     let code_for_drag = short_code.clone();
     let code_for_pick = StoredValue::new(short_code.clone());
     let code_for_class = short_code;
@@ -3902,76 +3924,56 @@ fn ItemCard(
             }
             on:dragend=move |_| drag.set(None)
         >
-            <Group justify="between" wrap=true>
-                <Group gap="xs">
-                    // KAIROS-T-0776: the pick of a task in the select mode.
-                    {move || {
-                        let selection = use_context::<TaskSelection>()?;
-                        (kind == EntityKind::Task && selection.on.get()).then(|| view! {
-                            <input
-                                type="checkbox"
-                                class="kairos-card__pick"
-                                data-testid="pick-task"
-                                prop:checked=move || {
-                                    selection.picked.with(|p| code_for_pick.with_value(|c| p.contains(c)))
-                                }
-                                on:change=move |_| {
-                                    let code = code_for_pick.get_value();
-                                    selection.picked.update(|p| {
-                                        if !p.remove(&code) {
-                                            p.insert(code);
-                                        }
-                                    });
-                                }
-                            />
-                        })
-                    }}
-                    // The identifier IS the detail link (KAIROS-T-0076);
-                    // `cl-mono` keeps the code scrapeable and mono-set.
-                    <a class="cl-mono kairos-card__code" href=href>
-                        {code_text}
-                    </a>
-                    <copy_link::CopyLinkButton code=code_for_copy/>
-                </Group>
-                <Group gap="xs" wrap=true>
-                    {repository.map(|slug| {
-                        let attr = slug.clone();
-                        view! {
-                            <span class="kairos-card__repo" data-repo=attr>
-                                <Pill color=token::ICE>{slug}</Pill>
-                            </span>
-                        }
-                    })}
-                    {claim.map(|claim| {
-                        let label = claim_label(&claim);
-                        let tip = claim_title(&claim);
-                        let attr = claim.display_name;
-                        view! {
-                            <span class="kairos-card__claim" data-claim=attr title=tip>
-                                <Pill color=token::OK>{label}</Pill>
-                            </span>
-                        }
-                    })}
-                    {teams.into_iter().map(|slug| {
-                        let attr = slug.clone();
-                        view! {
-                            <span class="kairos-card__team" data-team=attr>
-                                <Pill color=token::TEAL>{slug}</Pill>
-                            </span>
-                        }
-                    }).collect_view()}
-                    <Pill color=kind_color(kind)>{kind.label()}</Pill>
-                </Group>
-            </Group>
-            <span class="kairos-card__title">{title}</span>
-            {state.as_ref().and_then(|s| state_label(s).map(|label| (label, s))).map(|(label, s)| {
-                let tip = state_title(s);
-                view! {
-                    <span class="kairos-card__state" data-testid="card-state" title=tip>
-                        <Text size="xs" dimmed=true>{label}</Text>
-                    </span>
-                }
-            })}
+            // The title is first, and it is the link to the item. It does
+            // not start a drag of its own: the card is the thing that moves.
+            <a class="kairos-card__title" href=href draggable="false" title=state_tip>{title}</a>
+            <div class="kairos-card__line">
+                // KAIROS-T-0776: the pick of a task in the select mode.
+                {move || {
+                    let selection = use_context::<TaskSelection>()?;
+                    (kind == EntityKind::Task && selection.on.get()).then(|| view! {
+                        <input
+                            type="checkbox"
+                            class="kairos-card__pick"
+                            data-testid="pick-task"
+                            prop:checked=move || {
+                                selection.picked.with(|p| code_for_pick.with_value(|c| p.contains(c)))
+                            }
+                            on:change=move |_| {
+                                let code = code_for_pick.get_value();
+                                selection.picked.update(|p| {
+                                    if !p.remove(&code) {
+                                        p.insert(code);
+                                    }
+                                });
+                            }
+                        />
+                    })
+                }}
+                <LevelMark family=family_of(kind)/>
+                <CardCode code=code_for_copy short=true/>
+                {who.map(|(name, tip)| {
+                    let attr = name.clone();
+                    view! {
+                        <span class="kairos-card__claim" data-claim=attr>
+                            <CardWho name tip/>
+                        </span>
+                    }
+                })}
+                {days.map(|days| view! { <CardAge days/> })}
+                {repository.map(|slug| {
+                    let attr = slug.clone();
+                    view! {
+                        <span class="kairos-card__repo" data-repo=attr title="repository">{slug}</span>
+                    }
+                })}
+                {teams.into_iter().map(|slug| {
+                    let attr = slug.clone();
+                    view! {
+                        <span class="kairos-card__team" data-team=attr title="team">{slug}</span>
+                    }
+                }).collect_view()}
+            </div>
             {(!meta.is_empty()).then(|| view! {
                 <Group gap="xs" wrap=true>
                     {meta.into_iter().map(|(label, color)| view! {
@@ -5566,6 +5568,8 @@ mod tests {
             short_code: "X-1".into(),
             title: "x".into(),
             meta: Vec::new(),
+            days: None,
+            many_repositories: false,
             work_class: None,
             repository: repository.map(str::to_string),
             claim: None,
@@ -6261,12 +6265,6 @@ mod tests {
         );
         assert_eq!(days_in_column("2026-10-19T00:00:00Z", now), None, "later");
         assert_eq!(days_in_column("yesterday", now), None);
-        assert_eq!(days_pill(0), None);
-        assert_eq!(days_pill(1).as_deref(), Some("1 day in column"));
-        assert_eq!(days_pill(12).as_deref(), Some("12 days in column"));
-        assert_eq!(notes_pill(0), None);
-        assert_eq!(notes_pill(1).as_deref(), Some("1 note"));
-        assert_eq!(notes_pill(4).as_deref(), Some("4 notes"));
     }
 
     /// KAIROS-T-0582: the priority pill.

@@ -175,7 +175,7 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     // The keyboard fallback is capability-gated exactly like the drag:
     // a web-delivery item's detail page offers bob no "Move to" control.
     // (Navigation via the short code — KAIROS-T-0076.)
-    await firstCard.locator('a.kairos-card__code').click();
+    await firstCard.locator('a.kairos-card__title').click();
     await page.waitForURL(/\/items\//);
     const boardPanel = page.locator('.cl-panel', {
       has: page.locator('.cl-panel__title', { hasText: 'Board' }),

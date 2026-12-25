@@ -66,8 +66,8 @@ journey(
       await openBoard(page, 'strategy');
       const card = page.locator('article.kairos-card').first();
       await expect(card).toBeVisible();
-      strategy = (await card.locator('a.kairos-card__code').innerText()).trim();
-      await card.locator('a.kairos-card__code').click();
+      strategy = ((await card.locator('.kairos-card__code').getAttribute('data-code')) ?? '').trim();
+      await card.locator('a.kairos-card__title').click();
       await page.waitForURL(new RegExp(strategy));
       const relationships = panel(page, 'Relationships');
       await expect(relationships).toBeVisible();
@@ -114,7 +114,7 @@ journey(
       let widest = -1;
       for (let i = 0; i < count; i++) {
         const card = cards.nth(i);
-        const code = (await card.locator('a.kairos-card__code').innerText()).trim();
+        const code = ((await card.locator('.kairos-card__code').getAttribute('data-code')) ?? '').trim();
         const badge = readBadge((await card.locator('.kairos-card__progress').innerText()).trim());
         // The card is drawn from the BOARD's bulk rollup; this is the
         // per-item rollup, a different query over the same graph. A

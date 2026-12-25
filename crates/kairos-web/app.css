@@ -373,24 +373,72 @@
 
 /* The title is plain text (KAIROS-T-0076) — the short code below is the
    card's detail link. */
+/* KAIROS-T-0830: the title is the first line of a card, and the link to
+   the item. */
 .kairos-card__title {
   color: var(--fg-bright);
   font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  text-decoration: none;
   /* A long title wraps inside a fluid column (KAIROS-T-0126). */
   overflow-wrap: anywhere;
 }
 
-.kairos-card__code {
+.kairos-card__title:hover {
+  text-decoration: underline;
+}
+
+/* The one quiet line under the title: the flight-level square, the code,
+   who has the item, the age, and the facts that the page does not give. */
+.kairos-card__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
   color: var(--fg-2);
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  text-decoration: none;
-  /* The short code is one token; the head row wraps around it instead. */
+}
+
+/* The code: a click copies it. */
+.kairos-card__code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  /* The short code is one token; the line wraps around it instead. */
   white-space: nowrap;
 }
 
 .kairos-card__code:hover {
   color: var(--ice);
   text-decoration: underline;
+}
+
+/* The initials of the person who has the item. */
+.kairos-card__who {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--inset);
+  color: var(--ice);
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.kairos-card__claim {
+  display: inline-flex;
+}
+
+/* An old card: the colour of a warning, not of a fault. */
+.kairos-card__age--old {
+  color: var(--gold);
 }
 
 /* The notices above the lanes (COLLIERY-T-0232, COLLIERY-T-0261): in the

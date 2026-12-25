@@ -127,10 +127,17 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await expect(modal).toBeHidden();
     const created = cardIn(page, 'Backlog', createdTitle);
     await expect(created).toBeVisible();
-    // KAIROS-T-0076: the identifier is the detail link with a copy-link
-    // button beside it; the title is plain text.
-    await expect(created.locator('a.kairos-card__code')).toBeVisible();
-    await expect(created.locator('a.kairos-card__title')).toHaveCount(0);
+    // KAIROS-T-0830: the title is first and is the link to the item. The
+    // code is a button that copies it, with no copy button beside it. The
+    // board shows the code without its prefix; the full code stays in
+    // the text.
+    await expect(created.locator('a.kairos-card__title')).toBeVisible();
+    await expect(created.locator('button.kairos-card__code')).toBeVisible();
+    await expect(created.locator('button.kairos-card__code')).toHaveAttribute(
+      'data-code',
+      /^PLATFORM-T-\d{4}$/,
+    );
+    await expect(created.locator('.cl-pill', { hasText: /^task$/ })).toHaveCount(0);
     await expect(
       created.getByRole('button', { name: 'Copy link' }),
     ).toBeVisible();
@@ -201,7 +208,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     // Navigate in-app (preserve the in-memory session): click the card's
     // short code (KAIROS-T-0076 — the identifier is the link).
     await cardIn(page, 'Active', 'PLATFORM-T-0001')
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\/PLATFORM-T-0001/);
     const editor = page.locator('.kairos-editor');
@@ -285,7 +292,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }).click();
     await page.waitForURL(/\/boards\/platform-delivery/);
     await cardIn(page, 'Todo', createdTitle)
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\//);
 

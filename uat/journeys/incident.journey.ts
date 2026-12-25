@@ -59,7 +59,7 @@ journey(
       await modal.getByRole('button', { name: 'Create' }).click();
       await expect(modal).toBeHidden();
       const created = card(page, title);
-      planned = (await created.locator('a.kairos-card__code').innerText()).trim();
+      planned = ((await created.locator('.kairos-card__code').getAttribute('data-code')) ?? '').trim();
       const api = await alice.api();
       ledger.add({ kind: 'task', label: planned, delete: async () => { await api.delete(`/api/tasks/${planned}`); } });
       await dragInLane(page, planned, 'planned', 'Todo');

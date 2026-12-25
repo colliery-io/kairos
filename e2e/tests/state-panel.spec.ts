@@ -123,13 +123,17 @@ test('the State panel shows the live state of a task', async ({ page }) => {
       expect(await rows(page)).toEqual(['Next step: Merge after the queue.']);
     });
 
-    await test.step('the card on the board shows the state line', async () => {
+    // KAIROS-T-0830: the card has one quiet line, so the state is the
+    // hover text of its title.
+    await test.step('the card on the board has the state on hover of its title', async () => {
       await page.goto('/boards/platform-delivery');
-      const line = page
-        .locator('.kairos-card', { hasText: code })
-        .locator('[data-testid="card-state"]');
-      await expect(line).toHaveText('Next: Merge after the queue.', { timeout: 30_000 });
-      await expect(line).toHaveAttribute('title', /^State \(not pushed\), updated \d{4}-\d{2}-\d{2} by alice\.$/);
+      const card = page.locator('.kairos-card', { hasText: code });
+      await expect(card.locator('a.kairos-card__title')).toHaveAttribute(
+        'title',
+        /^Next: Merge after the queue\. — State \(not pushed\), updated \d{4}-\d{2}-\d{2} by alice\.$/,
+        { timeout: 30_000 },
+      );
+      await expect(card.locator('[data-testid="card-state"]')).toHaveCount(0);
     });
   } finally {
     await tryArchiveTask(GUI, token, code);

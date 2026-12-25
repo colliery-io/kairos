@@ -38,7 +38,7 @@ test('document lifecycle: badge, free transitions, scoped picker', async ({
     await page.waitForURL(/\/boards\/initiatives/);
     await page
       .locator('article.kairos-card', { hasText: 'Portal sign-up flow' })
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\//);
     const relationships = page.locator('.cl-panel', {

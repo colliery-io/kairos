@@ -63,7 +63,7 @@ test('forge: seeded links → signed delivery → live merge → replay is ignor
     await page.waitForURL(/\/boards\/platform-delivery/);
     await page
       .locator('article.kairos-card', { hasText: 'Password-less email auth' })
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\/PLATFORM-T-0001/);
 

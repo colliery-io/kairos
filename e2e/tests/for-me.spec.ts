@@ -80,7 +80,9 @@ test('the For me page shows the work of alice, live', async ({ page }) => {
     await expect(column('active').locator(`[data-code="${mine}"]`)).toBeVisible({
       timeout: 30_000,
     });
-    await expect(card(mine).locator('[data-testid="work-holder"]')).toContainText('alice');
+    // KAIROS-T-0830: the page is about alice, so her card does not name her.
+    await expect(card(mine).locator('[data-testid="work-holder"]')).toHaveCount(0);
+    await expect(card(mine).locator('.kairos-card__code')).toHaveAttribute('data-code', mine);
     await expect(card(mine).locator('[data-testid="work-board"]')).toHaveAttribute(
       'data-board',
       'platform-delivery',
@@ -102,7 +104,7 @@ test('the For me page shows the work of alice, live', async ({ page }) => {
   });
 
   await test.step('a card opens its item, and the top bar link comes back', async () => {
-    await card(mine).locator('a.kairos-card__code').click();
+    await card(mine).locator('a.kairos-card__title').click();
     await page.waitForURL(new RegExp(`/items/${mine}$`));
     await page.locator('[data-testid="for-me-link"] a, [data-testid="for-me-link"] button').first().click();
     await page.waitForURL((url) => url.pathname === '/');

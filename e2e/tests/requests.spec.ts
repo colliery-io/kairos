@@ -189,7 +189,7 @@ test('requests: a member who does not manage a delivery board sends a request to
     // Planned lane.
     const card = cardIn(carol, platform.entryColumnName, 'support', plainTitle);
     await expect(card).toBeVisible();
-    await expect(card.locator('a.kairos-card__code')).toHaveText(plain);
+    await expect(card.locator('.kairos-card__code')).toHaveAttribute('data-code', plain);
     await expect(cardIn(carol, platform.entryColumnName, 'planned', plainTitle)).toHaveCount(0);
     const notice = carol.locator('[data-testid="request-sent"]');
     await expect(notice).toContainText(
@@ -234,7 +234,7 @@ test('requests: a member who does not manage a delivery board sends a request to
   await test.step('f. carol opens her request: she edits the title, and has no control that moves it', async () => {
     // By the card: the notice names the request that was sent last.
     await cardIn(carol, platform.entryColumnName, 'support', plainTitle)
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await carol.waitForURL(new RegExp(`/items/${plain}`));
     const editor = carol.locator('.kairos-editor');
@@ -278,7 +278,7 @@ test('requests: a member who does not manage a delivery board sends a request to
     const card = cardIn(carol, platform.entryColumnName, 'planned', editedTitle);
     await expect(card).toBeVisible();
     await expect(card).toHaveAttribute('draggable', 'false');
-    await card.locator('a.kairos-card__code').click();
+    await card.locator('a.kairos-card__title').click();
     await carol.waitForURL(new RegExp(`/items/${plain}`));
     await expectNoMoveControls(carol);
     const todo = platform.columnId.get('Todo')!;

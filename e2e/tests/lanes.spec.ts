@@ -163,7 +163,7 @@ test('lanes: support renders above planned; drags and the lane control move card
   // 7. The keyboard path: the detail page's Lane control ---------------------
   await test.step('detail lane control moves it back to planned', async () => {
     await cardIn(page, 'Active', 'support', createdTitle)
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\//);
 

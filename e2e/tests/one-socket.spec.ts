@@ -70,7 +70,7 @@ test('one socket for each tab, with one filter', async ({ page }) => {
   });
 
   await test.step('an item page: the same socket, the whole stream', async () => {
-    await page.locator('article.kairos-card').first().locator('a.kairos-card__code').click();
+    await page.locator('article.kairos-card').first().locator('a.kairos-card__title').click();
     await page.waitForURL(/\/items\//);
     await expect.poll(() => JSON.stringify(sockets.last())).toBe('{}');
     expect(sockets.count()).toBe(1);

@@ -20,7 +20,9 @@ use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
 use serde::Deserialize;
 
-use super::copy_link;
+use super::card::{CardCode, CardWho};
+use super::item::api::Family;
+use super::level_mark::LevelMark;
 use crate::auth::{Auth, use_auth};
 
 /// mirror of: `kairos_client::types::TaskClaim` (partial).
@@ -106,35 +108,45 @@ fn columns_of(items: &[WorkItem]) -> [Vec<WorkItem>; 3] {
     out
 }
 
-/// The chip of who has the item: the claimant of a task ("(agent)" when an
-/// agent key made the claim), or the owner. Pure, host-tested.
-fn who(item: &WorkItem) -> Option<String> {
-    if let Some(claim) = &item.claim {
-        return Some(if claim.agent {
-            format!("{} (agent)", claim.display_name)
+/// Who has the item: the name and the hover text. The claimant of a task
+/// ("(agent)" when an agent key made the claim), or the owner. `None` when
+/// nobody has it, and when the person is `about`: the page is about that
+/// person, so the card does not name them again (KAIROS-T-0830). Pure,
+/// host-tested.
+fn who(item: &WorkItem, about: Option<&str>) -> Option<(String, String)> {
+    let (name, tip) = if let Some(claim) = &item.claim {
+        let tip = if claim.agent {
+            format!("{} (agent) has the claim.", claim.display_name)
         } else {
-            claim.display_name.clone()
-        });
-    }
-    item.owner
-        .as_ref()
-        .map(|owner| format!("owner: {}", owner.display_name))
+            format!("{} has the claim.", claim.display_name)
+        };
+        (claim.display_name.clone(), tip)
+    } else {
+        let owner = item.owner.as_ref()?;
+        (
+            owner.display_name.clone(),
+            format!("{} is the owner.", owner.display_name),
+        )
+    };
+    (about != Some(name.as_str())).then_some((name, tip))
 }
 
-/// The words of the type of an item. Pure, host-tested.
-fn kind_label(entity_type: &str) -> &'static str {
+/// The flight level of an item of the page, for its square.
+fn family_of(entity_type: &str) -> Family {
     match entity_type {
-        "strategy" => "Strategy",
-        "initiative" => "Initiative",
-        _ => "Task",
+        "strategy" => Family::Strategy,
+        "initiative" => Family::Initiative,
+        _ => Family::Task,
     }
 }
 
-/// One card of the page: the code (the link to the item), the type, the
-/// board and the column, who has it, the title, and the open blockers.
+/// One card of the page (KAIROS-T-0830): the title (the link to the item),
+/// then one quiet line: the flight-level square, the full code (the page
+/// mixes boards), who has it when that is not the person of the page, and
+/// the board and the column. Then the open blockers.
 #[component]
-fn WorkCard(item: WorkItem) -> impl IntoView {
-    let holder = who(&item);
+fn WorkCard(item: WorkItem, #[prop(optional_no_strip)] about: Option<String>) -> impl IntoView {
+    let holder = who(&item, about.as_deref());
     let WorkItem {
         short_code,
         title,
@@ -147,29 +159,21 @@ fn WorkCard(item: WorkItem) -> impl IntoView {
     } = item;
     let href = format!("/items/{short_code}");
     let code_attr = short_code.clone();
-    let code_for_copy = short_code.clone();
     let place = format!("{} / {column_name}", board.name);
     view! {
         <article class="kairos-card" data-testid="work-card"
             data-code=code_attr data-state=state>
-            <Group justify="between" wrap=true>
-                <Group gap="xs">
-                    <a class="cl-mono kairos-card__code" href=href>{short_code}</a>
-                    <copy_link::CopyLinkButton code=code_for_copy/>
-                </Group>
-                <Group gap="xs" wrap=true>
-                    {holder.map(|label| view! {
-                        <span class="kairos-card__claim" data-testid="work-holder">
-                            <Pill color=token::OK>{label}</Pill>
-                        </span>
-                    })}
-                    <Pill color=token::MUTED>{kind_label(&entity_type)}</Pill>
-                </Group>
-            </Group>
-            <span class="kairos-card__title">{title}</span>
-            <span data-testid="work-board" data-board=board.slug>
-                <Text dimmed=true size="xs">{place}</Text>
-            </span>
+            <a class="kairos-card__title" href=href>{title}</a>
+            <div class="kairos-card__line">
+                <LevelMark family=family_of(&entity_type)/>
+                <CardCode code=short_code/>
+                {holder.map(|(name, tip)| view! {
+                    <span class="kairos-card__claim" data-testid="work-holder">
+                        <CardWho name tip/>
+                    </span>
+                })}
+                <span data-testid="work-board" data-board=board.slug>{place}</span>
+            </div>
             {(!blockers.is_empty()).then(|| view! {
                 <Stack gap="xs">
                     {blockers.into_iter().map(|blocker| {
@@ -200,7 +204,12 @@ pub(super) fn WorkLane(
     testid: &'static str,
     items: Vec<WorkItem>,
     #[prop(optional)] open: Option<RwSignal<bool>>,
+    /// The person that the lane is about (KAIROS-T-0830): a card does not
+    /// name that person again.
+    #[prop(optional_no_strip)]
+    about: Option<String>,
 ) -> impl IntoView {
+    let about = StoredValue::new(about);
     let count = items.len();
     let columns = columns_of(&items);
     let shown = move || open.is_none_or(|open| open.get());
@@ -257,8 +266,9 @@ pub(super) fn WorkLane(
                                         {cards.is_empty().then(|| view! {
                                             <Text dimmed=true size="xs">"No items in this column."</Text>
                                         })}
-                                        {cards.into_iter().map(|item| view! {
-                                            <WorkCard item/>
+                                        {cards.into_iter().map(|item| {
+                                            let about = about.get_value();
+                                            view! { <WorkCard item about/> }
                                         }).collect_view()}
                                     </Stack>
                                 </div>
@@ -338,6 +348,7 @@ pub fn ForMePage() -> impl IntoView {
             result
         }
     });
+    let me = crate::app::use_whoami();
     let ask = move || {
         let now = gate.try_update_value(|g| g.request()).unwrap_or(false);
         if now {
@@ -389,15 +400,21 @@ pub fn ForMePage() -> impl IntoView {
                         </Stack>
                     }.into_any()
                 }
-                Some(Ok(work)) => view! {
-                    <Stack gap="lg">
-                        <WorkLane title="Initiatives" testid="for-me-initiatives"
-                            items=work.initiatives/>
-                        <WorkLane title="Tasks" testid="for-me-tasks" items=work.tasks/>
-                        <WorkLane title="Created by me" testid="for-me-created"
-                            items=work.created open=created_open/>
-                    </Stack>
-                }.into_any(),
+                Some(Ok(work)) => {
+                    // KAIROS-T-0830: the page is about the person, so a
+                    // card names only a different person.
+                    let me = me.get().and_then(Result::ok).map(|me| me.user.display_name);
+                    view! {
+                        <Stack gap="lg">
+                            <WorkLane title="Initiatives" testid="for-me-initiatives"
+                                items=work.initiatives about=me.clone()/>
+                            <WorkLane title="Tasks" testid="for-me-tasks" items=work.tasks
+                                about=me.clone()/>
+                            <WorkLane title="Created by me" testid="for-me-created"
+                                items=work.created open=created_open about=me/>
+                        </Stack>
+                    }.into_any()
+                }
             }}
             // KAIROS-T-0763: the items that the person watches.
             <super::watching::WatchingLane reload/>
@@ -457,19 +474,31 @@ mod tests {
     #[test]
     fn the_chip_names_the_claimant_or_the_owner() {
         let mut task = item("WEB-T-0001", "active");
-        assert_eq!(who(&task), None);
+        assert_eq!(who(&task, None), None);
         task.claim = Some(WorkClaim {
             display_name: "Robin".into(),
             agent: true,
         });
-        assert_eq!(who(&task).as_deref(), Some("Robin (agent)"));
+        assert_eq!(
+            who(&task, None),
+            Some((
+                "Robin".to_string(),
+                "Robin (agent) has the claim.".to_string()
+            ))
+        );
+        // KAIROS-T-0830: the page of Robin does not name Robin again.
+        assert_eq!(who(&task, Some("Robin")), None);
+        assert!(who(&task, Some("Sam")).is_some());
         let mut initiative = item("DEMO-I-0001", "todo");
         initiative.owner = Some(WorkOwner {
             display_name: "Sam".into(),
         });
-        assert_eq!(who(&initiative).as_deref(), Some("owner: Sam"));
-        assert_eq!(kind_label("initiative"), "Initiative");
-        assert_eq!(kind_label("task"), "Task");
+        assert_eq!(
+            who(&initiative, None),
+            Some(("Sam".to_string(), "Sam is the owner.".to_string()))
+        );
+        assert_eq!(family_of("initiative"), Family::Initiative);
+        assert_eq!(family_of("task"), Family::Task);
     }
 
     #[test]

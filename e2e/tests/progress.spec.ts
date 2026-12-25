@@ -46,7 +46,7 @@ test('children progress: card badge and detail bar for a seeded parent', async (
   await test.step('initiative detail renders the segmented bar', async () => {
     await page
       .locator('article.kairos-card', { hasText: 'Portal sign-up flow' })
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\//);
     const bar = page.locator('.kairos-progress');
@@ -71,7 +71,7 @@ test('children progress: card badge and detail bar for a seeded parent', async (
     await page.waitForURL(/\/boards\/platform-delivery/);
     await page
       .locator('article.kairos-card', { hasText: 'PLATFORM-T-0001' })
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\/PLATFORM-T-0001/);
     // The editor renders; the progress bar does not.

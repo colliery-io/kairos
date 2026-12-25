@@ -73,5 +73,8 @@ web-sys = { workspace = true, features = [
     "MouseEvent",
     "KeyboardEvent",
     "EventTarget",
+    # A click on the code of a card copies it (KAIROS-T-0830)
+    "Navigator",
+    "Clipboard",
     "Node",
 ] }

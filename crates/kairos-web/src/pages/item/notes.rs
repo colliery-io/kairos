@@ -270,7 +270,9 @@ pub(super) fn NotesPanel(
     }
 }
 
-/// The "Add note" box.
+/// The "Add note" box. KAIROS-T-0836: the field is closed until the person
+/// asks for it, and it closes after the post (KAIROS-D-0024: empty is
+/// closed).
 #[component]
 fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>) -> impl IntoView {
     let auth = use_auth();
@@ -279,6 +281,7 @@ fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>)
     let draft = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
+    let open = RwSignal::new(false);
     let add = move |_: ()| {
         if busy.get_untracked() {
             return;
@@ -296,6 +299,7 @@ fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>)
             match result {
                 Ok(added) => {
                     let _ = draft.try_set(String::new());
+                    let _ = open.try_set(false);
                     toaster.success(format!("Kairos added the note {}.", added.note_id));
                     on_changed.run(());
                 }
@@ -306,31 +310,57 @@ fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>)
         });
     };
     view! {
-        <Stack gap="xs">
-            <MentionBox value=draft>
-                <Textarea
-                    label="New note"
-                    id="kairos-note-text"
-                    placeholder="Write the note in markdown."
-                    value=draft
-                    rows=3
-                />
-            </MentionBox>
-            <Text size="xs" dimmed=true>
-                "A note does not change the content or its version. Write @ and a name to \
-                 mention a person."
-            </Text>
-            {move || error.get().map(|message| view! {
-                <Alert title="Kairos did not add the note" color=token::BAD>
-                    <Text size="sm" dimmed=true>{message}</Text>
-                </Alert>
-            })}
-            <Group>
-                <Button size="xs" loading=busy loading_label="Adding…" on_click=Callback::new(add)>
-                    "Add note"
-                </Button>
-            </Group>
-        </Stack>
+        {move || if open.get() {
+            view! {
+                <Stack gap="xs">
+                    <MentionBox value=draft>
+                        <Textarea
+                            label="New note"
+                            id="kairos-note-text"
+                            placeholder="Write the note in markdown."
+                            value=draft
+                            rows=3
+                        />
+                    </MentionBox>
+                    <Text size="xs" dimmed=true>
+                        "A note does not change the content or its version. Write @ and a name to \
+                         mention a person."
+                    </Text>
+                    {move || error.get().map(|message| view! {
+                        <Alert title="Kairos did not add the note" color=token::BAD>
+                            <Text size="sm" dimmed=true>{message}</Text>
+                        </Alert>
+                    })}
+                    <Group>
+                        <Button size="xs" loading=busy loading_label="Adding…" on_click=Callback::new(add)>
+                            "Add note"
+                        </Button>
+                        <Button
+                            variant="default"
+                            size="xs"
+                            on_click=Callback::new(move |_| {
+                                error.set(None);
+                                open.set(false);
+                            })
+                        >
+                            "Cancel"
+                        </Button>
+                    </Group>
+                </Stack>
+            }.into_any()
+        } else {
+            view! {
+                <span data-testid="note-open">
+                    <Button
+                        variant="default"
+                        size="xs"
+                        on_click=Callback::new(move |_| open.set(true))
+                    >
+                        "Add note"
+                    </Button>
+                </span>
+            }.into_any()
+        }}
     }
 }
 

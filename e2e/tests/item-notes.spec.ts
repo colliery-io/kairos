@@ -64,11 +64,15 @@ test('the Notes panel adds, anchors and promotes a note', async ({ page }) => {
   await expect(page.getByText('This item has no notes.')).toBeVisible();
 
   await test.step('alice adds a note', async () => {
+    // KAIROS-T-0836: the note field is closed until "Add note".
+    await expect(page.locator('#kairos-note-text')).toHaveCount(0);
+    await page.getByTestId('note-open').getByRole('button').click();
     await page.locator('#kairos-note-text').fill('First finding.\n\n## Detail\n\nA heading in a note.');
     await page.getByRole('button', { name: 'Add note' }).click();
     await expect(note(page, 'n-1')).toContainText('First finding.');
     await expect(note(page, 'n-1').getByRole('heading', { name: 'Detail' })).toBeVisible();
-    await expect(page.locator('#kairos-note-text')).toHaveValue('');
+    // The field closes after the post.
+    await expect(page.locator('#kairos-note-text')).toHaveCount(0);
     await expect(page.getByText('This item has no notes.')).toHaveCount(0);
     const after = await getTask(GUI, token, code);
     expect(after.version).toBe(task.version);

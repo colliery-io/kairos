@@ -218,6 +218,18 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     // and there is no textarea until Edit is selected.
     await expect(editor.locator('.kairos-markdown')).toBeVisible();
     await expect(contentArea).toHaveCount(0);
+    // KAIROS-T-0836: the content reads as a page. No Save, no Preview
+    // switch and no version pill show until Edit.
+    await expect(editor.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(editor.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
+    await expect(editor.getByText(/editing v/)).toHaveCount(0);
+    await editor.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(contentArea).toBeVisible();
+    // Cancel goes back to the content, and Edit opens the editor again.
+    await contentArea.fill('A change that Cancel drops.');
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(contentArea).toHaveCount(0);
+    await expect(editor.getByText('A change that Cancel drops.')).toHaveCount(0);
     await editor.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(contentArea).toBeVisible();
 

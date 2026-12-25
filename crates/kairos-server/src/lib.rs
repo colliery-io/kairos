@@ -28,6 +28,8 @@ pub mod credentials;
 pub mod embedding;
 pub mod error;
 pub mod forge;
+// KAIROS-T-0822: the store of the bytes of the images.
+pub mod image_store;
 pub mod input;
 pub mod jobs;
 pub mod local_auth;

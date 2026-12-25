@@ -34,6 +34,8 @@ pub mod convert_meta;
 pub mod convert_org;
 pub mod documents;
 pub mod idempotency;
+// KAIROS-T-0822: the images of the content of an item.
+pub mod images;
 pub mod initiatives;
 pub mod local_accounts;
 pub mod meta;
@@ -93,6 +95,8 @@ pub fn router() -> Router<AppState> {
         .merge(work::router())
         // KAIROS-T-0764: the groups of the AdHoc stand-up.
         .merge(standup_groups::router())
+        // KAIROS-T-0822: the upload of an image.
+        .merge(images::router())
 }
 
 // ---------------------------------------------------------------------------

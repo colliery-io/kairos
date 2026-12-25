@@ -166,6 +166,33 @@ async fn an_oidc_login_opens_a_session_that_a_reload_keeps_against_live_stack() 
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["user"]["id"], alice.to_string());
 
+    // --- KAIROS-T-0822: an <img> of the page gets an image with the cookie
+    let image = Uuid::new_v4();
+    diesel::sql_query(
+        "INSERT INTO org_acme.images (id, content_type, size_bytes, name, uploaded_by, backend) \
+         VALUES ($1, 'image/png', 8, 'shot', $2, 'postgres')",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(image)
+    .bind::<diesel::sql_types::Uuid, _>(alice)
+    .execute(&mut conn)
+    .expect("the row of an image");
+    diesel::sql_query(
+        "INSERT INTO org_acme.image_bytes (image_id, bytes) \
+         VALUES ($1, '\\x89504e470d0a1a0a'::bytea)",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(image)
+    .execute(&mut conn)
+    .expect("the bytes of an image");
+    let path = format!("/images/{image}");
+    let as_img = [
+        ("sec-fetch-dest", "image"),
+        ("sec-fetch-site", "same-origin"),
+    ];
+    let (status, _, _) = send(&router, Method::GET, &path, None, Some(&token), &as_img).await;
+    assert_eq!(status, StatusCode::OK, "the cookie of an OIDC session");
+    let (status, _, _) = send(&router, Method::GET, &path, None, None, &as_img).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "no session");
+
     // --- only an OIDC bearer opens a session -----------------------------
     let same_origin = [("origin", "https://kairos.test")];
     let (status, cookies, body) = send(

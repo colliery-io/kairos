@@ -31,6 +31,8 @@ pub mod forge_actor;
 pub mod forge_filters;
 pub mod graph;
 pub mod history;
+// KAIROS-T-0822: the images of the content of an item.
+pub mod images;
 pub mod impacts;
 pub mod issue_sync;
 pub mod issue_writeback;

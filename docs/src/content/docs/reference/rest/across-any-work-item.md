@@ -7,7 +7,7 @@ title: "Across any work item"
      file disagrees with the spec. To change it, change the
      `#[utoipa::path]` annotation on the handler. -->
 
-Operations addressed by `{entity_type}` and a short code, so they work uniformly across the five families.
+Operations addressed by `{entity_type}` and a short code, so they work uniformly across the five families. An image of the content of an item is here too (KAIROS-T-0822). `POST /api/images` gives the markdown that shows the image. `GET /images/{id}` is outside `/api`. It gives the bytes to each signed-in member.
 
 ## relationships
 
@@ -739,4 +739,28 @@ Request body (required): `application/json`, [`SearchRequest`](../schemas/#searc
 | `401` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing/invalid token |
 | `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Not a member of the organization |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | traverse.from names no entity the request may see (unknown, or archived without filter.include_deleted) |
+
+## images
+
+### `POST /api/images`
+
+Send one image. The body is the bytes of a png, jpeg, gif or webp file
+of 512 KB at most. Kairos finds the type from the first bytes of the
+file and ignores the `Content-Type` of the request. The answer has the
+markdown that shows the image: write it into the content of a task, a
+document or an ADR. `GET /images/{id}` then gives the bytes to each
+signed-in member of the organization.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `name` | query | no | `string` | The name of the image, for the alt text of the markdown: the name of the file, for example. Default `image`. |
+
+Request body (required): `application/octet-stream`, [`ImageFile`](../schemas/#imagefile)
+
+| Response | Body | Meaning |
+|---|---|---|
+| `201` | [`UploadedImage`](../schemas/#uploadedimage) | Stored |
+| `413` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The image is larger than 512 KB (IMAGE_TOO_LARGE) |
+| `415` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The body is not a png, jpeg, gif or webp image (IMAGE_TYPE) |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The body is empty |
 

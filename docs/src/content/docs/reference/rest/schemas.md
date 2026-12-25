@@ -1311,6 +1311,10 @@ One row of `GET /api/{entity_type}/{short_code}/history`.
 | `edited_by_name` | `string`, nullable | no | The display name of the editor (KAIROS-T-0557). Null for an editor that Kairos does not know. |
 | `version` | `integer` | yes | The content version this snapshot captured. |
 
+## ImageFile
+
+An image in the OpenAPI document: the bytes of a png, jpeg, gif or webp file.
+
 ## Impact
 
 One `impacts` link of a document or of an ADR (COLLIERY-T-0269): a repository that the item is about. The link gives no right on the item and no right on the repository.
@@ -3666,6 +3670,18 @@ The answer to `PUT /api/repositories/{slug}/code-indexes/{commit}`.
 | `index` | [`CodeIndex`](#codeindex) | yes | The index as Kairos keeps it now. |
 | `new_summaries` | `integer` | yes | The summaries of the upload that the pool of the repository did not have. |
 | `pool_size` | `integer` | yes | The summaries in the pool of the repository after the upload. |
+
+## UploadedImage
+
+The answer to `POST /api/images`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `content_type` | `string` | yes | The media type that Kairos found from the bytes: `image/png`, `image/jpeg`, `image/gif` or `image/webp`. |
+| `id` | `string` | yes | The id of the image. |
+| `markdown` | `string` | yes | The markdown that shows the image: `![name](/images/<id>)`. Write it into the content of a task, a document or an ADR. |
+| `size` | `integer` | yes | The size of the image, in bytes. |
+| `url` | `string` | yes | The path of the image on the Kairos host: `/images/<id>`. |
 
 ## UserBoardGrants
 

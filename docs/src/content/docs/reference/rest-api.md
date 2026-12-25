@@ -22,7 +22,7 @@ This page is generated from that spec, so it cannot drift from the router — bu
 ## Contents
 
 - [Work items](../rest/work-items/) — The five entity families. Every one has the same shape — list, get, create, update, delete — and the same optimistic-concurrency contract on update (KAIROS-A-0004): submit the `version` you read, and a concurrent edit gets 409 with the current entity in `details.current`. A write to a claimed task by a different person gets the header `Kairos-Warning: <code> claimed by <name> since <time>` (KAIROS-T-0359). A task with open blockers can move into a claims column or a done column. That answer gets the header `Kairos-Warning: <code> moved into <column>, blocked by <blocker> (open)` (KAIROS-T-0565).
-- [Across any work item](../rest/across-any-work-item/) — Operations addressed by `{entity_type}` and a short code, so they work uniformly across the five families.
+- [Across any work item](../rest/across-any-work-item/) — Operations addressed by `{entity_type}` and a short code, so they work uniformly across the five families. An image of the content of an item is here too (KAIROS-T-0822). `POST /api/images` gives the markdown that shows the image. `GET /images/{id}` is outside `/api`. It gives the bytes to each signed-in member.
 - [Boards and teams](../rest/boards-and-teams/) — Board configuration, membership, the team structures that own boards, and the grants of `manage_structure` (KAIROS-T-0337).
 - [Execution scope](../rest/execution-scope/) — Repositories as first-class execution scope (KAIROS-A-0019) and the git forges behind them.
 - [Tenant configuration](../rest/tenant-configuration/) — Org-admin surfaces: the metadata and template definitions that shape what work items can carry.

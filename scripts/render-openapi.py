@@ -76,8 +76,12 @@ blocked by <blocker> (open)` (KAIROS-T-0565).""",
      ["strategies", "initiatives", "tasks", "documents", "adrs"]),
 
     ("Across any work item", """Operations addressed by `{entity_type}` and a
-short code, so they work uniformly across the five families.""",
-     ["relationships", "metadata", "history", "cascade", "restore", "search"]),
+short code, so they work uniformly across the five families. An image
+of the content of an item is here too (KAIROS-T-0822). `POST /api/images`
+gives the markdown that shows the image. `GET /images/{id}` is outside
+`/api`. It gives the bytes to each signed-in member.""",
+     ["relationships", "metadata", "history", "cascade", "restore", "search",
+      "images"]),
 
     ("Boards and teams", """Board configuration, membership, the team
 structures that own boards, and the grants of `manage_structure`

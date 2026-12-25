@@ -323,6 +323,8 @@ use crate::app::AppState;
         crate::api::watches::get_watchers,
         crate::api::watches::put_watcher,
         crate::api::watches::delete_watcher,
+        // An image of the content of an item (KAIROS-T-0822).
+        crate::api::images::upload_image,
         // A notice to a person or a team (KAIROS-T-0737).
         crate::api::notices::send_notice,
         // The work of a person (KAIROS-T-0489).

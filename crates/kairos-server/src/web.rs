@@ -68,6 +68,8 @@ const RESERVED_PREFIXES: &[&str] = &[
     "/.well-known",
     // The docs sites (KAIROS-T-0403): the `/pages` router answers, never the SPA.
     "/pages",
+    // KAIROS-T-0822: the images of the content of an item.
+    "/images",
 ];
 
 /// Issuer endpoints the SPA flow needs, resolved lazily from OIDC

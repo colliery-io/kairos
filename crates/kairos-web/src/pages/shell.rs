@@ -156,6 +156,10 @@ pub fn UserMenu(whoami: LocalResource<Result<Whoami, ApiError>>) -> impl IntoVie
                 <div class="kairos-user__setting">
                     <super::CodePeekSetting/>
                 </div>
+                <MenuLabel>"Item page"</MenuLabel>
+                <div class="kairos-user__setting">
+                    <super::PanelsSetting/>
+                </div>
                 <MenuDivider/>
                 <MenuItem href="/activity">"Activity"</MenuItem>
                 <MenuItem href="/agent-keys">"Agent keys"</MenuItem>

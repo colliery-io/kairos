@@ -165,7 +165,7 @@ pub fn OwnerPanel(
         })
     });
     view! {
-        <Panel title="Owner" caption="who answers for the item">
+        <Panel title="Owner">
             <div class="kairos-item__owner" data-testid="owner-panel">
                 <Stack gap="sm">
                     {move || match owner.with(|o| o.as_ref().map(owner_text)) {

@@ -154,6 +154,8 @@ fn Shell() -> impl IntoView {
     // board view derives its capability mirror from it).
     provide_context(whoami);
     pages::provide_code_peek_mode();
+    // KAIROS-T-0837: whether the panels of an item page start open.
+    pages::provide_panels_setting();
     view! {
         <Show when=move || auth.is_authenticated() fallback=GuardFallback>
             <AppShell

@@ -59,7 +59,6 @@ test('document lifecycle: badge, free transitions, scoped picker', async ({
       has: page.locator('.cl-panel__title', { hasText: 'Lifecycle' }),
     });
     await expect(lifecycle).toBeVisible();
-    await expect(lifecycle.getByText('editorial state')).toBeVisible();
     // Never in the shared metadata panel: no lifecycle field there.
     const metadata = page.locator('.kairos-metadata');
     await expect(

@@ -35,6 +35,14 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: {
     baseURL: GUI,
+    // KAIROS-T-0837: the panels of an item page are closed until a person
+    // opens one. The specs use the setting "Item panels: always open" of
+    // the user menu, so that each spec finds its panel as before.
+    // `item-rail.spec.ts` covers the closed panels.
+    storageState: {
+      cookies: [],
+      origins: [{ origin: GUI, localStorage: [{ name: 'kairos.itemPanels', value: 'open' }] }],
+    },
     headless: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

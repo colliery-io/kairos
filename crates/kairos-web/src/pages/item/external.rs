@@ -127,7 +127,7 @@ pub fn ExternalRefsPanel(
     });
 
     view! {
-        <Panel title="External references" caption="documents outside Kairos that this item names">
+        <Panel title="External references">
             <Stack gap="sm" attr:data-testid="external-refs">
                 {move || match refs.get() {
                     Some(Ok(refs)) if refs.is_empty() => view! {

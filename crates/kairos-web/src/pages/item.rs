@@ -50,6 +50,7 @@ mod metadata;
 mod notes;
 mod owner;
 mod picker;
+pub(crate) mod rail;
 mod relations;
 mod sections;
 mod state;
@@ -87,6 +88,7 @@ use metadata::MetadataPanel;
 use notes::NotesPanel;
 use owner::{ImpactsPanel, OwnerBoardPanel};
 use picker::{Picker, load_on_open, picker_state};
+use rail::{FactList, FactSource, RailSection};
 use state::StatePanel;
 use teams::TeamsPanel;
 use watch::WatchPanel;
@@ -579,6 +581,45 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
     let may_link = link_power(may_edit);
     let edit_reason = Signal::derive(move || edit.with(access::EditAccess::reason));
 
+    // KAIROS-T-0837: the facts of the rail, from what the page knows.
+    rail::provide_rail();
+    let created_by_rail = StoredValue::new(created_by.clone());
+    // The State section shows for a task that has a state.
+    let has_state = Memo::new(move |_| state.with(Option::is_some));
+    let item_facts = Signal::derive(move || {
+        let place = match board.get() {
+            Some(Ok(Some(board))) => {
+                let column = column_id.with(|id| {
+                    id.as_ref().and_then(|id| {
+                        board
+                            .columns
+                            .iter()
+                            .find(|column| &column.id == id)
+                            .map(|column| column.name.clone())
+                    })
+                });
+                Some(match column {
+                    Some(column) => format!("{} / {column}", board.name),
+                    None => board.name,
+                })
+            }
+            _ => None,
+        };
+        rail::facts(
+            family,
+            &FactSource {
+                place,
+                claim: claim.get(),
+                state: state.get(),
+                repository: repository.get(),
+                work_class: work_class.get(),
+                owner: owner.get(),
+                complexity: complexity.get(),
+                lifecycle: lifecycle.get(),
+            },
+        )
+    });
+
     view! {
         {move || view! { <PageHeader title=title.get() sub=family.label()/> }}
         {move || cancellation.get().map(|mark| view! { <CancelledBanner mark/> })}
@@ -770,63 +811,99 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                     note_open
                 />
             </Stack>
-            <Stack gap="sm">
+            // KAIROS-T-0837 (KAIROS-D-0024): the rail is a list of the facts
+            // of the item, then one closed section for each thing that the
+            // person can change. A click on a fact opens its section.
+            <div class="kairos-rail" data-testid="item-rail">
+                <FactList facts=item_facts/>
                 // COLLIERY-T-0269: the board of a document is its owner,
                 // and not a placement. The document has no column, no
-                // lane and no transition, so it gets a panel of its own.
+                // lane and no transition, so it gets a section of its own.
                 {if family == Family::Document {
                     view! {
-                        <OwnerBoardPanel code=code.get_value() board archived on_moved/>
+                        <RailSection key="board" title="Owner board">
+                            <OwnerBoardPanel code=code.get_value() board archived on_moved/>
+                        </RailSection>
                     }.into_any()
                 } else {
                     view! {
-                        <BoardPanel family code=code.get_value() board column_id work_class
-                            repository complexity edit_read_only created_by=created_by.clone()
-                            archived on_moved/>
+                        <RailSection key="board" title="Board">
+                            <BoardPanel family code=code.get_value() board column_id work_class
+                                repository complexity edit_read_only created_by=created_by_rail.get_value()
+                                archived on_moved/>
+                        </RailSection>
                     }.into_any()
                 }}
                 // KAIROS-T-0369: the claim of a task, with Hand off and
                 // Release.
                 {(family == Family::Task).then(|| view! {
-                    <ClaimPanel code=code.get_value() claim board column_id archived on_moved/>
+                    <RailSection key="claim" title="Claim">
+                        <ClaimPanel code=code.get_value() claim board column_id archived on_moved/>
+                    </RailSection>
                 })}
-                // KAIROS-T-0506: the live state of a task.
-                {move || (family == Family::Task).then(|| view! {
-                    <StatePanel state=state.get()/>
+                // KAIROS-T-0506: the live state of a task. Its fields are
+                // facts of the list; the section has who wrote them.
+                {move || (family == Family::Task && has_state.get()).then(|| view! {
+                    <RailSection key="state" title="State">
+                        {move || view! { <StatePanel state=state.get()/> }}
+                    </RailSection>
                 })}
                 // KAIROS-T-0736: the watch of the signed-in person.
-                <WatchPanel code=code.get_value() archived/>
+                <RailSection key="watch" title="Watch">
+                    <WatchPanel code=code.get_value() archived/>
+                </RailSection>
                 {matches!(family, Family::Document | Family::Adr).then(|| view! {
-                    <ImpactsPanel family code=code.get_value() impacts board
-                        created_by=created_by.clone() archived on_moved/>
+                    <RailSection key="impacts" title="Impacts">
+                        <ImpactsPanel family code=code.get_value() impacts board
+                            created_by=created_by_rail.get_value() archived on_moved/>
+                    </RailSection>
                 })}
                 // KAIROS-T-0411: the owner of a strategy or an initiative,
                 // with Claim, Hand off and Clear.
                 {matches!(family, Family::Strategy | Family::Initiative).then(|| view! {
-                    <OwnerPanel family code=code.get_value() owner board archived on_moved/>
+                    <RailSection key="owner" title="Owner">
+                        <OwnerPanel family code=code.get_value() owner board archived on_moved/>
+                    </RailSection>
                 })}
                 // KAIROS-T-0322: the teams of an initiative or a strategy.
                 {matches!(family, Family::Strategy | Family::Initiative).then(|| view! {
-                    <TeamsPanel family code=code.get_value() board
-                        created_by=created_by.clone() archived/>
+                    <RailSection key="teams" title="Teams">
+                        <TeamsPanel family code=code.get_value() board
+                            created_by=created_by_rail.get_value() archived/>
+                    </RailSection>
                 })}
-                {move || lifecycle.get().map(|current| view! {
-                    <LifecyclePanel code=code.get_value() current archived=archived.get()
-                        on_moved/>
+                {(family == Family::Document).then(|| view! {
+                    <RailSection key="lifecycle" title="Lifecycle">
+                        {move || lifecycle.get().map(|current| view! {
+                            <LifecyclePanel code=code.get_value() current archived=archived.get()
+                                on_moved/>
+                        })}
+                    </RailSection>
                 })}
-                <MetadataPanel family code=code.get_value() read_only=edit_read_only
-                    read_only_reason=edit_reason reload=metadata_reload seen=metadata_seen/>
-                // KAIROS-T-0508: the URIs that the item names, with a label.
-                <ExternalRefsPanel family code=code.get_value() board
-                    created_by=created_by.clone() archived/>
+                // The work in a forge and the links that an agent proposes
+                // show only when there is something: they are not closed.
                 <DevelopmentPanel family code=code.get_value() reload=links_reload/>
                 <EdgeProposalsPanel code=code.get_value()/>
                 // KAIROS-T-0195: below the agent-made suggestions, because this
                 // is the same idea from the other direction — one you were
                 // handed, one you asked for.
-                <RelatedWorkPanel code=code.get_value()/>
-                <RelationshipsPanel family code=code.get_value() may_link archived/>
-            </Stack>
+                <RailSection key="related" title="Find related work">
+                    <RelatedWorkPanel code=code.get_value()/>
+                </RailSection>
+                // The things to add: one line, while they are closed.
+                <RailSection key="relationships" title="Relationships" inline=true>
+                    <RelationshipsPanel family code=code.get_value() may_link archived/>
+                </RailSection>
+                <RailSection key="metadata" title="Metadata" inline=true>
+                    <MetadataPanel family code=code.get_value() read_only=edit_read_only
+                        read_only_reason=edit_reason reload=metadata_reload seen=metadata_seen/>
+                </RailSection>
+                // KAIROS-T-0508: the URIs that the item names, with a label.
+                <RailSection key="references" title="References" inline=true>
+                    <ExternalRefsPanel family code=code.get_value() board
+                        created_by=created_by_rail.get_value() archived/>
+                </RailSection>
+            </div>
         </div>
         <CreateDocumentDialog parent_code=code.get_value() open=create_open/>
         // The dialogs name the title: they mount again when it changes.
@@ -1367,7 +1444,7 @@ fn LifecyclePanel(
         });
     });
     view! {
-        <Panel title="Lifecycle" caption="editorial state — not board status">
+        <Panel title="Lifecycle">
             <Stack gap="sm">
                 <Group align="end" gap="sm">
                     <Select label="State" value=value
@@ -1540,7 +1617,7 @@ fn BoardPanel(
     let code = StoredValue::new(code);
     let created_by = StoredValue::new(created_by);
     view! {
-        <Panel title="Board" caption="placement">
+        <Panel title="Board">
             {move || match board.get() {
                 None => view! { <Loading label="Loading board…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
@@ -2088,7 +2165,11 @@ fn MoveBoardControl(
 /// host-tested.
 type ColumnMove = (String, String);
 fn moves_from(board: &api::BoardInfo, from: &str) -> (Option<ColumnMove>, Vec<ColumnMove>) {
-    let index_of = |id: &str| board.columns.iter().position(|column| column.id == id);
+    // The order of the board: by position, and by the order of the answer
+    // for columns with the same position.
+    let mut columns: Vec<&api::BoardColumnInfo> = board.columns.iter().collect();
+    columns.sort_by_key(|column| column.position);
+    let index_of = |id: &str| columns.iter().position(|column| column.id == id);
     let Some(from_index) = index_of(from) else {
         return (None, Vec::new());
     };
@@ -2098,7 +2179,7 @@ fn moves_from(board: &api::BoardInfo, from: &str) -> (Option<ColumnMove>, Vec<Co
         .filter(|transition| transition.from_column_id == from)
         .filter_map(|transition| {
             let index = index_of(&transition.to_column_id)?;
-            let column = &board.columns[index];
+            let column = columns[index];
             column
                 .removed_at
                 .is_none()
@@ -2107,7 +2188,7 @@ fn moves_from(board: &api::BoardInfo, from: &str) -> (Option<ColumnMove>, Vec<Co
         .collect();
     targets.sort_by_key(|(index, _)| *index);
     targets.dedup_by(|a, b| a.0 == b.0);
-    let waits = |index: usize| board.columns[index].keeps_claims;
+    let waits = |index: usize| columns[index].keeps_claims;
     let next = targets
         .iter()
         .position(|(index, _)| *index > from_index && !waits(*index))
@@ -2541,7 +2622,7 @@ fn RelatedWorkPanel(#[prop(into)] code: String) -> impl IntoView {
     });
 
     view! {
-        <Panel title="Possibly related" caption="ask what else touches this work">
+        <Panel title="Possibly related">
             <Stack gap="sm">
                 <Show
                     when=move || asked.get()
@@ -2668,7 +2749,7 @@ fn RelationshipsPanel(
     let writes = move || may_link.get() && !archived.get();
 
     view! {
-        <Panel title="Relationships" caption="summary">
+        <Panel title="Relationships">
             {move || match relationships.get() {
                 None => view! { <Loading label="Loading relationships…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
@@ -2988,6 +3069,24 @@ mod tests {
         assert_eq!(next, None);
         assert_eq!(others.iter().map(name).collect::<Vec<_>>(), vec!["Active"]);
         assert_eq!(super::moves_from(&board, "nowhere"), (None, Vec::new()));
+
+        // The position gives the order, not the order of the answer.
+        let shuffled: super::api::BoardInfo = serde_json::from_value(serde_json::json!({
+            "name": "Web", "slug": "web",
+            "columns": [
+                {"id": "done", "name": "Completed", "position": 2},
+                {"id": "todo", "name": "Todo", "position": 0},
+                {"id": "active", "name": "Active", "position": 1}
+            ],
+            "transitions": [
+                {"from_column_id": "active", "to_column_id": "done"},
+                {"from_column_id": "active", "to_column_id": "todo"}
+            ]
+        }))
+        .expect("the board mirror decodes");
+        let (next, others) = super::moves_from(&shuffled, "active");
+        assert_eq!(next.as_ref().map(name).as_deref(), Some("Completed"));
+        assert_eq!(others.iter().map(name).collect::<Vec<_>>(), vec!["Todo"]);
     }
 
     /// KAIROS-T-0482: the Development panel names an issue and its author.

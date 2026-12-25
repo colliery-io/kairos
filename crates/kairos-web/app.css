@@ -368,6 +368,102 @@
   margin-bottom: var(--space-sm);
 }
 
+/* KAIROS-T-0837: the rail of the item page. The facts first, then one
+   closed section for each thing that the person can change. The inline
+   sections (the things to add) sit on one line while they are closed. */
+.kairos-rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.kairos-rail > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.kairos-rail > .kairos-rail__section--inline[data-open="false"] {
+  flex: 0 0 auto;
+}
+
+.kairos-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.kairos-facts__row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-facts__row dt {
+  color: var(--faint);
+}
+
+.kairos-facts__row dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.kairos-facts__value {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-bright);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.kairos-facts__value:hover {
+  color: var(--ice);
+}
+
+.kairos-rail__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.kairos-rail__head:hover {
+  border-color: var(--ice);
+  color: var(--fg-bright);
+}
+
+.kairos-rail__head:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.kairos-rail__section[data-open="true"] > .kairos-rail__head {
+  justify-content: flex-end;
+  border-color: transparent;
+  padding-block: 0;
+  font-size: var(--fs-xs);
+}
+
+.kairos-rail__body {
+  margin-top: var(--space-xs);
+}
+
 /* KAIROS-T-0834: the one board of For me. Active is first and wide. A
    column with no item is narrow. */
 .kairos-forme .kairos-forme__column--wide {

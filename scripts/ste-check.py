@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""ste-check.py — the mechanical half of KAIROS-S-0009 (ASD-STE100).
+"""ste-check.py — the mechanical half of the STE reference (ASD-STE100).
 
 Reads `docs/src/content/docs/{tutorials,how-to,reference}` and reports the rules a script can
 actually check: STE-S2, STE-S4, STE-G1, STE-G4 and STE-V3 for each sentence, and
 STE-C3 to STE-C6 for each paragraph (a contraction, a semicolon, a dash or an arrow as
 punctuation, a Latin abbreviation; KAIROS-T-0846). The crate `kairos-plain` is the
 twin of this script: `scripts/ste-parity.py` and the crate's `tests/parity.rs` hold
-the two to the same output. What it does NOT check is as important as what it does, and
-KAIROS-S-0009 section 6 is the contract:
+the two to the same output. The rules are in the STE reference of the plugin
+(plugin/references/simplified-technical-english.md). KAIROS-D-0009 is the spec of this
+repository: its section 4 says what each check reads. What this script does NOT check
+is as important as what it does:
 
-  * STE-V1, the approved vocabulary, is NOT checked. It needs ASD's word list as
-    data, and ASD owns its copyright, so this repository ships no copy. Section 2
-    of the spec says so. A green run here is not STE conformance.
+  * STE-V1, the approved vocabulary, is NOT checked here. The word list is in
+    `crates/kairos-plain/data`, and `kairos plain check` and a `plain` typed section
+    use it. The docs gate does not: the docs have no baseline for it. A green run
+    here is not STE conformance.
   * `explanation/`, ADRs, Status Updates, commit messages and code comments are out
-    of scope entirely (section 1.2). STE is hostile to argument, and those files
-    exist to argue. This script must never read them.
+    of scope entirely (the relaxed level, section 1.2 of the reference). STE is
+    hostile to argument, and those files exist to argue. This script must never read
+    them.
 
 BASELINED, not big-bang. `scripts/ste-baseline.json` records the violation count per
 file, and the gate fails only when a file gets WORSE. A file with no baseline entry
@@ -526,7 +530,7 @@ def code_main(list_all, rewrite, texts_only):
         for rel, was, now in worse:
             print(f"  {rel}: {was} -> {now}", file=sys.stderr)
         print(
-            "\nA text of an error follows KAIROS-S-0009 (plugin/references/"
+            "\nA text of an error follows the STE reference (plugin/references/"
             "simplified-technical-english.md).\n"
             "Run `angreal docs ste --code --list` to see each violation with its rule "
             "ID.\nThe baseline is a ceiling that only goes down: fix the new "
@@ -580,13 +584,13 @@ def main(argv):
     total = sum(counts.values())
     allowed = sum(baseline.values())
     print(
-        f"STE (KAIROS-S-0009): {total} mechanical violations in "
+        f"STE (KAIROS-D-0009): {total} mechanical violations in "
         f"{len(counts)} file(s); baseline allows {allowed}."
     )
     print(
-        "  NOT CHECKED: STE-V1, the approved vocabulary — ASD owns its copyright, so "
-        "this repository ships no word list.\n"
-        "  A clean run is not STE conformance. See KAIROS-S-0009 section 6."
+        "  NOT CHECKED here: STE-V1, the approved vocabulary. `kairos plain check` "
+        "reports it.\n"
+        "  A clean run is not STE conformance. See KAIROS-D-0009 section 4."
     )
 
     if improved:
@@ -599,7 +603,7 @@ def main(argv):
         for rel, was, now in worse:
             print(f"  {rel}: {was} -> {now}", file=sys.stderr)
         print(
-            "\nProcedural text follows KAIROS-S-0009 (plugin/references/"
+            "\nProcedural text follows the STE reference (plugin/references/"
             "simplified-technical-english.md).\n"
             "Run `angreal docs ste --list` to see each violation with its rule ID.\n"
             "The baseline is a ceiling that only goes down: fix the new violations "

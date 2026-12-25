@@ -1,273 +1,308 @@
-# Simplified Technical English Spec
+# Simplified Technical English reference
 
-Source of truth for how Kairos writes **procedural** text. Based on ASD-STE100, Simplified Technical English, issued by the AeroSpace, Security and Defence Industries Association of Europe. Every rule below has an ID, and a reviewer or a checker must be able to cite that ID and point at the text that satisfies or violates it. Rendered from COLLIERY-D-0009 (source of truth; was Metis KAIROS-S-0009) — do not edit here.
+This reference says how to write text that a reader, a translator or a model can read with one meaning only. It is based on ASD-STE100, Simplified Technical English, a standard of the AeroSpace, Security and Defence Industries Association of Europe (ASD). Each rule has an ID. Cite the ID in a finding. Rendered from its source document: do not edit here.
 
-## 1. What this is for, and what it is not for
+This reference is not the standard. It gives rules in other words, and a text with no finding has no certificate. To get the standard, write to ASD at <https://www.asd-ste100.org>.
 
-STE is a controlled language written for aircraft maintenance procedures. It is very
-good at instructions and actively hostile to argument. A vocabulary of roughly 900
-words cannot say *"this amends an absolute into a default"*, and it should not try.
+## 1. Two levels
 
-So the scope follows the Diátaxis split this repository already uses
-([[KAIROS-S-0008]]).
+A controlled language is good for instructions and bad for arguments. So this reference has two levels.
 
-### 1.1 Where STE applies
+| Level | Use it for | Checked |
+|---|---|---|
+| Relaxed | All text. | No |
+| Full STE | Procedural text. | Yes |
 
-| Surface | Why |
+### 1.1 Full STE: procedural text
+
+Procedural text tells the reader what to do, or gives a fact that the reader looks for. The type of the text sets the level, not its path.
+
+| Type of text | Why |
 |---|---|
-| `docs/src/content/docs/tutorials/` | The reader is following steps. |
-| `docs/src/content/docs/how-to/` | The reader is following steps. |
-| `docs/src/content/docs/reference/` | The reader is looking one fact up. |
-| Acceptance criteria | Each one is a testable instruction. |
-| Error messages | The reader is stuck and reads under stress. |
-| CLI help text | The reader wants the flag, not prose. |
+| A tutorial or a how-to page | The reader does the steps. |
+| A reference page | The reader looks for one fact. |
+| An acceptance criterion | It is an instruction that a person can test. |
+| An error message | The reader cannot continue, and reads under stress. |
+| CLI help text | The reader wants the option. |
+| A prompt, a skill or a tool description | A model reads it as a procedure. |
 
-### 1.2 Where STE does not apply
+### 1.2 The relaxed level: each other text
 
-| Surface | Why |
+Full STE does not apply to these texts. The relaxed rules of section 2 apply.
+
+| Type of text | Why not full STE |
 |---|---|
-| `docs/src/content/docs/explanation/` | It argues a position. STE cannot. |
-| ADRs | They record why a decision beat the alternatives. |
-| Task Status Updates | They record reasoning, surprises and rejected options. |
-| Commit messages | They explain a change to a future reader. |
-| Code comments | They explain why the code is shaped this way. |
+| An explanation page | It argues a position. |
+| An architecture decision record | It records why a decision won over the alternatives. |
+| The body of a work item, a note, a status report | It records reasons, surprises and rejected options. |
+| A commit message, the body of a pull request | It explains a change to a later reader. |
+| A code comment | It explains why the code has its shape. |
+| A reply in a conversation | It answers a person. |
 
-**The exclusions are the point, not an escape hatch.** The sentences an ADR exists to
-carry are the ones a controlled vocabulary cannot express. Constraining them would
-flatten the reasoning this repository keeps on purpose. If a writer finds STE fighting
-them, the first question is whether the text is procedural at all — and if it is not,
-STE does not apply to it.
+If full STE makes a text worse, first make sure that the text is procedural. If it is not, use the relaxed level.
 
-## 2. The approved vocabulary, and why it is not in this repository
+A person can tell you to use full STE for a text of section 1.2. Then full STE applies to that text.
 
-ASD-STE100 has been **free of charge since Issue 6 (2013)**, and its copyright is
-**fully owned by ASD**. Copies are distributed by the STE Maintenance Group on
-request, not redistributed by third parties.
+## 2. The relaxed rules
 
-**Kairos therefore ships no copy of the dictionary.** This specification carries the
-writing rules, which are describable in our own words, and the two lists that are ours
-to maintain. A writer who wants the approved-word list requests the specification from
-<https://www.asd-ste100.org>.
+No check reads the relaxed level. A reviewer can cite a rule.
 
-The consequence is stated rather than hidden: **rule STE-V1 below cannot be checked
-mechanically in this repository.** Section 6 says what is checked and what is not.
+| ID | Rule |
+|---|---|
+| STE-R1 | Write one idea in each sentence. Aim for 25 words or fewer. This is a target, not a limit. |
+| STE-R2 | Use one term for one concept. Use the terms of the dictionary and of your project. |
+| STE-R3 | Keep the facts. Do not remove or add a number, a unit, a qualification or a step to make a sentence short. |
+| STE-R4 | Use the plain word: "use", not "utilize". Do not use idioms. |
+| STE-R5 | Name the actor when you know it. The passive is permitted. |
+| STE-R6 | Let the tense follow the time: past for completed work, present for the state now, future for a plan. |
+| STE-R7 | State a doubt one time, where it is a fact. Mark what you did not check. |
+| STE-R8 | Keep code, commands, paths, names and quotes exact. |
 
-## 3. The writing rules
+## 3. The rules of full STE
 
-Each rule has an ID. Cite it.
+The relaxed rules also apply to full STE. Where a rule of this section is stricter, it wins.
 
-### Sentences
+### 3.1 Meaning
+
+| ID | Rule |
+|---|---|
+| STE-M1 | Keep the facts. Do not remove or add a number, a unit, a qualification, a condition or a step. This rule wins over each other rule. |
+| STE-M2 | Do not hedge. Remove "probably", "might" and "in some cases", unless the doubt is a fact. Then state the doubt one time. |
+
+When STE-M1 and a different rule do not agree, keep the fact and name the finding that stays. Example: each word of a sentence of 23 words is necessary. The sentence stays, with the finding STE-S2.
+
+### 3.2 Sentences
 
 | ID | Rule |
 |---|---|
 | STE-S1 | Write one instruction in one sentence. Two actions are two sentences. |
-| STE-S2 | Keep a procedural sentence to 20 words or fewer. |
-| STE-S3 | Keep a descriptive sentence to 25 words or fewer. |
-| STE-S4 | Keep a paragraph to 6 sentences or fewer. |
+| STE-S2 | Write 20 words or fewer in a sentence that gives an instruction. |
+| STE-S3 | Write 25 words or fewer in a sentence that describes. |
+| STE-S4 | Write 6 sentences or fewer in a paragraph. |
 
-A step that needs a reason gets two sentences: the instruction, then the reason. Do not
-join them with "because" into one long sentence.
+When a step must say why, write two sentences: the instruction, then the cause.
 
-### Grammar
+### 3.3 Grammar
 
 | ID | Rule |
 |---|---|
-| STE-G1 | Use the active voice. Name who does the thing. |
-| STE-G2 | Use the present tense. |
-| STE-G3 | Use the imperative for an instruction. "Set the variable", not "the variable should be set". |
+| STE-G1 | Use the active voice. Name who does the action. |
+| STE-G2 | Use only the simple present, the simple past and the simple future. |
+| STE-G3 | Use the imperative for an instruction: "Set the variable", not "the variable should be set". |
 | STE-G4 | Do not chain gerunds. "Starting the server after setting the variable" becomes two sentences. |
-| STE-G5 | Never drop an article. "Set the variable", not "Set variable". |
-| STE-G6 | Do not write a noun cluster of more than three words. |
+| STE-G5 | Keep each article: "Set the variable", not "Set variable". |
+| STE-G6 | Do not write a noun cluster of more than 3 words. |
 
-### Words
+### 3.4 Words
 
 | ID | Rule |
 |---|---|
-| STE-V1 | Use a word from the approved vocabulary, in its approved meaning only. Replace an unapproved word; do not explain it in parentheses. |
+| STE-V1 | Use a word of the vocabulary, in its approved meaning. Replace a word that is not approved. Do not explain it in parentheses. |
 | STE-V2 | Use one term for one concept, always. A synonym for variety is a defect. |
-| STE-V3 | Use a Technical Name or Technical Verb from section 4 for a domain term. |
-| STE-V4 | Do not use an abbreviation before you have written it out once on the page. |
+| STE-V3 | Use the term of the project for a concept of the project. See section 4. |
+| STE-V4 | Write an abbreviation in full the first time on a page. |
+| STE-V5 | Do not use an idiom. Do not use a phrasal verb when one verb is sufficient: "start", not "kick off". |
+| STE-V6 | Use each word as one part of speech. "Test" is a noun: "do a test", not "test the unit". |
+| STE-V7 | Write a number in digits: "3 steps", not "three steps". |
 
-STE-V2 matters more here than it looks. "Organization" and "tenant" are the same thing
-in Kairos, and using them interchangeably on one page teaches the reader that they are
-different. Section 4 fixes which word wins.
-
-### Procedures
+### 3.5 Punctuation
 
 | ID | Rule |
 |---|---|
-| STE-P1 | Put a condition before the instruction. "If the login fails, read the log", not "read the log if the login fails". |
-| STE-P2 | Give a warning before the step it applies to, never after. |
-| STE-P3 | Number the steps when their order matters. Use a list when it does not. |
+| STE-C3 | Do not use a contraction: "does not", not "doesn't". |
+| STE-C4 | Do not use a semicolon. Write two sentences. |
+| STE-C5 | Do not use a dash or an arrow as punctuation. Write two sentences, or use a comma. A hyphen in a word is permitted: "read-only". |
+| STE-C6 | Do not use a Latin abbreviation: "for example", not "e.g.". |
 
-## 4. Technical Names and Technical Verbs
+### 3.6 Procedures
 
-Every Kairos domain term is a Technical Name under STE, and none of them are in the
-approved dictionary. This list is the part that makes STE-V3 real instead of
-aspirational. **Maintaining it is part of adding a domain concept.**
-
-### 4.1 Technical Names
-
-| Approved | Do not write | Note |
-|---|---|---|
-| organization | tenant, org, company, workspace | "Tenant" is the schema; "organization" is what a reader has. Use "tenant" only when writing about the schema itself. |
-| board | kanban, wall, swimlane | |
-| column | state, status, bucket | A column is the place; a transition moves between them. |
-| lane | row, track | |
-| strategy | — | A work item type. Never lower-case as a general noun in procedural text. |
-| initiative | project, epic | |
-| task | ticket, issue, story, card | "Card" is the GUI element, not the work item. |
-| document | doc, page, note | |
-| ADR | decision record | Write "architecture decision record (ADR)" once per page first (STE-V4). |
-| short code | id, code, reference, key | The `KAIROS-T-0001` form. |
-| capability | permission, right, role | Kairos has no roles on boards. See KAIROS-A-0006. |
-| delivery stream | stream, value stream | |
-| team | squad, group | |
-| proposal | suggestion, recommendation | A retrieval result a person confirms. |
-| service account | bot, machine user, robot account | |
-| API key | token, secret | A `kairos_sk_…` credential. |
-| session | login, sign-in state | A `kairos_ss_…` bearer from a password login. |
-| issuer | IdP, identity provider, provider | Use "issuer" for the OIDC endpoint. "Identity provider" is allowed in explanation text, which is out of scope. |
-| claim | attribute, field | A field inside a token. |
-| deployment | install, installation, instance | |
-| organization admin | org admin, administrator | |
-| deployment admin | superuser, root, sysadmin | |
-
-### 4.2 Technical Verbs
-
-Permitted beyond the approved list, in these meanings only.
-
-| Verb | Meaning |
+| ID | Rule |
 |---|---|
-| provision | Create an organization and its schema. |
-| transition | Move a work item from one column to another. |
-| archive | Put work away without deleting it. See KAIROS-A-0004. |
-| revoke | Make a credential stop working, and keep the record. |
-| grant | Give a capability on a board. |
-| embed | Compute a vector for text. |
-| propose | Offer a result for a person to confirm. |
-| confirm | Accept a proposal. |
-| throttle | Refuse a request because too many failed. |
-| seed | Write fixture data into a deployment. |
+| STE-P1 | Put a condition before the instruction: "If the login fails, read the log". |
+| STE-P2 | Give a warning before the step that it applies to. |
+| STE-P3 | Number the steps when their sequence is important. Use a list when it is not. |
 
-Do **not** invent a Technical Verb in a page. Add it here first, with its meaning, or
-use an approved word.
+### 3.7 The text of an error
 
-## 5. Worked examples
+These rules apply to the text of an error, with the rules above.
 
-Each pair is a real edit, not an invented one.
+| ID | Rule |
+|---|---|
+| STE-C1 | Start the text with a capital letter, a placeholder or the name of a field. |
+| STE-C2 | End the text with a period. |
+| STE-C7 | Do not write a plural in parentheses, as in "item(s)". Write the plural. |
 
-**STE-S2, STE-G1, STE-G4.** Before:
+Say what is incorrect, then what to do. An instruction in the text has 20 words or fewer. A description has 25 words or fewer.
 
-> Having configured the issuer, the deployment should be restarted so that the new
-> settings are picked up by the server on boot.
+## 4. Terms
+
+The words of your project are terms. Rule STE-V2 and rule STE-V3 use one list of them.
+
+- The dictionary of the organization in Kairos holds the terms: the word, its part of speech and its meaning. A term of the dictionary is a correct word for each check.
+- A project can also keep a table of its terms, with the words that the writer must not use for them.
+
+An example of a table of terms:
+
+| Write | Do not write | Note |
+|---|---|---|
+| account | user, profile, login | "User" is the person. "Account" is the record. |
+| server | host, box, instance | |
+| restart | bounce, cycle | A verb of the project, in this meaning only. |
+
+To add a concept to a project, add its term in the same change. Do not make a new term in a page.
+
+## 5. The vocabulary
+
+Kairos has a word list. The list comes from ASD-STE100, Issue 9. It has two parts:
+
+- The approved words, each with its part of speech and its meaning.
+- The not-approved words, each with the words to write in its position.
+
+The vocabulary of a check is the word list and the terms of the dictionary of the organization.
+
+These words are frequent in technical text. They are in the second part of the list:
+
+| Do not write | Write |
+|---|---|
+| every | each, all |
+| never | do not |
+| create | make |
+| delete | remove |
+| both | the two |
+| another | one more, different |
+| once | one time, when |
+| may, would | can |
+| now | at this time |
+| kind | type |
+| way | procedure |
+| reason | cause |
+
+A check reports a word of two types:
+
+1. The word list gives a replacement for the word. The check always reports the word and names the replacement. If the word is a term of your project, add it to the dictionary.
+2. The word is in no list. The check reports the word only when you tell it to. Such a word is usually a term that the dictionary does not have.
+
+The check cannot tell a noun from a verb. Some verbs of the second part are also the names of things: "list", "switch", "pump". The check reports the name and gives a verb to write in its position. Then add the name to the dictionary.
+
+## 6. Worked examples
+
+**A step of a procedure (STE-S2, STE-G1, STE-G4).** Before:
+
+> Having configured the issuer, the server should be restarted so that the new settings are picked up on boot.
 
 After:
 
-> Restart the deployment. The server reads the new settings when it starts.
+> Restart the server. The server reads the new settings when it starts.
 
-**STE-P1.** Before:
+**A condition (STE-P1).** Before:
 
-> Read the log to find out whether the bootstrap admin was created if the login fails.
-
-After:
-
-> If the login fails, read the log. The log says whether Kairos created the bootstrap
-> admin.
-
-**STE-V2.** Before:
-
-> An org admin adds the user to the workspace. The administrator can then grant the
-> member permissions on the team's wall.
+> Read the log to find out whether the account was made if the login fails.
 
 After:
 
-> An organization admin adds the person to the organization. The organization admin
-> then grants capabilities on the team's board.
+> If the login fails, read the log. The log says whether the server made the account.
 
-**STE-G5, STE-G6.** Before:
+**One term (STE-V2).** Before:
+
+> An admin adds the user to the workspace. The administrator can then give the member rights.
+
+After:
+
+> An administrator adds the person to the organization. The administrator then gives rights to the person.
+
+**Articles and a noun cluster (STE-G5, STE-G6).** Before:
 
 > Set bootstrap admin password hash environment variable value.
 
 After:
 
-> Set the `KAIROS_BOOTSTRAP_PASSWORD_HASH` variable.
+> Set the `BOOTSTRAP_PASSWORD_HASH` variable.
 
-## 6. How compliance is checked, and what is not checked
+**An acceptance criterion (STE-S1, STE-G1, STE-M2).** Before:
 
-An unenforced style rule decays, and a rule everyone believes is enforced while it is
-not is worse than an acknowledged aspiration. So this section is explicit.
+> Unknown fields should probably be rejected and the error should ideally include the field name.
 
-### 6.1 Checked mechanically — `angreal docs ste`
+After:
 
-The checker reads `docs/src/content/docs/{tutorials,how-to,reference}` and reports these rules:
+> The server refuses an unknown field. The refusal names the field.
 
-| ID | How |
+**CLI help text (STE-G3, STE-C5, STE-V7).** Before:
+
+> --retries: number of retry attempts - defaults to three, zero disables retrying
+
+After:
+
+> --retries: Try the request again this many times. The default is 3. The value 0 stops the retries.
+
+**A word that the check refuses (STE-V1).** The check reports:
+
+> "utilize" is not in the vocabulary. Write "use", not "utilize".
+
+Before:
+
+> Utilize the key to open the session.
+
+After:
+
+> Use the key to open the session.
+
+**Keep the facts (STE-M1).** Before:
+
+> The backup takes approximately 4 minutes on a database of less than 2 GB, unless a migration runs at the same time.
+
+Incorrect, because a fact is not there:
+
+> The backup takes 4 minutes.
+
+After:
+
+> The backup takes approximately 4 minutes on a database of less than 2 GB. A migration at the same time makes the backup slower.
+
+## 7. How to check a text
+
+Check procedural text before you write it. There are two checks, and they give the same findings for the same text.
+
+| Check | Use it for |
 |---|---|
-| STE-S2 | Sentence word count over the limit. |
-| STE-S4 | Paragraph sentence count over the limit. |
-| STE-G1 | Passive-voice construction: a form of "to be" followed by a past participle. |
+| `kairos plain check [FILE]` | A file, or a text on stdin. |
+| The MCP tool `check_text` | The text of a work item, before the write. |
+
+The argument `kind` gives the type of the text. It sets the rules:
+
+| Kind | Use it for | The rules |
+|---|---|---|
+| `instruction` (the default) | A procedure, an acceptance criterion. | 20 words in a sentence. |
+| `description` | A reference page. | 25 words in a sentence. |
+| `error` | The texts of errors, 1 on each line. | The rules of section 3.7 also. |
+
+The procedure:
+
+1. Do a check of the text.
+2. Correct each finding. A finding gives the rule, the position in the text and what to do.
+3. Do the check again.
+4. After 2 checks, stop. Name each finding that stays, with its rule.
+5. If no check is available, follow this reference and say "not checked".
+
+### 7.1 The rules that a check reports
+
+| ID | The check reports |
+|---|---|
+| STE-S2, STE-S3 | A sentence with too many words. |
+| STE-S4 | A paragraph of more than 6 sentences. |
+| STE-G1 | A passive: a form of "to be", then a past participle. |
 | STE-G4 | Two or more gerunds in one sentence. |
-| STE-V2, STE-V3 | A word in the "do not write" column of section 4.1. |
+| STE-V1 | A word that is not in the vocabulary (section 5). |
+| STE-C3, STE-C4, STE-C5, STE-C6 | A contraction, a semicolon, a dash or an arrow as punctuation, a Latin abbreviation. |
+| STE-C1, STE-C2, STE-C7 | Only for the kind `error`. |
 
-It runs in CI. **It is baselined, not big-bang**: the repository has a committed
-count of current violations per file, and the gate fails when a file gets *worse*. A
-new file starts at zero. That is how the rule applies from today forward without a
-rewrite nobody reviewed — and the baseline only ever goes down.
+The check does not read code, headings, tables and quotes.
 
-#### The texts of the code — `angreal docs ste --code`
+Kairos also checks a typed section of a document template on each write through MCP. A `plain` section gets the same rules, and Kairos refuses a write with a finding.
 
-The same checker reads the texts of errors in the Rust code (COLLIERY-T-0258). It
-reads the source as text, so it needs no build. A text comes from one of two places:
+### 7.2 The rules that a reviewer checks
 
-- an `#[error("...")]` attribute in `kairos-core`, `kairos-db` or the server, or
-- a string that is a direct argument of an `ApiError` constructor, or the format
-  string of a `format!` in that argument.
+STE-M1, STE-M2, STE-S1, STE-G2, STE-G3, STE-G5, STE-G6, STE-V2, STE-V3, STE-V4, STE-V5, STE-V6, STE-V7, STE-P1, STE-P2 and STE-P3. A reviewer cites the rule ID.
 
-A format placeholder (`{name}`) and a quoted name count as one technical noun. The
-rules of the table above apply, with 20 words for an instruction (STE-S2) and 25
-words for a description (STE-S3). These rules apply also:
+### 7.3 What no check reads
 
-| ID | How |
-|---|---|
-| STE-C1 | The text does not start with a capital, a placeholder or a field name. |
-| STE-C2 | The text does not end with a period. |
-| STE-C3 | A contraction. |
-| STE-C4 | A semicolon. |
-| STE-C5 | A dash or an arrow as punctuation. |
-| STE-C6 | A Latin abbreviation. |
-| STE-C7 | A plural in parentheses, as in "item(s)". |
-
-The baseline is `scripts/ste-code-baseline.json`. It is a ceiling that only goes
-down, and a file that is not in it must be clean. `--list` prints each violation
-with its file and line. `--baseline` writes the baseline again.
-
-The check does not see each text. It cannot see a text that the code puts in a
-variable before the constructor gets it, the result texts of the MCP tools, the CLI
-texts and the GUI texts. A reviewer checks those.
-
-### 6.2 Checked by a reviewer
-
-STE-S1, STE-S3, STE-G2, STE-G3, STE-G5, STE-G6, STE-V4, STE-P1, STE-P2 and STE-P3.
-A reviewer cites the rule ID.
-
-### 6.3 Not checked at all
-
-**STE-V1, the approved vocabulary.** It needs the ASD word list as data, and section 2
-explains why this repository does not carry it. This is the honest gap: full STE
-conformance is aspirational here, and a writer who wants it downloads the
-specification. Everything else on this page is either mechanical or reviewable.
-
-### 6.4 Not in scope of any check
-
-`docs/src/content/docs/explanation/`, ADRs, Status Updates, commit messages and code comments —
-section 1.2. The checker does not read them. If it ever starts to, that is a defect in
-the checker.
-
-## 7. Review triggers
-
-- A new domain concept arrives and section 4 does not name it.
-- The baseline in 6.1 stops going down over several releases, which means the rule is
-  being worked around rather than followed.
-- ASD changes the licensing position on the approved vocabulary, which would let
-  STE-V1 be checked.
+The texts of section 1.2. The relaxed level has rules, and no check.

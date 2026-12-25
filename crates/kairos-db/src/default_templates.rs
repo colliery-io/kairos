@@ -531,7 +531,7 @@ mod tests {
     }
 
     /// The guidance and the "use when" pass the plain-language check
-    /// (KAIROS-S-0009).
+    /// (KAIROS-D-0009).
     #[test]
     fn the_guidance_is_plain_language() {
         let mut failures = Vec::new();

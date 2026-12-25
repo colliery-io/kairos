@@ -152,10 +152,11 @@ jobs:
       - name: Install angreal
         run: pip install "angreal==2.8.8"
 
-      # Gate 5 — procedural docs follow KAIROS-S-0009 (Simplified Technical
-      # English). Baselined: `scripts/ste-baseline.json` holds the count per
-      # file, and the gate fails only when a file gets WORSE. It does NOT
-      # check the approved vocabulary (STE-V1): ASD owns its copyright.
+      # Gate 5 — procedural docs follow the STE reference (Simplified
+      # Technical English; KAIROS-D-0009 is the spec of this repository).
+      # Baselined: `scripts/ste-baseline.json` holds the count per file, and
+      # the gate fails only when a file gets WORSE. It does NOT check the
+      # approved vocabulary (STE-V1): `kairos plain check` does.
       - name: Gate 5 — Simplified Technical English
         run: angreal docs ste
 

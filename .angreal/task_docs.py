@@ -68,12 +68,13 @@ def docs_build():
 @docs()
 @angreal.command(
     name="ste",
-    about="check procedural docs against KAIROS-S-0009 (Simplified Technical English)",
+    about="check procedural docs against the STE reference (Simplified Technical English)",
     tool=angreal.ToolDescription(
         """
         Check docs/src/content/docs/{tutorials,how-to,reference} against the mechanical half of
-        KAIROS-S-0009 (ASD-STE100): sentence length, paragraph length, passive voice,
-        gerund chains, and the banned domain synonyms in section 4.1. Since
+        the STE reference (ASD-STE100; KAIROS-D-0009 is the spec of this repository):
+        sentence length, paragraph length, passive voice, gerund chains, and the
+        banned domain synonyms of KAIROS-D-0009 section 3.1. Since
         KAIROS-T-0846 also in each paragraph: a contraction, a semicolon, a dash or
         an arrow as punctuation, and a Latin abbreviation (STE-C3 to STE-C6).
 
@@ -81,9 +82,9 @@ def docs_build():
         the gate fails only when a file gets WORSE. A new file must be clean. The
         baseline is a ceiling that only goes down.
 
-        NOT CHECKED: STE-V1, the approved vocabulary. It needs ASD's word list as
-        data and ASD owns its copyright, so this repository ships no copy. A clean run
-        is NOT STE conformance.
+        NOT CHECKED here: STE-V1, the approved vocabulary. The word list is in
+        crates/kairos-plain/data; `kairos plain check` and a `plain` typed section
+        use it. A clean run is NOT STE conformance.
 
         Out of scope entirely: explanation/, ADRs, Status Updates, commit messages.
         STE is hostile to argument and those exist to argue.

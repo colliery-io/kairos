@@ -1,7 +1,7 @@
 //! The plain-language checker (KAIROS-T-0727, COLLIERY-I-0664 decision 2).
 //!
-//! The mechanical rules of `scripts/ste-check.py` (KAIROS-S-0009, the STE
-//! spec KAIROS-D-0009 section 6.1), in Rust, so that the server and the
+//! The mechanical rules of `scripts/ste-check.py` (the STE reference of the
+//! plugin; KAIROS-D-0009 section 4.1 is the spec of this repository), in Rust, so that the server and the
 //! worker can check a text. The rules and their word lists are a port: the
 //! tests in `tests/parity.rs` hold this crate to the output of the Python on a
 //! shared fixture set, so a change to one is a change to both.

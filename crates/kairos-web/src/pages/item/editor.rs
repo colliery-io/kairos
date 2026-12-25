@@ -10,7 +10,7 @@ use leptos::prelude::*;
 
 use super::api::{self, Family, ItemDetail};
 use crate::auth::use_auth;
-use crate::pages::editor::{MarkdownEditor, Saver, ServerCopy, draft_key};
+use crate::pages::editor::{MarkdownEditor, Saver, ServerCopy, Uploader, draft_key};
 
 /// The editable content panel. It stays mounted while the page shows the
 /// item (KAIROS-T-0618): a save gives the item that the PATCH returns to
@@ -59,6 +59,20 @@ pub fn ContentEditor(
                 })
         })
     });
+    // KAIROS-T-0826 (KAIROS-A-0091 rule 1): the content of a task, a
+    // document and an ADR takes a pasted or dropped image. An initiative
+    // and a strategy do not: Kairos does not keep the images of their
+    // content.
+    let uploader: Option<Uploader> = takes_images(family).then(|| {
+        Rc::new(move |file: web_sys::File| {
+            Box::pin(async move {
+                api::upload_image(auth, file)
+                    .await
+                    .map(|image| image.markdown)
+                    .map_err(|e| api::error_text(&e))
+            }) as crate::pages::editor::UploadFuture
+        }) as Uploader
+    });
     let on_version = Callback::new(move |_version: i32| {
         if let Some(item) = saved.try_update_value(Option::take).flatten() {
             on_saved.run(item);
@@ -76,8 +90,31 @@ pub fn ContentEditor(
             terms
             on_saved=on_version
             saver
+            uploader
             // KAIROS-T-0323: a ticket is read more than it is changed.
             start_in_preview=true
         />
+    }
+}
+
+/// Whether the content of an item of `family` takes an uploaded image
+/// (KAIROS-A-0091 rule 1): a task, a document and an ADR.
+pub(crate) fn takes_images(family: Family) -> bool {
+    matches!(family, Family::Task | Family::Document | Family::Adr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// KAIROS-T-0826: the editor of an initiative and of a strategy has no
+    /// upload.
+    #[test]
+    fn only_a_task_a_document_and_an_adr_take_images() {
+        assert!(takes_images(Family::Task));
+        assert!(takes_images(Family::Document));
+        assert!(takes_images(Family::Adr));
+        assert!(!takes_images(Family::Initiative));
+        assert!(!takes_images(Family::Strategy));
     }
 }

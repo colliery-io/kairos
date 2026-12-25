@@ -76,6 +76,7 @@ export default defineConfig({
 								page('how-to/wind-down-a-team', 'Wind down a team'),
 								page('how-to/find-archived-work', 'Find archived work'),
 								page('how-to/read-your-notifications', 'Read your notifications'),
+								page('how-to/add-an-image-to-an-item', 'Add an image to an item'),
 							],
 						},
 						{

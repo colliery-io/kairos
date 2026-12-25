@@ -74,4 +74,9 @@ web-sys = { workspace = true, features = [
     "KeyboardEvent",
     "EventTarget",
     "Node",
+    # The editor uploads a pasted or dropped image (KAIROS-T-0826)
+    "ClipboardEvent",
+    "File",
+    "FileList",
+    "Blob",
 ] }

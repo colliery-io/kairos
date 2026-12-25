@@ -31,23 +31,82 @@ pub(crate) fn level_links(boards: &[Board]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The `sessionStorage` key of the nav links of the level boards.
+const LINKS_KEY: &str = "kairos-level-boards";
+
+/// The links as one text for the store: a line for each link, the href,
+/// a tab, the label. Pure, host-tested.
+pub(crate) fn encode_links(links: &[(String, String)]) -> String {
+    links
+        .iter()
+        .map(|(href, label)| format!("{href}\t{label}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The links of a stored text. A line with no tab is dropped. Pure,
+/// host-tested.
+pub(crate) fn decode_links(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| line.split_once('\t'))
+        .map(|(href, label)| (href.to_string(), label.to_string()))
+        .collect()
+}
+
+fn session_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+fn stored_links() -> Option<Vec<(String, String)>> {
+    let text = session_storage()?.get_item(LINKS_KEY).ok().flatten()?;
+    Some(decode_links(&text))
+}
+
+fn store_links(links: &[(String, String)]) {
+    if let Some(storage) = session_storage() {
+        let _ = storage.set_item(LINKS_KEY, &encode_links(links));
+    }
+}
+
+/// Forget the stored links: at log out, the next person reads them again.
+fn forget_links() {
+    if let Some(storage) = session_storage() {
+        let _ = storage.remove_item(LINKS_KEY);
+    }
+}
+
 /// The nav links of the initiative and strategy boards (KAIROS-T-0831):
 /// people did not find the initiatives board behind the list of boards.
-/// One read of the boards for each session. Nothing shows while it loads
-/// or when it fails: the list of boards still has each board.
+///
+/// The shell is on each page, and a page load reads no list of boards
+/// (KAIROS-T-0618). So the links are read once for each tab and kept in
+/// `sessionStorage`: a reload and each later page take them from there. A
+/// board that is added later shows in a new tab. Nothing shows while the
+/// first read runs or when it fails: the list of boards still has each
+/// board.
 #[component]
 pub fn LevelBoardsNav() -> impl IntoView {
     let auth = use_auth();
-    let boards = LocalResource::new(move || {
+    let links = LocalResource::new(move || {
         auth.track_session();
-        data::list_boards(auth)
+        async move {
+            if let Some(links) = stored_links() {
+                return links;
+            }
+            match data::list_boards(auth).await {
+                Ok(boards) => {
+                    let links = level_links(&boards);
+                    store_links(&links);
+                    links
+                }
+                Err(_) => Vec::new(),
+            }
+        }
     });
     move || {
-        let links = match boards.get() {
-            Some(Ok(boards)) => level_links(&boards),
-            _ => Vec::new(),
-        };
         links
+            .get()
+            .unwrap_or_default()
             .into_iter()
             .map(|(href, label)| view! { <crate::app::NavLink href label/> })
             .collect_view()
@@ -66,6 +125,7 @@ pub fn UserMenu(whoami: LocalResource<Result<Whoami, ApiError>>) -> impl IntoVie
             .map(|me| initials(&me.user.display_name))
             .unwrap_or_else(|| "…".to_string())
     });
+    let name = Signal::derive(move || me.get().map(|me| me.user.display_name));
     view! {
         <span class="kairos-user" data-testid="user-menu">
             <Menu
@@ -73,7 +133,10 @@ pub fn UserMenu(whoami: LocalResource<Result<Whoami, ApiError>>) -> impl IntoVie
                 aria_label="Your account"
                 trigger_class="kairos-user__trigger"
                 trigger=Box::new(move || view! {
-                    <span class="kairos-user__initials">{move || label.get()}</span>
+                    // The eye gets the initials. The name stays in the text,
+                    // for a screen reader.
+                    <span class="kairos-user__initials" aria-hidden="true">{move || label.get()}</span>
+                    {move || name.get().map(|name| view! { <span class="cl-sr-only">{name}</span> })}
                 }.into_any())
             >
                 {move || me.get().map(|me| view! {
@@ -106,7 +169,10 @@ pub fn UserMenu(whoami: LocalResource<Result<Whoami, ApiError>>) -> impl IntoVie
                     view! { <MenuItem href=href attr:rel="external">"Docs sites"</MenuItem> }
                 })}
                 <MenuDivider/>
-                <MenuItem on_click=Callback::new(move |_| auth.logout())>"Log out"</MenuItem>
+                <MenuItem on_click=Callback::new(move |_| {
+                    forget_links();
+                    auth.logout();
+                })>"Log out"</MenuItem>
             </Menu>
         </span>
     }
@@ -141,5 +207,21 @@ mod tests {
             ]
         );
         assert!(level_links(&[]).is_empty());
+    }
+
+    /// The stored text gives the same links back, and a broken line is
+    /// dropped.
+    #[test]
+    fn the_stored_links_come_back() {
+        let links = vec![
+            ("/boards/initiatives".to_string(), "Initiatives".to_string()),
+            ("/boards/strategy".to_string(), "Our strategy".to_string()),
+        ];
+        assert_eq!(decode_links(&encode_links(&links)), links);
+        assert!(decode_links("").is_empty());
+        assert_eq!(
+            decode_links("no tab here\n/boards/a\tA"),
+            vec![("/boards/a".to_string(), "A".to_string())]
+        );
     }
 }

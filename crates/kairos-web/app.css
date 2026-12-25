@@ -86,6 +86,8 @@
 }
 
 .kairos-user__trigger {
+  /* The containing block of the hidden name of the person. */
+  position: relative;
   display: grid;
   place-items: center;
   width: var(--h-sm);

@@ -7,6 +7,11 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+/// The largest image that the server takes: 512 KB. The same value as
+/// `kairos_core::image_type::MAX_IMAGE_BYTES` (a test of the server keeps
+/// the two equal): a client refuses a larger file before it sends it.
+pub const MAX_IMAGE_BYTES: usize = 512 * 1024;
+
 /// Query of `POST /api/images`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]

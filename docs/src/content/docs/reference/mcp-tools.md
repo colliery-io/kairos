@@ -71,6 +71,46 @@ claude mcp add --scope user --transport http kairos-admin \
   "$KAIROS_URL/mcp?profile=admin" --header "Authorization: Bearer $KAIROS_MCP_KEY"
 ```
 
+## The tool of the proxy: upload_image
+
+The server has no tool that takes a file. `kairos mcp-proxy` is the MCP
+server of the Claude Code plugin. It adds one tool to the list of the
+profiles `work` and `all`: `upload_image` (KAIROS-T-0827). The proxy answers
+a call of this tool itself. It reads the file on the computer of the agent and sends the
+bytes to `POST /api/images`. No bytes of the image go through the model.
+
+| Argument | Type | Description |
+|---|---|---|
+| `path` | string, required | The path of the image file. Give an absolute path. A relative path is from the folder of the session. |
+| `name` | string | The alt text of the markdown. Default: the name of the file. |
+
+The file is a png, jpeg, gif or webp file of 512 KB at most. The answer has
+the markdown that shows the image:
+
+```
+Uploaded the image (image/png, 20480 bytes). It is in no item yet.
+
+Markdown:
+![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)
+```
+
+The tool changes no item. Write the markdown into the content of a task, a
+document or an ADR with `update_item` or `edit_item`. Kairos deletes an image
+that no content shows after 3 days.
+
+The tool gives a tool error, with the reason, for each of these:
+
+- an argument that is not `path` or `name`: the error names it;
+- a path that does not exist, or that is not a file: the error names the path;
+- a file larger than 512 KB, with `IMAGE_TOO_LARGE`: the proxy does not send
+  it;
+- a refusal of the server, with its code: `IMAGE_TYPE` for a file that is not
+  an image (an SVG file too), `IMAGE_STORE_UNAVAILABLE` when the store of the
+  images does not answer.
+
+A session that connects to `/mcp` with no proxy does not have this tool. Run
+`kairos images upload <FILE>` in a shell: it prints the same markdown.
+
 ## Conventions
 
 These hold for every tool.

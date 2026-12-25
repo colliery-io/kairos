@@ -92,3 +92,5 @@ The template of the organization gives the body of a task (KAIROS-A-0087): `crea
 
 - Describe the end-to-end behavior of the slice, not layer-by-layer implementation. Avoid file paths and code snippets: they go stale fast. Exception: point to prototype code that encodes a decision more precisely than prose can.
 - Write the acceptance criteria in Simplified Technical English: [The Simplified Technical English reference](../../../references/simplified-technical-english.md) (KAIROS-S-0009) is the source of truth. A criterion is a testable instruction, so it is procedural text — one instruction per criterion, active voice, present tense, 20 words or fewer, and the domain terms from section 4 rather than a synonym. A criterion nobody can read twice the same way is not a contract.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

@@ -2448,6 +2448,41 @@ impl KairosClient {
         }
     }
 
+    /// `POST /api/images` — send the bytes of one image (KAIROS-T-0827,
+    /// KAIROS-A-0091). `name` is the name for the alt text of the markdown:
+    /// the name of the file, for example. The server finds the type from
+    /// the bytes; it takes a png, jpeg, gif or webp file of 512 KB at most.
+    /// The answer has the markdown that shows the image.
+    pub async fn upload_image(
+        &self,
+        name: Option<&str>,
+        bytes: Vec<u8>,
+    ) -> Result<crate::types_images::UploadedImage, Error> {
+        let path = "/api/images";
+        let query = crate::types_images::UploadImageQuery {
+            name: name.map(str::to_string),
+        };
+        let builder = self
+            .http
+            .post(self.url(path))
+            .query(&query)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes);
+        let response = self.authorize(builder).await?.send().await?;
+        let status = response.status().as_u16();
+        let body = response.text().await?;
+        if status == 201 {
+            return serde_json::from_str(&body).map_err(|source| Error::Decode {
+                context: format!("POST {path}"),
+                source,
+            });
+        }
+        match serde_json::from_str::<ErrorEnvelope>(&body) {
+            Ok(envelope) => Err(Error::from_envelope(status, envelope)),
+            Err(_) => Err(Error::UnexpectedResponse { status, body }),
+        }
+    }
+
     /// `GET /api/repositories/{slug}/code-indexes/{commit}` — the index
     /// file of a commit, with the summaries that it uses.
     pub async fn download_code_index(

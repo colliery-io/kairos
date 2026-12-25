@@ -32,9 +32,32 @@ uploaded image.
 The text in the square brackets is the text that a reader sees when the
 image does not load. Change it to say what the image shows.
 
-## 2. If Kairos does not take the image
+## 2. Add the image from a shell or as an agent
 
-A message above the content gives the reason.
+Use this procedure when you do not use the web app.
+
+1. Upload the file:
+
+   ```sh
+   kairos images upload shot.png
+   ```
+
+   The command prints the markdown: `![shot.png](/images/<id>)`.
+2. Write the markdown into the content of the item, for example with
+   `kairos tasks edit`.
+
+An agent that connects to `/mcp` with no proxy has no upload tool: it uses
+the command above.
+
+An agent in Claude Code with the Kairos plugin has the tool `upload_image`.
+The agent gives the path of the file and gets the markdown. Then the agent
+writes the markdown into the content with `update_item` or `edit_item`. See
+[The tool of the proxy](../../reference/mcp-tools/#the-tool-of-the-proxy-upload_image).
+
+## 3. If Kairos does not take the image
+
+In the web app, a message above the content gives the reason. The command
+and the tool give the same codes.
 
 | The message has | The cause | What to do |
 |---|---|---|
@@ -46,7 +69,7 @@ A paste of text does not upload an image. This is also true when the
 clipboard has the text and a picture of the text, as a spreadsheet gives.
 To add such a picture, save it as a file and drag the file onto the content.
 
-## 3. How long Kairos keeps an image
+## 4. How long Kairos keeps an image
 
 - Kairos keeps an image while the content of an item shows it. An archived
   item keeps its images.
@@ -59,7 +82,7 @@ To add such a picture, save it as a file and drag the file onto the content.
 
 Each signed-in member of the organization can see an image.
 
-## 4. Show an image from a different site
+## 5. Show an image from a different site
 
 Write the markdown with the full address of the image:
 `![a chart](https://example.com/chart.png)`. Kairos does not keep that
@@ -68,5 +91,7 @@ image. The browser of each reader gets it from that site.
 ## Related
 
 - [Error codes](../../reference/errors/#images): the codes of the upload.
+- [`kairos images upload`](../../reference/cli/#kairos-images-upload): the
+  command.
 - [Configuration](../../reference/configuration/#images-of-item-content):
   where the operator keeps the images.

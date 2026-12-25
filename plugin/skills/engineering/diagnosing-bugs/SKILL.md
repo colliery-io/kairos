@@ -137,3 +137,5 @@ Required before declaring done:
 - [ ] The diagnosis log on the Kairos item is current through the fix — confirmed cause, fix, regression-test status (`append_note`)
 
 **Then ask: what would have prevented this bug?** If the answer involves architectural change (no good test seam, tangled callers, hidden coupling) hand off to the `codebase-design` skill with the specifics. Make the recommendation **after** the fix is in, not before — you have more information now than when you started.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

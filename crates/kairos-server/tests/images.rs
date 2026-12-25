@@ -221,6 +221,13 @@ async fn an_image_is_uploaded_and_read_against_live_stack() {
     let ada = login(&router, "ada@example.test").await;
     let bob = login(&router, "bob@example.test").await;
 
+    // KAIROS-T-0827: the limit that a client checks is the limit of the
+    // server.
+    assert_eq!(
+        kairos_client::types_images::MAX_IMAGE_BYTES,
+        MAX_IMAGE_BYTES
+    );
+
     // --- an upload gives the id and the markdown -------------------------
     // The name and the Content-Type say text: Kairos reads the bytes.
     let answer = send(

@@ -1405,6 +1405,31 @@ Marks notifications read, and prints the count that changed and the count
 that stays unread. With `--all`, a notification that comes after the command
 stays unread.
 
+### `kairos images upload`
+
+```
+kairos images upload <FILE> [--name <NAME>] [OPTIONS]
+```
+
+| Argument / Option | Type | Default | Description |
+|---|---|---|---|
+| `<FILE>` | path | required | The image file: png, jpeg, gif or webp, 512 KB at most. |
+| `--name <NAME>` | string | the name of the file | The alt text of the markdown. |
+
+Sends the file to the deployment and prints the markdown that shows the
+image: `![shot.png](/images/<id>)`. The command changes no item. Write the
+markdown into the content of a task, a document or an ADR, for example with
+`tasks edit`. Kairos deletes an image that no content shows after 3 days.
+
+With `--json`, the command prints `id`, `url`, `markdown`, `content_type`
+and `size`.
+
+The command refuses a path that does not exist and a path that is not a
+file. It also refuses a file larger than 512 KB. Each refusal names the
+path. Kairos finds the type from the bytes of the file. It refuses a file
+that is not an image with `IMAGE_TYPE`. See
+[Add an image to an item](../../how-to/add-an-image-to-an-item/).
+
 ### `kairos search`
 
 One command, no subcommands. Covers full-text search and relationship traversal
@@ -3342,6 +3367,11 @@ command refreshes the token when it expires.
 
 When the deployment refuses a request or does not answer, the client gets a
 JSON-RPC error with the reason.
+
+The command also has one tool of its own, `upload_image`, in the profiles
+`work` and `all`. The tool reads an image file of this computer and sends it
+to the deployment. See
+[The tool of the proxy](../mcp-tools/#the-tool-of-the-proxy-upload_image).
 
 When the command cannot find a deployment or a credential, it does not stop.
 It serves MCP with no tools, and the instructions of the server give the

@@ -116,3 +116,5 @@ Follow [READER-GRILL.md](../../meta/grilling/READER-GRILL.md) with these roots, 
 2. Give the verdict of step 7, the short code of each document and each ADR, and each `PLACEHOLDER` with its owner.
 3. A document starts as a draft. When the user agrees with the text, `set_lifecycle` with `lifecycle: published` publishes it. A `PLACEHOLDER` stays visible in a published document: it is work for its owner.
 4. When the verdict is Ready and the parent is an initiative, offer `/kairos:decompose` on it. When the parent is a strategy, offer `/kairos:design-strategy <strategy short code>`: it plans the initiatives that build the design, and links the cover to each one with `informs`.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

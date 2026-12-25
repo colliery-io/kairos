@@ -11,6 +11,8 @@ pub mod config;
 pub mod dispatch;
 pub mod entities;
 pub mod grants;
+// KAIROS-T-0827: the upload of an image of item content.
+pub mod images;
 pub mod item_views;
 pub mod keys;
 pub mod links;

@@ -13,3 +13,5 @@ Its job:
 4. When the findings are about a repository, say so: `link_items` with `source` the new document, `target` the slug of the repository, and `relationship: impacts`. `get_repository` then lists the findings for each agent that works in that repository.
 
 Spawn the agent with Kairos tool access: it performs the `create_item` save itself and reports back the created document's short code. Done when that short code exists under the initiating item, or with the team board as its owner, and has been surfaced to the user.
+
+An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

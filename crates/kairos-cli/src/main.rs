@@ -188,6 +188,10 @@ enum Command {
     /// Your notifications: list them, mark them read
     #[command(subcommand)]
     Notifications(commands::notifications::NotificationsCommand),
+    /// Images of item content: upload an image file and get the markdown
+    /// that shows it
+    #[command(subcommand)]
+    Images(commands::images::ImagesCommand),
     /// Teams and their membership
     #[command(subcommand)]
     Teams(TeamsCommand),
@@ -350,6 +354,7 @@ async fn dispatch(command: Command) -> Result<(), CliError> {
         Command::Search(args) => (*args).run().await,
         Command::Activity(args) => (*args).run().await,
         Command::Notifications(command) => command.run().await,
+        Command::Images(command) => command.run().await,
         Command::Teams(command) => command.run().await,
         Command::Grants(command) => command.run().await,
         Command::Repos(command) => command.run().await,

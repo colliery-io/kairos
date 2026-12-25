@@ -26,9 +26,8 @@ use aurora_dark::components::{
     Stack, Text, Textarea,
 };
 use aurora_dark::data::RelativeTime;
-use aurora_dark::frame::Card;
 use aurora_dark::tokens::ApiError;
-use futures_util::future::{join_all, try_join_all};
+use futures_util::future::join_all;
 use futures_util::join;
 use leptos::prelude::*;
 use leptos_router::hooks::{use_location, use_params_map};
@@ -38,93 +37,6 @@ use crate::auth::use_auth;
 use crate::pages::item::api::error_text;
 use crate::pages::item::markdown;
 use api::team_type_color;
-
-// ---------------------------------------------------------------------------
-// Directory
-// ---------------------------------------------------------------------------
-
-/// One directory row, fully resolved before rendering.
-#[derive(Clone, Debug, PartialEq)]
-struct DirectoryRow {
-    name: String,
-    slug: String,
-    team_type: String,
-    member_count: usize,
-}
-
-/// The directory rows: each team with its member count, in the order of
-/// `list_teams`. `counts[i]` is the count of `teams[i]`. Pure, host-tested.
-fn directory_rows(teams: Vec<api::Team>, counts: Vec<usize>) -> Vec<DirectoryRow> {
-    teams
-        .into_iter()
-        .zip(counts)
-        .map(|(team, member_count)| DirectoryRow {
-            name: team.name,
-            slug: team.slug,
-            team_type: team.team_type,
-            member_count,
-        })
-        .collect()
-}
-
-/// `/teams` — every team: name, type, member count, linking to detail.
-#[component]
-pub fn TeamsPage() -> impl IntoView {
-    let auth = use_auth();
-    let rows = LocalResource::new(move || {
-        auth.track_session();
-        async move {
-            let teams = api::list_teams(auth).await?;
-            // KAIROS-T-0622: the members of every team at once.
-            let members =
-                try_join_all(teams.iter().map(|team| api::team_members(auth, &team.id))).await?;
-            let counts = members.iter().map(Vec::len).collect();
-            Ok::<_, aurora_dark::tokens::ApiError>(directory_rows(teams, counts))
-        }
-    });
-    view! {
-        <PageHeader title="Teams" sub="who does what — the team directory"/>
-        {move || match rows.get() {
-            None => view! { <Loading label="Loading teams…"/> }.into_any(),
-            Some(Err(error)) => view! {
-                <ErrorState error on_retry=Callback::new(move |_| rows.refetch())/>
-            }.into_any(),
-            Some(Ok(rows)) if rows.is_empty() => view! {
-                <Empty message="No teams yet — an org admin can create one from Admin."/>
-            }.into_any(),
-            Some(Ok(rows)) => view! {
-                <div class="kairos-board-grid">
-                    {rows.into_iter().map(|row| {
-                        let DirectoryRow { name, slug, team_type, member_count } = row;
-                        // KAIROS-T-0833: the name of a team opens its Board tab.
-                        let href = super::team_tabs::team_board_href(&slug);
-                        let members = match member_count {
-                            1 => "1 member".to_string(),
-                            n => format!("{n} members"),
-                        };
-                        view! {
-                            // COLLIERY-T-1836: an Aurora `Card`, as on /boards.
-                            <div class="kairos-board-tile">
-                                <Card href=href>
-                                    <Stack gap="xs">
-                                        <Group justify="between">
-                                            <Text bright=true bold=true>{name}</Text>
-                                            <Pill color=team_type_color(&team_type)>{team_type}</Pill>
-                                        </Group>
-                                        <Group justify="between">
-                                            <Text mono=true dimmed=true size="xs">{slug}</Text>
-                                            <Text dimmed=true size="xs">{members}</Text>
-                                        </Group>
-                                    </Stack>
-                                </Card>
-                            </div>
-                        }
-                    }).collect_view()}
-                </div>
-            }.into_any(),
-        }}
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Detail
@@ -723,7 +635,7 @@ fn AnnouncementsPanel(
 
 #[cfg(test)]
 mod tests {
-    use super::{DirectoryRow, TeamTab, api, directory_rows, tab_of_path};
+    use super::{TeamTab, tab_of_path};
 
     /// KAIROS-T-0833: the path chooses the tab of the team page.
     #[test]
@@ -732,41 +644,5 @@ mod tests {
         assert_eq!(tab_of_path("/teams/web/docs/"), TeamTab::Docs);
         assert_eq!(tab_of_path("/teams/web"), TeamTab::About);
         assert_eq!(tab_of_path("/teams/docs"), TeamTab::About);
-    }
-
-    fn team(slug: &str) -> api::Team {
-        serde_json::from_value(serde_json::json!({
-            "id": format!("id-{slug}"),
-            "name": slug.to_uppercase(),
-            "slug": slug,
-            "team_type": "stream_aligned",
-            "delivery_board_id": null,
-        }))
-        .expect("a team")
-    }
-
-    /// KAIROS-T-0622: the counts read together land on their own teams, in
-    /// the order of the team list.
-    #[test]
-    fn each_count_lands_on_its_own_team() {
-        let rows = directory_rows(vec![team("web"), team("platform")], vec![3, 1]);
-        assert_eq!(
-            rows,
-            [
-                DirectoryRow {
-                    name: "WEB".to_string(),
-                    slug: "web".to_string(),
-                    team_type: "stream_aligned".to_string(),
-                    member_count: 3,
-                },
-                DirectoryRow {
-                    name: "PLATFORM".to_string(),
-                    slug: "platform".to_string(),
-                    team_type: "stream_aligned".to_string(),
-                    member_count: 1,
-                },
-            ]
-        );
-        assert!(directory_rows(Vec::new(), Vec::new()).is_empty());
     }
 }

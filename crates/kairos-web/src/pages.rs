@@ -280,7 +280,7 @@ pub(crate) mod copy_link;
 // Boards area (KAIROS-T-0040): board list + board view live in their own
 // submodule (the "grew past a screenful" rule); exports stay stable.
 mod boards;
-pub use boards::{BoardPage, BoardsPage};
+pub use boards::{BoardPage, DirectoryPage};
 
 // The flight-level square (KAIROS-T-0829).
 mod level_mark;
@@ -317,8 +317,8 @@ pub(crate) mod editor;
 pub(crate) mod mention;
 
 pub(crate) mod teams;
+pub use teams::TeamPage;
 pub use teams::doc::TeamDocPage;
-pub use teams::{TeamPage, TeamsPage};
 
 // Repositories (KAIROS-I-0010, A-0019): the shared repository data layer
 // (`repositories::api`) that boards, item detail, team pages and

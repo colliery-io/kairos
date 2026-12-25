@@ -78,12 +78,14 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     const delivery = bands.filter({
       has: page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }),
     });
+    // KAIROS-T-0832: in the band of the teams, a tile is a team: its name,
+    // then the name of its board. It opens the board of the team.
+    await expect(delivery.locator('.kairos-board-tile', { hasText: 'Platform Delivery' })).toContainText(
+      'Platform',
+    );
     await expect(
-      delivery.getByRole('link', { name: 'Platform', exact: true }),
-    ).toBeVisible();
-    await expect(
-      delivery.getByRole('link', { name: 'Web', exact: true }),
-    ).toBeVisible();
+      delivery.locator('.kairos-board-tile', { hasText: 'Web Delivery' }).getByRole('link'),
+    ).toHaveAttribute('href', '/boards/web-delivery');
     // All five seeded boards are still reachable as tiles.
     await expect(page.locator('.kairos-board-tile')).toHaveCount(5);
   });
@@ -164,8 +166,8 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
   //     affordances (drag disabled, no create) — and the item detail's
   //     move control (the T-0075 keyboard path) is gated the same way.
   await test.step('web-delivery offers bob no mutating affordances', async () => {
-    await navbar(page).getByRole('link', { name: 'Boards', exact: true }).click();
-    await page.waitForURL(/\/boards$/);
+    await navbar(page).getByRole('link', { name: 'All teams', exact: true }).click();
+    await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Web Delivery' }).click();
     await page.waitForURL(/\/boards\/web-delivery/);
     const firstCard = page.locator('article.kairos-card').first();
@@ -197,12 +199,14 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
       .click();
     await page.waitForURL(/\/teams$/);
     const tiles = page.locator('.kairos-board-tile');
-    await expect(tiles.filter({ hasText: 'Platform' })).toBeVisible();
-    await expect(tiles.filter({ hasText: 'Web' })).toBeVisible();
-    // KAIROS-T-0440: the strategy and the initiative board have their own
-    // teams too; other specs may add teams, so the count is not fixed.
-    await expect(tiles.filter({ hasText: 'initiative-initiatives' })).toBeVisible();
-    await expect(tiles.filter({ hasText: 'strategy-strategy' })).toBeVisible();
+    await expect(tiles.filter({ hasText: 'Platform Delivery' })).toBeVisible();
+    await expect(tiles.filter({ hasText: 'Web Delivery' })).toBeVisible();
+    // KAIROS-T-0832: the directory has the strategy and the initiative
+    // boards, and no entry for the team of each of them.
+    await expect(tiles.filter({ hasText: 'Initiatives' }).first()).toBeVisible();
+    await expect(tiles.filter({ hasText: 'Strategy' }).first()).toBeVisible();
+    await expect(tiles.filter({ hasText: 'initiative-initiatives' })).toHaveCount(0);
+    await expect(tiles.filter({ hasText: 'strategy-strategy' })).toHaveCount(0);
   });
 
   // 7. Activity: the server filters by the members of the team ------------

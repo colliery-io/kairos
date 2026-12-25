@@ -727,7 +727,9 @@ const DROP_BUSY: &str = "This card moves now. Wait for the move to end, then try
 const LEVEL_BANDS: &[(&str, &str)] = &[
     ("strategy", "Strategy"),
     ("initiative", "Initiatives"),
-    ("delivery", "Delivery"),
+    // KAIROS-T-0832: the directory names the teams. A tile of this band is
+    // a team, and it opens the board of the team.
+    ("delivery", "Teams"),
     ("adr", "Decisions"),
 ];
 
@@ -876,13 +878,37 @@ fn band_tiles(groups: Vec<BoardGroup>) -> Vec<(Option<(String, String)>, data::B
         .collect()
 }
 
-/// `/boards` — boards in flight-level bands (strategy above initiatives
-/// above delivery, KAIROS-T-0069/T-0063). Each band is one grid of tiles
-/// that wraps across the page width (KAIROS-T-0319). Each tile names the
-/// team of its board with a link into `/teams/:slug`, or "Organization"
-/// for a board of the organization (COLLIERY-T-0230).
+/// The teams with no delivery board, for the directory: each one still
+/// gets an entry. A team that has a strategy or an initiative board is
+/// not a team of people: the nav has its board. Pure, host-tested.
+fn boardless_teams(
+    teams: &[crate::pages::teams::api::Team],
+    boards: &[data::Board],
+) -> Vec<(String, String)> {
+    teams
+        .iter()
+        .filter(|team| team.delivery_board_id.is_none())
+        .filter(|team| {
+            !boards.iter().any(|board| {
+                board.team_id.as_deref() == Some(team.id.as_str())
+                    && matches!(board.board_level.as_str(), "strategy" | "initiative")
+            })
+        })
+        .map(|team| (team.name.clone(), team.slug.clone()))
+        .collect()
+}
+
+/// "All teams", at `/teams` and at `/boards` (KAIROS-T-0832): one
+/// directory for the boards and the teams. The strategy and initiative
+/// boards come first, then one entry for each team, then the decision
+/// boards (KAIROS-T-0069/T-0063). Each band is one grid of tiles that
+/// wraps across the page width (KAIROS-T-0319).
+///
+/// An entry of a team shows the name of the team and of its board, and it
+/// opens the board: the Board tab of the page of the team (KAIROS-T-0833).
+/// A team with no board opens on its About tab.
 #[component]
-pub fn BoardsPage() -> impl IntoView {
+pub fn DirectoryPage() -> impl IntoView {
     let auth = use_auth();
     let boards = LocalResource::new(move || {
         auth.track_session();
@@ -896,7 +922,7 @@ pub fn BoardsPage() -> impl IntoView {
         crate::pages::teams::api::list_teams(auth)
     });
     view! {
-        <PageHeader title="Boards" sub="kanban per flight level — strategy feeds initiatives feed delivery"/>
+        <PageHeader title="All teams" sub="The boards of the organization, then each team."/>
         {move || match boards.get() {
             None => view! { <Loading label="Loading boards…"/> }.into_any(),
             Some(Err(error)) => view! {
@@ -907,11 +933,13 @@ pub fn BoardsPage() -> impl IntoView {
             }.into_any(),
             Some(Ok(items)) => {
                 let team_list = teams.get().and_then(|r| r.ok()).unwrap_or_default();
+                let boardless = StoredValue::new(boardless_teams(&team_list, &items));
                 let bands = band_models(items, &team_list);
                 view! {
                     <Stack gap="md">
                         {bands.into_iter().map(|band| {
                             let BandModel { level, label, groups } = band;
+                            let is_teams = level == "delivery";
                             view! {
                                 <section class="kairos-board-band">
                                     <Group gap="sm">
@@ -923,6 +951,25 @@ pub fn BoardsPage() -> impl IntoView {
                                     <div class="kairos-board-grid">
                                         {band_tiles(groups).into_iter().map(|(team, board)| {
                                             let href = format!("/boards/{}", board.slug);
+                                            // KAIROS-T-0832: in the band of the
+                                            // teams, the tile is the team. Its
+                                            // name is first, then its board.
+                                            let team_name = team
+                                                .as_ref()
+                                                .filter(|(_, href)| is_teams && !href.is_empty())
+                                                .map(|(name, _)| name.clone());
+                                            let is_team_tile = team_name.is_some();
+                                            let title = team_name.unwrap_or_else(|| board.name.clone());
+                                            // The name of the board shows when it is not the name
+                                            // of the team: the tile does not say a name twice.
+                                            let under = if !is_team_tile {
+                                                Some(board.slug.clone())
+                                            } else if board.name != title {
+                                                Some(board.name.clone())
+                                            } else {
+                                                None
+                                            };
+                                            let team = team.filter(|_| !is_team_tile);
                                             let team_view = team.map(|(team_name, team_href)| {
                                                 if team_href.is_empty() {
                                                     view! {
@@ -944,17 +991,32 @@ pub fn BoardsPage() -> impl IntoView {
                                                     <Card href=href>
                                                         <Stack gap="xs">
                                                             <Group justify="between">
-                                                                <Text bright=true bold=true>{board.name.clone()}</Text>
-                                                                <Pill color=level_color(&board.board_level)>
-                                                                    {board.board_level.clone()}
-                                                                </Pill>
+                                                                <Text bright=true bold=true>{title}</Text>
+                                                                // The band says the level: no pill
+                                                                // on each tile.
                                                             </Group>
-                                                            <Text mono=true dimmed=true size="xs">{board.slug.clone()}</Text>
+                                                            {under.map(|under| view! {
+                                                                <Text mono=!is_team_tile dimmed=true size="xs">{under}</Text>
+                                                            })}
                                                         </Stack>
                                                     </Card>
                                                     {team_view.map(|v| view! {
                                                         <div class="kairos-board-tile__team">{v}</div>
                                                     })}
+                                                </div>
+                                            }
+                                        }).collect_view()}
+                                        // A team with no board: its About tab.
+                                        {(if is_teams { boardless.get_value() } else { Vec::new() }).into_iter().map(|(name, slug)| {
+                                            let href = format!("/teams/{slug}");
+                                            view! {
+                                                <div class="kairos-board-tile">
+                                                    <Card href=href>
+                                                        <Stack gap="xs">
+                                                            <Text bright=true bold=true>{name}</Text>
+                                                            <Text dimmed=true size="xs">"No board"</Text>
+                                                        </Stack>
+                                                    </Card>
                                                 </div>
                                             }
                                         }).collect_view()}
@@ -4607,6 +4669,27 @@ mod tests {
             delivery_board_id: None,
             site_enabled: true,
         }
+    }
+
+    /// KAIROS-T-0832: a team with no board has an entry; the team of a
+    /// strategy or an initiative board has none.
+    #[test]
+    fn a_team_with_no_board_has_an_entry_and_the_team_of_a_level_board_has_none() {
+        let mut with_board = team("t1", "platform");
+        with_board.delivery_board_id = Some("b1".to_string());
+        let teams = vec![
+            with_board,
+            team("t2", "guild"),
+            team("t3", "initiative-initiatives"),
+        ];
+        let boards = vec![
+            board("platform-delivery", "delivery", Some("t1")),
+            board("initiatives", "initiative", Some("t3")),
+        ];
+        assert_eq!(
+            boardless_teams(&teams, &boards),
+            vec![("guild".to_string(), "guild".to_string())]
+        );
     }
 
     /// The headings of one band, in order.

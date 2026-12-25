@@ -64,9 +64,9 @@ test('children progress: card badge and detail bar for a seeded parent', async (
   await test.step('childless task detail has no progress bar', async () => {
     // In-app navigation (memory-only token): boards → platform-delivery.
     await page.locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Boards', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
-    await page.waitForURL(/\/boards$/);
+    await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }).click();
     await page.waitForURL(/\/boards\/platform-delivery/);
     await page

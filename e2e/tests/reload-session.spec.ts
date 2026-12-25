@@ -20,13 +20,13 @@ async function signInWithDex(page: Page) {
   await page.fill('#login', 'alice@kairos.test');
   await page.fill('#password', 'alice-password');
   await page.click('#submit-login');
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeVisible({
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeVisible({
     timeout: 30_000,
   });
 }
 
 async function reloadOnABoardAndFindAlice(page: Page) {
-  await page.getByRole('link', { name: 'Boards', exact: true }).click();
+  await page.getByRole('link', { name: 'All teams', exact: true }).click();
   await page.getByRole('link', { name: /Platform Delivery/ }).first().click();
   await expect(page.locator('section.kairos-board__column').first()).toBeVisible();
   await page.reload();

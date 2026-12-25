@@ -8,12 +8,12 @@
 //! | `/login`        | explicit sign-in     | here       |
 //! | `/callback`     | PKCE redirect target | here       |
 //! | `/`             | For me: the work of the person | T-0490 |
-//! | `/boards`       | board list           | T-0040     |
+//! | `/boards`       | "All teams": the directory, as `/teams` | KAIROS-T-0832 |
 //! | `/boards/:board`| board view           | T-0040     |
 //! | `/items/:code`  | item detail          | T-0041     |
 //! | `/search`       | unified search       | T-0042     |
 //! | `/search/relationships/:code` | relationships explorer | T-0042 |
-//! | `/teams`        | team directory       | T-0067     |
+//! | `/teams`        | "All teams": the boards of the organization, then each team | KAIROS-T-0832 |
 //! | `/teams/:slug`  | the About tab of a team (charter, roster, streams) | T-0067, KAIROS-T-0833 |
 //! | `/teams/:slug/board` | goes to the board of the team: its Board tab | KAIROS-T-0833 |
 //! | `/teams/:slug/docs` | the Docs tab of a team | KAIROS-T-0833 |
@@ -82,12 +82,12 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/callback") view=pages::CallbackPage/>
                 <ParentRoute path=path!("") view=Shell>
                     <Route path=path!("") view=pages::ForMePage/>
-                    <Route path=path!("boards") view=pages::BoardsPage/>
+                    <Route path=path!("boards") view=pages::DirectoryPage/>
                     <Route path=path!("boards/:board") view=pages::BoardPage/>
                     <Route path=path!("items/:code") view=pages::ItemPage/>
                     <Route path=path!("search") view=pages::SearchPage/>
                     <Route path=path!("search/relationships/:code") view=pages::RelationshipsPage/>
-                    <Route path=path!("teams") view=pages::TeamsPage/>
+                    <Route path=path!("teams") view=pages::DirectoryPage/>
                     <Route path=path!("teams/:slug") view=pages::TeamPage/>
                     <Route path=path!("teams/:slug/board") view=pages::TeamBoardRedirect/>
                     <Route path=path!("teams/:slug/docs") view=pages::TeamPage/>
@@ -174,15 +174,14 @@ fn Shell() -> impl IntoView {
                 }.into_any())
                 // KAIROS-T-0831: a short, fixed nav. For me, the initiative
                 // and strategy boards, the teams of the person, then the
-                // directories. "Boards" stays until the boards and the
-                // teams are one directory (KAIROS-T-0832).
+                // directory. KAIROS-T-0832: the boards and the teams are
+                // one directory, "All teams".
                 navbar=Box::new(move || view! {
                     <SideNav>
                         <NavLink href="/" label="For me"/>
                         <pages::LevelBoardsNav/>
                         <MyTeamsNav whoami/>
                         <NavLink href="/teams" label="All teams"/>
-                        <NavLink href="/boards" label="Boards"/>
                     </SideNav>
                 }.into_any())
             >

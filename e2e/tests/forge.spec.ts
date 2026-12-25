@@ -57,9 +57,9 @@ test('forge: seeded links → signed delivery → live merge → replay is ignor
   await test.step('seeded links show on the item detail', async () => {
     await page
       .locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Boards', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
-    await page.waitForURL(/\/boards$/);
+    await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }).click();
     await page.waitForURL(/\/boards\/platform-delivery/);
     await page

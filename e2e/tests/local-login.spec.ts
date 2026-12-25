@@ -73,7 +73,7 @@ test('local login: the form signs in with a password and reaches a board', async
   await password.press('Enter');
 
   // Landed inside the app, signed in as the right person.
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeVisible();
   // The header shows the DISPLAY NAME, not the email — the seeded admin is "alice".
   await expect(page.locator('.cl-appshell__header').getByText('alice')).toBeVisible();
 
@@ -81,7 +81,7 @@ test('local login: the form signs in with a password and reaches a board', async
   // Reaching a board proves the session bearer is being sent on /api calls, which is
   // the assertion that matters: the token took the same in-memory path an OIDC access
   // token takes.
-  await page.getByRole('link', { name: 'Boards', exact: true }).click();
+  await page.getByRole('link', { name: 'All teams', exact: true }).click();
   // `.kairos-board-grid` is one grid per flight-level band, not one for the page, so `.first()` —
   // asserting on the bare class matches each band.
   await expect(page.locator('.kairos-board-grid').first()).toBeVisible();
@@ -105,7 +105,7 @@ test('local login: the session survives a reload and a new tab, and logout ends 
   await page.getByLabel('Email').fill(EMAIL);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByLabel('Password').press('Enter');
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeVisible();
 
   // --- the cookie: HttpOnly, Strict, and invisible to the page -------------
   const cookie = (await context.cookies()).find((c) => c.name === 'kairos_session');
@@ -121,7 +121,7 @@ test('local login: the session survives a reload and a new tab, and logout ends 
   expect(stored, 'no session token in browser storage').not.toContain('kairos_ss_');
 
   // --- a reload of a board keeps the session -------------------------------
-  await page.getByRole('link', { name: 'Boards', exact: true }).click();
+  await page.getByRole('link', { name: 'All teams', exact: true }).click();
   await page.getByRole('link', { name: /Platform Delivery/ }).first().click();
   await expect(page.locator('section.kairos-board__column').first()).toBeVisible();
   await page.reload();
@@ -134,7 +134,7 @@ test('local login: the session survives a reload and a new tab, and logout ends 
   // --- a new tab is signed in too ------------------------------------------
   const tab = await context.newPage();
   await tab.goto('/boards');
-  await expect(tab.getByRole('link', { name: 'Boards', exact: true })).toBeVisible({
+  await expect(tab.getByRole('link', { name: 'All teams', exact: true })).toBeVisible({
     timeout: 15_000,
   });
   await expect(tab.locator('.kairos-board-grid').first()).toBeVisible();
@@ -149,5 +149,5 @@ test('local login: the session survives a reload and a new tab, and logout ends 
   await expect(page).toHaveURL(/\/login$/);
   expect((await context.cookies()).find((c) => c.name === 'kairos_session')).toBeUndefined();
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeHidden();
 });

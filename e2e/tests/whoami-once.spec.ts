@@ -41,7 +41,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Email').fill(EMAIL);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByLabel('Password').press('Enter');
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeVisible();
 }
 
 test('whoami: a reload asks once, and the admin pages ask no more', async ({ page }) => {
@@ -49,7 +49,7 @@ test('whoami: a reload asks once, and the admin pages ask no more', async ({ pag
   const whoami = watchWhoami(page);
 
   await test.step('a reload of a board asks whoami once', async () => {
-    await page.getByRole('link', { name: 'Boards', exact: true }).click();
+    await page.getByRole('link', { name: 'All teams', exact: true }).click();
     await page.getByRole('link', { name: /Platform Delivery/ }).first().click();
     await expect(page.locator('section.kairos-board__column').first()).toBeVisible();
     whoami.start();

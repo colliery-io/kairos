@@ -30,7 +30,7 @@ journey(
       // Strategy above initiatives above delivery is the product's whole
       // orientation claim (KAIROS-T-0063); if the bands are unordered a
       // newcomer has no way to read the org.
-      const bands = page.locator('.kairos-board-band, section').filter({ hasText: 'Delivery' });
+      const bands = page.locator('.kairos-board-band, section').filter({ hasText: 'Teams' });
       await expect(page.getByText('Strategy', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('Initiatives', { exact: true }).first()).toBeVisible();
       await expect(bands.first()).toBeVisible();

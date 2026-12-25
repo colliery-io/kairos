@@ -287,9 +287,9 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
   await test.step('detail-page move control transitions the created card', async () => {
     // In-app navigation back to the board (memory-only token — no goto).
     await page.locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Boards', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
-    await page.waitForURL(/\/boards$/);
+    await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }).click();
     await page.waitForURL(/\/boards\/platform-delivery/);
     await cardIn(page, 'Todo', createdTitle)

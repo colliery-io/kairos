@@ -43,7 +43,8 @@ journey(
       await page.goto('/boards');
       await expect(page.locator('section.kairos-board-band').first()).toBeVisible();
       const bandOf = (label: string) =>
-        page.locator('section.kairos-board-band').filter({ hasText: label });
+        // KAIROS-T-0832: the band of the delivery boards is named "Teams".
+        page.locator('section.kairos-board-band').filter({ hasText: label === 'Delivery' ? 'Teams' : label });
       const counts: Record<string, number> = {};
       for (const label of ['Strategy', 'Initiatives', 'Delivery']) {
         counts[label] = await bandOf(label).first().locator('.kairos-board-tile a').count();

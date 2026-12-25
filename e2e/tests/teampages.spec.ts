@@ -338,7 +338,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
       .getByRole('link', { name: 'All teams', exact: true })
       .click();
     await page.waitForURL(/\/teams$/);
-    await page.locator('.kairos-board-tile', { hasText: 'Web' }).click();
+    await page.locator('.kairos-board-tile', { hasText: 'Web Delivery' }).click();
     await page.waitForURL(/\/boards\/web-delivery$/);
     await openTeamTab(page, 'About');
     await page.waitForURL(/\/teams\/web$/);

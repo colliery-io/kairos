@@ -417,6 +417,10 @@ pub fn StandupPage() -> impl IntoView {
                         Each person shows the initiatives of the team that they own and the \
                         tasks of the team that they or their agents claim. The last stop is \
                         the tasks that no one claims."/>
+                    // KAIROS-T-0833: the stand-up is a tab of the page of the team.
+                    <super::team_tabs::TeamTabs
+                        source=super::team_tabs::TabsSource::Team(slug.clone())
+                        active=super::team_tabs::TeamTab::Standup/>
                     <div data-testid="standup">
                         <Stack gap="md">
                             {unknown.map(|name| view! {

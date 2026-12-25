@@ -14,7 +14,9 @@
 //! | `/search`       | unified search       | T-0042     |
 //! | `/search/relationships/:code` | relationships explorer | T-0042 |
 //! | `/teams`        | team directory       | T-0067     |
-//! | `/teams/:slug`  | team detail (roster, board, streams) | T-0067 |
+//! | `/teams/:slug`  | the About tab of a team (charter, roster, streams) | T-0067, KAIROS-T-0833 |
+//! | `/teams/:slug/board` | goes to the board of the team: its Board tab | KAIROS-T-0833 |
+//! | `/teams/:slug/docs` | the Docs tab of a team | KAIROS-T-0833 |
 //! | `/teams/:slug/standup` | the stand-up of the team | KAIROS-T-0723 |
 //! | `/standup-groups/:id` | an AdHoc stand-up: a saved group of people | KAIROS-T-0764 |
 //! | `/teams/:slug/pages/*path` | one page of the team | T-0086 |
@@ -87,6 +89,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("search/relationships/:code") view=pages::RelationshipsPage/>
                     <Route path=path!("teams") view=pages::TeamsPage/>
                     <Route path=path!("teams/:slug") view=pages::TeamPage/>
+                    <Route path=path!("teams/:slug/board") view=pages::TeamBoardRedirect/>
+                    <Route path=path!("teams/:slug/docs") view=pages::TeamPage/>
                     <Route path=path!("teams/:slug/standup") view=pages::StandupPage/>
                     <Route path=path!("standup-groups/:id") view=pages::StandupGroupPage/>
                     <Route path=path!("teams/:slug/pages/*path") view=pages::TeamDocPage/>
@@ -212,8 +216,10 @@ fn MyTeamsNav(whoami: LocalResource<Result<api::Whoami, ApiError>>) -> impl Into
                 <div class="kairos-nav__section">
                     <SideNavGroup label="My teams">
                         {teams.into_iter().map(|team| view! {
+                            // KAIROS-T-0833: the name of a team opens its
+                            // Board tab.
                             <NavLink
-                                href=format!("/teams/{}", team.slug)
+                                href=pages::team_board_href(&team.slug)
                                 label=team.name
                             />
                         }).collect_view()}

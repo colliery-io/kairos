@@ -23,7 +23,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dragTo } from '../helpers/drag';
 import { mintToken } from '../helpers/auth';
-import { logOut, userMenuItem, openUserMenu, closeUserMenu } from '../helpers/shell';
+import { logOut, userMenuItem, openUserMenu, closeUserMenu, openTeamTab, boardMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -100,7 +100,10 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
       section.getByRole('link', { name: 'Web', exact: true }),
     ).toHaveCount(0);
     await section.getByRole('link', { name: 'Platform', exact: true }).click();
-    await page.waitForURL(/\/teams\/platform/);
+    // KAIROS-T-0833: the name of a team opens its Board tab.
+    await page.waitForURL(/\/boards\/platform-delivery$/);
+    await openTeamTab(page, 'About');
+    await page.waitForURL(/\/teams\/platform$/);
   });
 
   // 4. Team detail: roster, board, stream — as a plain member --------------
@@ -111,17 +114,16 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     // KAIROS-T-0665: each member shows with the user name.
     await expect(members.getByText(/^alice @\S+$/)).toBeVisible();
     await expect(members.getByText(/^bob @\S+$/)).toBeVisible();
+    // The board of the team is the Board tab of the same page.
     await expect(
-      page.getByRole('link', { name: 'Platform Delivery', exact: true }),
+      page.locator('[data-testid="team-tabs"]').getByRole('tab', { name: 'Board', exact: true }),
     ).toBeVisible();
     await expect(page.getByText('Customer Portal')).toBeVisible();
   });
 
   // 5. The delivery board link lands on the board --------------------------
   await test.step('delivery board link opens the board', async () => {
-    await page
-      .getByRole('link', { name: 'Platform Delivery', exact: true })
-      .click();
+    await openTeamTab(page, 'Board');
     await page.waitForURL(/\/boards\/platform-delivery/);
     await expect(
       page.locator('section.kairos-board__column').first(),
@@ -172,9 +174,8 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     await expect(
       page.getByRole('button', { name: 'New task', exact: true }),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'New document', exact: true }),
-    ).toHaveCount(0);
+    await expect(await boardMoreItem(page, 'New document')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     // The keyboard fallback is capability-gated exactly like the drag:
     // a web-delivery item's detail page offers bob no "Move to" control.

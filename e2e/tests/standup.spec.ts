@@ -18,6 +18,7 @@
 import { test, expect } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, readEachPage } from '../helpers/api';
+import { openTeamTab } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -107,11 +108,11 @@ test('the stand-up goes around the team and ends with the unclaimed tasks', asyn
 
   await test.step('the team page and the delivery board open the stand-up', async () => {
     await page.goto(`/teams/${team.slug}`);
-    await page.getByRole('link', { name: 'Stand-up', exact: true }).click();
+    await openTeamTab(page, 'Stand-up');
     await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup`));
     await expect(page.locator('[data-testid="standup"]')).toBeVisible({ timeout: 30_000 });
     await page.goto(`/boards/${board.slug ?? 'platform-delivery'}`);
-    await page.getByRole('link', { name: 'Stand-up', exact: true }).click();
+    await openTeamTab(page, 'Stand-up');
     // KAIROS-T-0725: the board has only the team id; the page goes to the slug.
     await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup$`), { timeout: 30_000 });
     await expect(page.locator('[data-testid="standup-current"]')).toBeVisible({ timeout: 30_000 });

@@ -368,6 +368,20 @@
   margin-bottom: var(--space-sm);
 }
 
+/* KAIROS-T-0833: the filter groups of a board are one toolbar. They sit on
+   one line and wrap when the page is narrow. */
+.kairos-board__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-lg);
+}
+
+/* The tabs of the page of a team, under its title. */
+.kairos-team-tabs {
+  margin-bottom: var(--space-md);
+}
+
 /* An empty Support lane renders slim but its columns stay droppable. */
 .kairos-board__lane--empty .kairos-board__column {
   min-height: 2.5rem;

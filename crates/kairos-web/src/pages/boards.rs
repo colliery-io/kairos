@@ -26,8 +26,8 @@ mod flow;
 pub(crate) mod live;
 
 use aurora_dark::components::{
-    Alert, Anchor, Button, Chip, Empty, ErrorState, Group, Loading, PageHeader, Pill, Select,
-    Stack, Text, TextInput, Textarea,
+    Alert, Anchor, Button, Chip, Empty, ErrorState, Group, Loading, Menu, MenuItem, PageHeader,
+    Pill, Select, Stack, Text, TextInput, Textarea,
 };
 use aurora_dark::frame::{Card, ConfirmDialog, Modal, use_toaster};
 use aurora_dark::tokens::{ApiError, token};
@@ -41,6 +41,7 @@ use super::item::api::Family;
 use super::item::code_picker::CodePicker;
 use super::level_mark::LevelMark;
 use super::repositories;
+use super::team_tabs::{TabsSource, TeamTab, TeamTabs};
 use crate::auth::use_auth;
 use data::EntityKind;
 use repositories::api::NO_REPOSITORY;
@@ -1845,6 +1846,15 @@ fn BoardBody(
     let is_delivery = board.board_level == "delivery";
     let board_id = StoredValue::new(board.id.clone());
     let team_id = StoredValue::new(board.team_id.clone());
+    // KAIROS-T-0833: the board is the Board tab of the page of its team.
+    // An ADR board is not a tab: the Docs tab of the team has the ADRs.
+    let tabs_source = StoredValue::new((!is_adr).then(|| board.team_id.clone()).flatten().map(
+        |team_id| TabsSource::Board {
+            team_id,
+            board_slug: board.slug.clone(),
+            delivery: is_delivery,
+        },
+    ));
 
     // The one in-flight drag (KAIROS-T-0064); columns read it to decide
     // whether they are legal drop targets.
@@ -2159,38 +2169,8 @@ fn BoardBody(
                         }.into_any()),
                         None => None,
                     }}
-                    {move || (documents_offered.get() && powers.get().documents).then(|| view! {
-                        <Button variant="default" size="xs" on_click=Callback::new(move |_| doc_open.set(true))>
-                            "New document"
-                        </Button>
-                    })}
-                    // KAIROS-T-0724: the stand-up of the team of a delivery
-                    // board, for each reader.
-                    {is_delivery.then(|| team_id.get_value()).flatten().map(|team| view! {
-                        <Button variant="default" size="xs"
-                            href=super::standup::standup_href(&team)>
-                            "Stand-up"
-                        </Button>
-                    })}
-                    // KAIROS-T-0372: the flow metrics, for each reader.
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| flow_open.update(|open| *open = !*open))>
-                        {move || if flow_open.get() { "Hide flow" } else { "Flow" }}
-                    </Button>
-                    // KAIROS-T-0776: select tasks and move them to another
-                    // board in one step (`manage_tasks`).
-                    {move || (is_delivery && powers.get().create).then(|| view! {
-                        <Button variant="default" size="xs"
-                            attr:data-testid="select-tasks"
-                            on_click=Callback::new(move |_| {
-                                selection.on.update(|on| *on = !*on);
-                                if !selection.on.get_untracked() {
-                                    selection.picked.set(Default::default());
-                                }
-                            })>
-                            {move || if selection.on.get() { "Done selecting" } else { "Select" }}
-                        </Button>
-                    })}
+                    // KAIROS-T-0776: while the person selects tasks, the
+                    // actions of the selection are in the header.
                     {move || (is_delivery && selection.on.get()).then(|| view! {
                         <Button variant="default" size="xs"
                             attr:data-testid="select-all-tasks"
@@ -2213,28 +2193,63 @@ fn BoardBody(
                             on_click=Callback::new(move |_| move_open.set(true))>
                             {move || format!("Move {} to a board", picked_count.get())}
                         </Button>
-                    })}
-                    // KAIROS-T-0363: only for a person who may archive each
-                    // task of the board (`manage_tasks`).
-                    {move || (is_delivery && powers.get().create).then(|| view! {
                         <Button variant="default" size="xs"
-                            disabled=Signal::derive(move || completed.get() == 0)
-                            on_click=Callback::new(move |_| archive_open.set(true))>
-                            "Archive completed"
+                            attr:data-testid="select-tasks"
+                            on_click=Callback::new(move |_| {
+                                selection.on.set(false);
+                                selection.picked.set(Default::default());
+                            })>
+                            "Done selecting"
                         </Button>
                     })}
-                    // KAIROS-T-0412: the members and grants of the board,
-                    // for a person who may manage them.
-                    {move || powers.get().members.then(|| view! {
-                        <Anchor href=members_href.get_value()
-                            attr:data-testid="board-members-link">
-                            "Members"
-                        </Anchor>
-                    })}
+                    // KAIROS-T-0833: one primary button; the other actions
+                    // of the board are in the More menu.
+                    <span data-testid="board-more">
+                        <Menu label="More" align="end">
+                            {move || (documents_offered.get() && powers.get().documents).then(|| view! {
+                                <MenuItem on_click=Callback::new(move |_| doc_open.set(true))>
+                                    "New document"
+                                </MenuItem>
+                            })}
+                            // KAIROS-T-0372: the flow metrics, for each reader.
+                            <MenuItem on_click=Callback::new(move |_| flow_open.update(|open| *open = !*open))>
+                                {move || if flow_open.get() { "Hide flow" } else { "Flow" }}
+                            </MenuItem>
+                            // KAIROS-T-0776: select tasks and move them to
+                            // another board in one step (`manage_tasks`).
+                            {move || (is_delivery && powers.get().create && !selection.on.get()).then(|| view! {
+                                <MenuItem
+                                    attr:data-testid="select-tasks"
+                                    on_click=Callback::new(move |_| selection.on.set(true))>
+                                    "Select"
+                                </MenuItem>
+                            })}
+                            // KAIROS-T-0363: only for a person who may archive
+                            // each task of the board (`manage_tasks`).
+                            {move || (is_delivery && powers.get().create).then(|| view! {
+                                <MenuItem
+                                    disabled=Signal::derive(move || completed.get() == 0)
+                                    on_click=Callback::new(move |_| archive_open.set(true))>
+                                    "Archive completed"
+                                </MenuItem>
+                            })}
+                            // KAIROS-T-0412: the members and grants of the
+                            // board, for a person who may manage them.
+                            {move || powers.get().members.then(|| view! {
+                                <MenuItem href=members_href.get_value()
+                                    attr:data-testid="board-members-link">
+                                    "Members"
+                                </MenuItem>
+                            })}
+                        </Menu>
+                    </span>
                 </Group>
             }.into_any());
             view! { <PageHeader title sub right=header_right/> }
         }}
+        {tabs_source.get_value().map(|source| view! {
+            <TeamTabs source active=TeamTab::Board/>
+        })}
         {move || flow_open.get().then(|| view! {
             <flow::FlowPanel board=flow_board.get_value()/>
         })}
@@ -2284,155 +2299,159 @@ fn BoardBody(
                 </div>
             }
         })}
-        {move || (is_delivery && lens_shown.get()).then(|| view! {
-            <div class="kairos-board__lens" data-testid="repo-lens">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Repository"</Text>
-                    <For
-                        each=move || board_repos.get()
-                        key=|slug| slug.clone()
-                        children=move |slug: String| {
-                            let on_slug = slug.clone();
-                            let is_on = Memo::new(move |_| selected_repos.with(|s| s.contains(&slug)));
-                            let label = on_slug.clone();
-                            let attr = on_slug.clone();
-                            view! {
-                                <Chip
-                                    label
-                                    active=is_on
-                                    on_click=Callback::new(move |_| toggle_repo(on_slug.clone()))
-                                    attr:data-repo=attr
-                                />
-                            }
-                        }
-                    />
-                    {move || group_toggle_shown.get().then(|| view! {
-                        <Chip
-                            label="Group by repository"
-                            active=group_by_repo
-                            on_click=Callback::new(move |_| {
-                                let on = !group_by_repo.get_untracked();
-                                if on {
-                                    set_by_owner_query.set(None);
+        // KAIROS-T-0833: one toolbar. The filter groups sit on one line and
+        // wrap when the page is narrow.
+        <div class="kairos-board__toolbar" data-testid="board-toolbar">
+            {move || (is_delivery && lens_shown.get()).then(|| view! {
+                <div class="kairos-board__lens" data-testid="repo-lens">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Repository"</Text>
+                        <For
+                            each=move || board_repos.get()
+                            key=|slug| slug.clone()
+                            children=move |slug: String| {
+                                let on_slug = slug.clone();
+                                let is_on = Memo::new(move |_| selected_repos.with(|s| s.contains(&slug)));
+                                let label = on_slug.clone();
+                                let attr = on_slug.clone();
+                                view! {
+                                    <Chip
+                                        label
+                                        active=is_on
+                                        on_click=Callback::new(move |_| toggle_repo(on_slug.clone()))
+                                        attr:data-repo=attr
+                                    />
                                 }
-                                set_by_repo_query.set(on.then(|| "1".to_string()))
-                            })
-                            attr:data-testid="group-by-repo"
-                        />
-                    })}
-                    {move || lens_active.get().then(|| view! {
-                        <Button
-                            variant="subtle"
-                            size="xs"
-                            on_click=Callback::new(move |_| clear_lens())
-                            attr:data-testid="clear-repo-lens"
-                        >
-                            "Clear"
-                        </Button>
-                    })}
-                </Group>
-            </div>
-        })}
-        // KAIROS-T-0416: the owner grouping, on each level but ADR.
-        {owner_offered.then(|| view! {
-            <div class="kairos-board__lens" data-testid="owner-lens">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Lanes"</Text>
-                    <Chip
-                        label="Group by owner"
-                        active=group_by_owner
-                        on_click=Callback::new(move |_| {
-                            let on = !group_by_owner.get_untracked();
-                            if on {
-                                set_by_repo_query.set(None);
                             }
-                            set_by_owner_query.set(on.then(|| "1".to_string()))
-                        })
-                        attr:data-testid="group-by-owner"
-                    />
-                </Group>
-            </div>
-        })}
-        {move || (team_filter_offered && (!board_teams.with(Vec::is_empty)
-            || team_selection.get() != TeamSelection::All)).then(|| view! {
-            <div class="kairos-board__lens" data-testid="team-filter">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Team"</Text>
-                    <For
-                        each=move || board_teams.get()
-                        key=|slug| slug.clone()
-                        children=move |slug: String| {
-                            let choice = slug.clone();
-                            let is_on = Memo::new(move |_| {
-                                team_selection.with(|t| *t == TeamSelection::Team(slug.clone()))
-                            });
-                            let label = choice.clone();
-                            let attr = choice.clone();
+                        />
+                        {move || group_toggle_shown.get().then(|| view! {
+                            <Chip
+                                label="Group by repository"
+                                active=group_by_repo
+                                on_click=Callback::new(move |_| {
+                                    let on = !group_by_repo.get_untracked();
+                                    if on {
+                                        set_by_owner_query.set(None);
+                                    }
+                                    set_by_repo_query.set(on.then(|| "1".to_string()))
+                                })
+                                attr:data-testid="group-by-repo"
+                            />
+                        })}
+                        {move || lens_active.get().then(|| view! {
+                            <Button
+                                variant="subtle"
+                                size="xs"
+                                on_click=Callback::new(move |_| clear_lens())
+                                attr:data-testid="clear-repo-lens"
+                            >
+                                "Clear"
+                            </Button>
+                        })}
+                    </Group>
+                </div>
+            })}
+            // KAIROS-T-0416: the owner grouping, on each level but ADR.
+            {owner_offered.then(|| view! {
+                <div class="kairos-board__lens" data-testid="owner-lens">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Lanes"</Text>
+                        <Chip
+                            label="Group by owner"
+                            active=group_by_owner
+                            on_click=Callback::new(move |_| {
+                                let on = !group_by_owner.get_untracked();
+                                if on {
+                                    set_by_repo_query.set(None);
+                                }
+                                set_by_owner_query.set(on.then(|| "1".to_string()))
+                            })
+                            attr:data-testid="group-by-owner"
+                        />
+                    </Group>
+                </div>
+            })}
+            {move || (team_filter_offered && (!board_teams.with(Vec::is_empty)
+                || team_selection.get() != TeamSelection::All)).then(|| view! {
+                <div class="kairos-board__lens" data-testid="team-filter">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Team"</Text>
+                        <For
+                            each=move || board_teams.get()
+                            key=|slug| slug.clone()
+                            children=move |slug: String| {
+                                let choice = slug.clone();
+                                let is_on = Memo::new(move |_| {
+                                    team_selection.with(|t| *t == TeamSelection::Team(slug.clone()))
+                                });
+                                let label = choice.clone();
+                                let attr = choice.clone();
+                                view! {
+                                    <Chip
+                                        label
+                                        active=is_on
+                                        on_click=Callback::new(move |_| select_team(TeamSelection::Team(choice.clone())))
+                                        attr:data-team=attr
+                                    />
+                                }
+                            }
+                        />
+                        {
+                            let is_on = Memo::new(move |_| team_selection.get() == TeamSelection::NoTeam);
                             view! {
                                 <Chip
-                                    label
+                                    label="No team"
                                     active=is_on
-                                    on_click=Callback::new(move |_| select_team(TeamSelection::Team(choice.clone())))
-                                    attr:data-team=attr
+                                    on_click=Callback::new(move |_| select_team(TeamSelection::NoTeam))
+                                    attr:data-testid="no-team"
                                 />
                             }
                         }
-                    />
-                    {
-                        let is_on = Memo::new(move |_| team_selection.get() == TeamSelection::NoTeam);
-                        view! {
+                        {move || (team_selection.get() != TeamSelection::All).then(|| view! {
+                            <Button
+                                variant="subtle"
+                                size="xs"
+                                on_click=Callback::new(move |_| select_team(TeamSelection::All))
+                                attr:data-testid="clear-team-filter"
+                            >
+                                "Clear"
+                            </Button>
+                        })}
+                    </Group>
+                </div>
+            })}
+            // KAIROS-T-0582: the card filters.
+            {move || ((mine_offered && me.with(Option::is_some)) || done_offered.get()
+                || hide_done_on.get()).then(|| view! {
+                <div class="kairos-board__lens" data-testid="card-filters">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Cards"</Text>
+                        {move || (mine_offered && me.with(Option::is_some)).then(|| view! {
                             <Chip
-                                label="No team"
-                                active=is_on
-                                on_click=Callback::new(move |_| select_team(TeamSelection::NoTeam))
-                                attr:data-testid="no-team"
+                                label="Mine"
+                                active=mine_on
+                                on_click=Callback::new(move |_| {
+                                    let on = !mine_on.get_untracked();
+                                    set_mine_query.set(on.then(|| "1".to_string()))
+                                })
+                                attr:data-testid="filter-mine"
                             />
-                        }
-                    }
-                    {move || (team_selection.get() != TeamSelection::All).then(|| view! {
-                        <Button
-                            variant="subtle"
-                            size="xs"
-                            on_click=Callback::new(move |_| select_team(TeamSelection::All))
-                            attr:data-testid="clear-team-filter"
-                        >
-                            "Clear"
-                        </Button>
-                    })}
-                </Group>
-            </div>
-        })}
-        // KAIROS-T-0582: the card filters.
-        {move || ((mine_offered && me.with(Option::is_some)) || done_offered.get()
-            || hide_done_on.get()).then(|| view! {
-            <div class="kairos-board__lens" data-testid="card-filters">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Cards"</Text>
-                    {move || (mine_offered && me.with(Option::is_some)).then(|| view! {
-                        <Chip
-                            label="Mine"
-                            active=mine_on
-                            on_click=Callback::new(move |_| {
-                                let on = !mine_on.get_untracked();
-                                set_mine_query.set(on.then(|| "1".to_string()))
-                            })
-                            attr:data-testid="filter-mine"
-                        />
-                    })}
-                    {move || (done_offered.get() || hide_done_on.get()).then(|| view! {
-                        <Chip
-                            label="Hide done"
-                            active=hide_done_on
-                            on_click=Callback::new(move |_| {
-                                let on = !hide_done_on.get_untracked();
-                                set_hide_done_query.set(on.then(|| "1".to_string()))
-                            })
-                            attr:data-testid="filter-hide-done"
-                        />
-                    })}
-                </Group>
-            </div>
-        })}
+                        })}
+                        {move || (done_offered.get() || hide_done_on.get()).then(|| view! {
+                            <Chip
+                                label="Hide done"
+                                active=hide_done_on
+                                on_click=Callback::new(move |_| {
+                                    let on = !hide_done_on.get_untracked();
+                                    set_hide_done_query.set(on.then(|| "1".to_string()))
+                                })
+                                attr:data-testid="filter-hide-done"
+                            />
+                        })}
+                    </Group>
+                </div>
+            })}
+        </div>
         {
             // KAIROS-T-0077: delivery boards split into Support (on top,
             // the expedite convention) and Planned lanes — the lane is a

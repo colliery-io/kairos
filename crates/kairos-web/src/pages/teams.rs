@@ -31,8 +31,9 @@ use aurora_dark::tokens::ApiError;
 use futures_util::future::{join_all, try_join_all};
 use futures_util::join;
 use leptos::prelude::*;
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_location, use_params_map};
 
+use super::team_tabs::{TabsSource, TeamTab, TeamTabs};
 use crate::auth::use_auth;
 use crate::pages::item::api::error_text;
 use crate::pages::item::markdown;
@@ -95,7 +96,8 @@ pub fn TeamsPage() -> impl IntoView {
                 <div class="kairos-board-grid">
                     {rows.into_iter().map(|row| {
                         let DirectoryRow { name, slug, team_type, member_count } = row;
-                        let href = format!("/teams/{slug}");
+                        // KAIROS-T-0833: the name of a team opens its Board tab.
+                        let href = super::team_tabs::team_board_href(&slug);
                         let members = match member_count {
                             1 => "1 member".to_string(),
                             n => format!("{n} members"),
@@ -258,13 +260,17 @@ async fn load_team_view(
     })
 }
 
-/// `/teams/:slug` — the fixed v1 landing layout (KAIROS-T-0085):
-/// header, Charter, Announcements, Members, Delivery board, Streams,
-/// Documentation tree, Work documents.
+/// The About tab (`/teams/:slug`) and the Docs tab (`/teams/:slug/docs`)
+/// of the page of a team (KAIROS-T-0085, KAIROS-T-0833). About has the
+/// charter, the announcements, the members, the streams, the repositories
+/// and the open work. Docs has the page tree. The board and the stand-up
+/// are the other tabs.
 #[component]
 pub fn TeamPage() -> impl IntoView {
     let auth = use_auth();
     let params = use_params_map();
+    let pathname = use_location().pathname;
+    let tab = Memo::new(move |_| tab_of_path(&pathname.get()));
     let team = LocalResource::new(move || {
         auth.track_session();
         let slug = params.read().get("slug").unwrap_or_default();
@@ -288,19 +294,31 @@ pub fn TeamPage() -> impl IntoView {
                 <ErrorState error on_retry=Callback::new(move |_| team.refetch())/>
             }.into_any(),
             Some(Ok(view_model)) => view! {
-                <TeamBody view_model on_changed=Callback::new(move |_| team.refetch())/>
+                <TeamBody view_model tab=tab.get() on_changed=Callback::new(move |_| team.refetch())/>
             }.into_any(),
         }}
     }
 }
 
-/// The loaded team detail — panels in the fixed v1 order.
+/// The tab that a path of the team page shows: `/teams/<slug>/docs` is
+/// Docs, each other path is About. Pure, host-tested.
+fn tab_of_path(path: &str) -> TeamTab {
+    // `/teams/<slug>/docs`: the third part, so that a team with the slug
+    // `docs` still opens on About.
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some("teams"), Some(_), Some("docs")) => TeamTab::Docs,
+        _ => TeamTab::About,
+    }
+}
+
+/// The loaded team detail: the panels of one tab.
 #[component]
-fn TeamBody(view_model: TeamView, on_changed: Callback<()>) -> impl IntoView {
+fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> impl IntoView {
     let TeamView {
         team,
         members,
-        delivery_board,
+        delivery_board: _,
         streams,
         items,
         pages,
@@ -327,17 +345,11 @@ fn TeamBody(view_model: TeamView, on_changed: Callback<()>) -> impl IntoView {
     };
     let sub = format!("team · {}", team.slug);
     let type_pill = team.team_type.clone();
-    // KAIROS-T-0724: the stand-up of the team, for each reader.
-    let standup_href = super::standup::standup_href(&team.slug);
+    // KAIROS-T-0833: the stand-up and the board are tabs of the page.
     let header_right: Children = Box::new(move || {
-        view! {
-            <Group gap="xs">
-                <Button variant="default" size="xs" href=standup_href.clone()>"Stand-up"</Button>
-                <Pill color=team_type_color(&type_pill)>{type_pill.clone()}</Pill>
-            </Group>
-        }
-        .into_any()
+        view! { <Pill color=team_type_color(&type_pill)>{type_pill.clone()}</Pill> }.into_any()
     });
+    let about = tab == TeamTab::About;
     let charter = pages.iter().find(|p| p.is_charter()).cloned();
     let team_id = team.id.clone();
     let team_slug = team.slug.clone();
@@ -345,6 +357,37 @@ fn TeamBody(view_model: TeamView, on_changed: Callback<()>) -> impl IntoView {
 
     view! {
         <PageHeader title=team.name.clone() sub=sub right=header_right/>
+        <TeamTabs source=TabsSource::Team(team_slug.clone()) active=tab/>
+        {(!about).then(|| {
+            // The Docs tab: the page tree of the team. KAIROS-T-0438: the
+            // tree is grown in place. A member (or an org admin) gets
+            // "+ Page" and "+ Folder" in each folder and at the root, and
+            // moves nodes by drag and drop.
+            let team_id_for_tree = team.id.clone();
+            let team_slug_for_tree = team_slug.clone();
+            let pages_for_tree = pages.clone();
+            let items_for_tree = items.clone();
+            let all_pages = format!("/teams/{team_slug}/pages/");
+            view! {
+                <Panel title="Documentation" caption="the team's page tree — folders expand, pages open">
+                    // KAIROS-T-0439: the Pages view holds the tree and the archive.
+                    <Anchor href=all_pages>
+                        <Text dimmed=true size="xs">"All pages, the archive and restore"</Text>
+                    </Anchor>
+                    {move || view! {
+                        <tree::TeamTree
+                            team_id=team_id_for_tree.clone()
+                            team_slug=team_slug_for_tree.clone()
+                            pages=pages_for_tree.clone()
+                            items=items_for_tree.clone()
+                            manage=can_author()
+                            on_changed
+                        />
+                    }}
+                </Panel>
+            }
+        })}
+        {about.then(|| view! {
         <Stack gap="md">
             <Panel title="Charter" caption="why this team exists">
                 {match charter {
@@ -380,19 +423,6 @@ fn TeamBody(view_model: TeamView, on_changed: Callback<()>) -> impl IntoView {
                     }.into_any()
                 }}
             </Panel>
-            <Panel title="Delivery board" caption="where the work flows">
-                {match delivery_board {
-                    Some((name, slug)) => view! {
-                        <Group justify="between">
-                            <Anchor href=format!("/boards/{slug}")>{name}</Anchor>
-                            <Text mono=true dimmed=true size="xs">{slug.clone()}</Text>
-                        </Group>
-                    }.into_any(),
-                    None => view! {
-                        <Empty message="This team has no delivery board."/>
-                    }.into_any(),
-                }}
-            </Panel>
             <Panel title="Delivery streams" caption="cross-team streams this team works in">
                 {if streams.is_empty() {
                     view! { <Empty message="This team is not part of any delivery stream."/> }
@@ -411,32 +441,6 @@ fn TeamBody(view_model: TeamView, on_changed: Callback<()>) -> impl IntoView {
                         </Stack>
                     }.into_any()
                 }}
-            </Panel>
-            // KAIROS-T-0438: the tree is grown in place. A member (or an org
-            // admin) gets "+ Page" and "+ Folder" in each folder and at the
-            // root, and moves nodes by drag and drop. Re-rendered when the
-            // identity lands, like the announcement composer.
-            <Panel title="Documentation" caption="the team's page tree — folders expand, pages open">
-                // KAIROS-T-0439: the Pages view holds the tree and the archive.
-                <Anchor href=format!("/teams/{}/pages/", team_slug)>
-                    <Text dimmed=true size="xs">"All pages, the archive and restore"</Text>
-                </Anchor>
-                {
-                    let team_id_for_tree = team.id.clone();
-                    let team_slug_for_tree = team_slug.clone();
-                    let pages_for_tree = pages.clone();
-                    let items_for_tree = items.clone();
-                    move || view! {
-                        <tree::TeamTree
-                            team_id=team_id_for_tree.clone()
-                            team_slug=team_slug_for_tree.clone()
-                            pages=pages_for_tree.clone()
-                            items=items_for_tree.clone()
-                            manage=can_author()
-                            on_changed
-                        />
-                    }
-                }
             </Panel>
             <Panel title="Repositories" caption="the codebases this team owns; open counts cover all boards">
                 {if repositories.is_empty() {
@@ -554,6 +558,7 @@ fn TeamBody(view_model: TeamView, on_changed: Callback<()>) -> impl IntoView {
                 })}
             </Panel>
         </Stack>
+        })}
     }
 }
 
@@ -718,7 +723,16 @@ fn AnnouncementsPanel(
 
 #[cfg(test)]
 mod tests {
-    use super::{DirectoryRow, api, directory_rows};
+    use super::{DirectoryRow, TeamTab, api, directory_rows, tab_of_path};
+
+    /// KAIROS-T-0833: the path chooses the tab of the team page.
+    #[test]
+    fn the_docs_path_shows_the_docs_tab() {
+        assert_eq!(tab_of_path("/teams/web/docs"), TeamTab::Docs);
+        assert_eq!(tab_of_path("/teams/web/docs/"), TeamTab::Docs);
+        assert_eq!(tab_of_path("/teams/web"), TeamTab::About);
+        assert_eq!(tab_of_path("/teams/docs"), TeamTab::About);
+    }
 
     fn team(slug: &str) -> api::Team {
         serde_json::from_value(serde_json::json!({

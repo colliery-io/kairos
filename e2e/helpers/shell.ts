@@ -56,3 +56,37 @@ export async function openSearchPage(page: Page): Promise<void> {
   await box.click();
   await box.press('Enter');
 }
+
+const tabs = (page: Page) => page.locator('[data-testid="team-tabs"]');
+
+/**
+ * Open one tab of the page of a team (KAIROS-T-0833): Board, Stand-up,
+ * Docs or About. The tabs show on the board of the team and on each page
+ * of the team.
+ */
+export async function openTeamTab(page: Page, name: string): Promise<void> {
+  const tab = tabs(page).getByRole('tab', { name, exact: true });
+  await expect(tab).toBeVisible({ timeout: 30_000 });
+  await tab.click();
+}
+
+const more = (page: Page) => page.locator('[data-testid="board-more"]');
+
+/** Open the More menu of a board. It does nothing when the menu is open. */
+export async function openBoardMore(page: Page): Promise<void> {
+  const trigger = more(page).locator('button[aria-haspopup="menu"]');
+  await expect(trigger).toBeVisible({ timeout: 30_000 });
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click();
+  }
+  await expect(more(page).locator('[role="menu"]')).toBeVisible();
+}
+
+/**
+ * One item of the More menu of a board, by its name: New document, Flow,
+ * Select, Archive completed, Members. The menu is open after the call.
+ */
+export async function boardMoreItem(page: Page, name: string): Promise<Locator> {
+  await openBoardMore(page);
+  return more(page).getByRole('menuitem', { name, exact: true });
+}

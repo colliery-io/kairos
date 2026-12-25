@@ -26,6 +26,7 @@ import {
   deliverGithubWebhook,
   githubPullRequest,
 } from '../helpers/api';
+import { openTeamTab } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const REPO = 'acme/checkout-api';
@@ -184,6 +185,9 @@ test('forge: seeded links → signed delivery → live merge → replay is ignor
       .click();
     await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform' }).first().click();
+    // KAIROS-T-0833: the name of a team opens its Board tab.
+    await page.waitForURL(/\/boards\/platform-delivery$/);
+    await openTeamTab(page, 'About');
     await page.waitForURL(/\/teams\/platform$/);
 
     const inflight = panel(page, 'In flight');

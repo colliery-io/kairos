@@ -95,7 +95,7 @@ test('the stand-up goes around the team and ends with the unclaimed tasks', asyn
   });
 
   await test.step('Previous and Reshuffle go to a person', async () => {
-    await page.getByRole('link', { name: 'Previous' }).click();
+    await page.getByRole('link', { name: 'Previous', exact: true }).click();
     await expect(page).toHaveURL(/person=/);
     await expect(page.locator('[data-testid="standup-person"]')).toBeVisible({ timeout: 30_000 });
     await page.goto(`/teams/${team.slug}/standup?stop=unclaimed`);
@@ -107,11 +107,11 @@ test('the stand-up goes around the team and ends with the unclaimed tasks', asyn
 
   await test.step('the team page and the delivery board open the stand-up', async () => {
     await page.goto(`/teams/${team.slug}`);
-    await page.getByRole('link', { name: 'Stand-up' }).click();
+    await page.getByRole('link', { name: 'Stand-up', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup`));
     await expect(page.locator('[data-testid="standup"]')).toBeVisible({ timeout: 30_000 });
     await page.goto(`/boards/${board.slug ?? 'platform-delivery'}`);
-    await page.getByRole('link', { name: 'Stand-up' }).click();
+    await page.getByRole('link', { name: 'Stand-up', exact: true }).click();
     // KAIROS-T-0725: the board has only the team id; the page goes to the slug.
     await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup$`), { timeout: 30_000 });
     await expect(page.locator('[data-testid="standup-current"]')).toBeVisible({ timeout: 30_000 });

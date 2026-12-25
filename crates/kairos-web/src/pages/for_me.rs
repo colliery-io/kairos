@@ -423,7 +423,7 @@ fn MyBoard(
                     <section
                         class="kairos-board__column kairos-forme__column"
                         class:kairos-forme__column--wide=*state == "active"
-                        class:kairos-forme__column--empty=empty
+                        class:kairos-board__column--narrow=empty
                         data-column=*state
                     >
                         <header class="kairos-board__column-head">

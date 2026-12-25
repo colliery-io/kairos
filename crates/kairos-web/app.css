@@ -41,6 +41,9 @@
   --radius-pill: 4px;
   --radius-panel: 6px;
   --radius-chip: 4px;
+
+  /* The width of a board column with no card (KAIROS-T-0845). */
+  --kairos-column-narrow: 9rem;
 }
 
 /* The top bar (KAIROS-T-0831): the search, then the inbox and the user
@@ -481,14 +484,9 @@
 }
 
 /* KAIROS-T-0834: the one board of For me. Active is first and wide. A
-   column with no item is narrow. */
-.kairos-forme .kairos-forme__column--wide {
+   column with no item is narrow (.kairos-board__column--narrow). */
+.kairos-forme .kairos-forme__column--wide:not(.kairos-board__column--narrow) {
   flex: 1.6 1 0;
-}
-
-.kairos-forme .kairos-forme__column--empty {
-  flex: 0 0 auto;
-  min-width: 9rem;
 }
 
 /* The label between the initiatives and the tasks of a column. */
@@ -535,7 +533,9 @@
   --kairos-column-min: 280px;
   --kairos-row-min: calc(
     var(--kairos-columns, 1) * var(--kairos-column-min) +
-      (var(--kairos-columns, 1) - 1) * var(--space-sm)
+      var(--kairos-narrow-columns, 0) * var(--kairos-column-narrow) +
+      (var(--kairos-columns, 1) + var(--kairos-narrow-columns, 0) - 1) *
+      var(--space-sm)
   );
   overflow-x: auto;
   padding-bottom: var(--space-sm);
@@ -563,6 +563,15 @@
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-panel);
   padding: var(--space-sm);
+}
+
+/* KAIROS-T-0845 (KAIROS-D-0024: empty is closed): a column with no card
+   in any lane of the board is narrow, in each lane and in the row of a
+   collapsed lane. The board decides, so the columns stay in line. */
+.kairos-board__column.kairos-board__column--narrow,
+.kairos-board__summary-cell.kairos-board__column--narrow {
+  flex: 0 0 var(--kairos-column-narrow);
+  min-width: 0;
 }
 
 .kairos-board__column-head {

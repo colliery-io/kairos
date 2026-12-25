@@ -406,6 +406,10 @@ Use these components. Do not make a second one for the same job.
 - **The rail of the item page** (`pages/item/rail.rs` `FactList`,
   `RailSection`). The facts are a list. Each thing that the person can
   change is a closed section.
+- **A narrow column** (`.kairos-board__column--narrow`). A column with
+  no card in any lane of its board is narrow. The board decides for
+  each column, so the columns of the lanes stay in line. For me uses
+  the same class.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

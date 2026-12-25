@@ -2168,6 +2168,14 @@ fn BoardBody(
     });
     // KAIROS-T-0582: one WIP chip for each column. The first open lane
     // shows the chips; the other lanes do not repeat them.
+    // KAIROS-T-0845: the board decides the narrow columns over all its
+    // lanes, so the columns of the lanes stay in line. While a drag is in
+    // flight the widths stay, so a drop target does not move.
+    let narrow = Memo::new(move |prev: Option<&Vec<String>>| match prev {
+        Some(prev) if drag.with(Option::is_some) => prev.clone(),
+        _ => columns.with(|columns| narrow_columns(columns)),
+    });
+    provide_context(NarrowColumns(narrow));
     provide_context(WipLane(Memo::new(move |_| {
         shown_lanes.with(|ids| wip_lane(ids, |id| lane_collapse.is_collapsed(id)))
     })));
@@ -2531,7 +2539,7 @@ fn BoardBody(
             // It knows the number of columns, so a lane is as wide as its
             // columns at their readable floor (app.css).
             let lanes_style =
-                move || format!("--kairos-columns: {}", columns.with(Vec::len).max(1));
+                move || lanes_vars(columns.with(Vec::len).max(1), narrow.with(Vec::len));
             let owner_view = move || view! {
                 <For
                     each=move || owner_lane_list.get()
@@ -2890,7 +2898,7 @@ fn lane_counts(
     columns: &[ColumnModel],
     lane: Option<&str>,
     group: &GroupLane,
-) -> Vec<(String, usize)> {
+) -> Vec<(String, String, usize)> {
     columns
         .iter()
         .map(|column| {
@@ -2899,7 +2907,7 @@ fn lane_counts(
                 .iter()
                 .filter(|card| lane_admits(card, lane, group))
                 .count();
-            (column.name.clone(), count)
+            (column.id.clone(), column.name.clone(), count)
         })
         .collect()
 }
@@ -3032,6 +3040,33 @@ fn wip_lane(shown: &[String], collapsed: impl Fn(&str) -> bool) -> Option<String
 /// The lane of the WIP chips, in the context of the board body.
 #[derive(Clone, Copy)]
 struct WipLane(Memo<Option<String>>);
+
+/// The narrow columns of the board, by id (KAIROS-T-0845).
+#[derive(Clone, Copy)]
+struct NarrowColumns(Memo<Vec<String>>);
+
+/// The columns that the board shows narrow (KAIROS-T-0845, KAIROS-D-0024:
+/// empty is closed): a column with no card in any lane. A done column
+/// that holds cards that the board did not read stays wide. When each
+/// column is empty, none is narrow. Pure, host-tested.
+fn narrow_columns(columns: &[ColumnModel]) -> Vec<String> {
+    let empty = |column: &&ColumnModel| {
+        column.cards.is_empty() && !(column.is_done && column.item_count > 0)
+    };
+    let narrow: Vec<String> = columns.iter().filter(empty).map(|c| c.id.clone()).collect();
+    if narrow.len() == columns.len() {
+        return Vec::new();
+    }
+    narrow
+}
+
+/// The style of the container of the lanes: the count of the wide and of
+/// the narrow columns, for the least width of a lane (`app.css`). Pure,
+/// host-tested.
+fn lanes_vars(columns: usize, narrow: usize) -> String {
+    let wide = columns.saturating_sub(narrow);
+    format!("--kairos-columns: {wide}; --kairos-narrow-columns: {narrow}")
+}
 
 /// The note of a column that refuses the drag: the board has no
 /// transition from the column of the card (`source_name`) to this column.
@@ -3443,10 +3478,16 @@ fn LaneSummary(
     columns: Memo<Vec<ColumnModel>>,
 ) -> impl IntoView {
     let counts = Memo::new(move |_| columns.with(|columns| lane_counts(columns, lane, &group)));
+    let narrow = use_context::<NarrowColumns>();
+    let is_narrow = move |id: &str| {
+        narrow.is_some_and(|n| n.0.with(|ids| ids.iter().any(|narrow| narrow == id)))
+    };
     view! {
         <div class="kairos-board__summary" data-testid="lane-summary">
-            {move || counts.get().into_iter().map(|(name, count)| { let column = name.clone(); view! {
-                <div class="kairos-board__summary-cell" data-column=column>
+            {move || counts.get().into_iter().map(|(id, name, count)| { let column = name.clone(); view! {
+                <div class="kairos-board__summary-cell"
+                    class:kairos-board__column--narrow=is_narrow(&id)
+                    data-column=column>
                     <Text dimmed=true size="xs">{name}</Text>
                     <span class="kairos-board__summary-count" data-testid="lane-summary-count">
                         {count.to_string()}
@@ -3562,6 +3603,13 @@ fn LaneColumns(
                             })
                         })
                     });
+                    // KAIROS-T-0845: the column is narrow when it has no
+                    // card in any lane of the board.
+                    let narrow_id = id.clone();
+                    let narrow = use_context::<NarrowColumns>();
+                    let is_narrow = Memo::new(move |_| {
+                        narrow.is_some_and(|n| n.0.with(|ids| ids.contains(&narrow_id)))
+                    });
                     // Per-handler copies of this column's id (drop target).
                     let class_id = id.clone();
                     let over_id = id.clone();
@@ -3571,6 +3619,7 @@ fn LaneColumns(
                     view! {
                         <section
                             class="kairos-board__column"
+                            class:kairos-board__column--narrow=move || is_narrow.get()
                             class:kairos-board__column--droppable=move || {
                                 drag.with(|d| {
                                     d.as_ref()
@@ -3658,7 +3707,7 @@ fn LaneColumns(
                             // their own; the column head stays in view.
                             <div class="kairos-board__cards">
                             <Stack gap="xs">
-                                {move || ((lane != Some(LANE_SUPPORT)) && cards.with(Vec::is_empty)).then(|| view! {
+                                {move || ((lane != Some(LANE_SUPPORT)) && cards.with(Vec::is_empty) && !is_narrow.get()).then(|| view! {
                                     <Text dimmed=true size="xs">"No items in this column."</Text>
                                 })}
                                 {move || {
@@ -6232,6 +6281,12 @@ mod tests {
         let mut active = column_of(vec![planned(Some("api"))]);
         active.name = "Active".into();
         let columns = vec![todo, active];
+        let lane_counts = |columns: &[ColumnModel], lane: Option<&str>, group: &GroupLane| {
+            lane_counts(columns, lane, group)
+                .into_iter()
+                .map(|(_, name, count)| (name, count))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(
             lane_counts(&columns, Some(LANE_PLANNED), &GroupLane::Any),
             vec![("Todo".to_string(), 2), ("Active".to_string(), 1)]
@@ -6262,6 +6317,50 @@ mod tests {
             );
             assert_eq!(counted[0].1, shown);
         }
+    }
+
+    /// KAIROS-T-0845: a column with no card in any lane is narrow.
+    #[test]
+    fn a_column_with_no_card_in_any_lane_is_narrow() {
+        let named = |id: &str, cards: Vec<CardModel>| {
+            let mut column = column_of(cards);
+            column.id = id.into();
+            column
+        };
+        let support = CardModel {
+            work_class: Some(LANE_SUPPORT.into()),
+            ..card(EntityKind::Task, None)
+        };
+        // A card in one lane keeps the column wide in each lane.
+        let columns = vec![
+            named("backlog", vec![card(EntityKind::Task, None)]),
+            named("todo", vec![]),
+            named("active", vec![support]),
+            named("blocked", vec![]),
+        ];
+        assert_eq!(narrow_columns(&columns), vec!["todo", "blocked"]);
+        // A done column with cards that the board did not read stays wide.
+        let mut done = named("done", vec![]);
+        done.is_done = true;
+        done.item_count = 4;
+        let columns = vec![named("backlog", vec![card(EntityKind::Task, None)]), done];
+        assert!(narrow_columns(&columns).is_empty());
+        // A board with no card has no narrow column.
+        let columns = vec![named("backlog", vec![]), named("todo", vec![])];
+        assert!(narrow_columns(&columns).is_empty());
+    }
+
+    /// KAIROS-T-0845: the container counts the wide and the narrow columns.
+    #[test]
+    fn the_lanes_count_the_wide_and_the_narrow_columns() {
+        assert_eq!(
+            lanes_vars(5, 2),
+            "--kairos-columns: 3; --kairos-narrow-columns: 2"
+        );
+        assert_eq!(
+            lanes_vars(1, 0),
+            "--kairos-columns: 1; --kairos-narrow-columns: 0"
+        );
     }
 
     /// KAIROS-T-0582: a done column shows its last 20 cards, until "Show

@@ -257,12 +257,8 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     // The page refetched; wait for the editor to settle on the saved version.
     const token = await mintToken({ server: GUI });
     const saved = await getTask(GUI, token, 'PLATFORM-T-0001');
-    // KAIROS-T-0836: a good save goes back to the content. The page shows
-    // no editor control until Edit.
-    await expect(contentArea).toHaveCount(0);
-    await expect(editor.getByRole('button', { name: 'Save' })).toHaveCount(0);
-    await editor.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(editor.getByText(`editing v${saved.version}`)).toBeVisible();
+    // KAIROS-T-0618: the editor stays mounted after a save, in Edit.
     await expect(contentArea).toBeVisible();
 
     // --- force a 409 via API mid-edit ---

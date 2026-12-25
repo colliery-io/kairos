@@ -305,8 +305,9 @@ pub fn MarkdownEditor(
     #[prop(optional)]
     start_in_preview: bool,
     /// Show the content alone, with no editor control, until the person
-    /// clicks Edit (KAIROS-T-0836, KAIROS-D-0024: read first). Cancel and
-    /// a good save go back to the content. The frame has no panel header.
+    /// clicks Edit (KAIROS-T-0836, KAIROS-D-0024: read first). Cancel goes
+    /// back to the content; a save keeps the editor open. The frame has
+    /// no panel header.
     #[prop(optional)]
     read_first: bool,
     /// The copy on the server as the page knows it (KAIROS-T-0618). The
@@ -477,9 +478,9 @@ pub fn MarkdownEditor(
                     base_version.set(new_version);
                     draft_restored.set(false);
                     appended.set(false);
-                    if read_first {
-                        editing.set(false);
-                    }
+                    // The editor stays open after a save (KAIROS-T-0618,
+                    // and Dylan on 2026-12-25): Cancel goes back to the
+                    // content.
                     on_saved.run(new_version);
                 }
                 Err(SaveError::Conflict(current)) => conflict.set(Some(current)),

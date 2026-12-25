@@ -598,6 +598,8 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 // The short code renders as its own element with a
                 // copy-link button (KAIROS-T-0076), not folded into the
                 // subtitle string.
+                // KAIROS-T-0829: the flight level of the item.
+                <super::level_mark::LevelMark family/>
                 <Text mono=true dimmed=true size="sm">{code.get_value()}</Text>
                 <copy_link::CopyLinkButton code=code.get_value()/>
                 <Pill color=token::ICE>{move || format!("v{}", version.get())}</Pill>

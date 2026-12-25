@@ -12,6 +12,47 @@
  * the markdown editor and preview, and the badges of Kairos states.
  */
 
+/* Signal (KAIROS-T-0829, KAIROS-A-0092): the look of Kairos in each theme.
+   It overrides the size, spacing, radius and control-height tokens of
+   Aurora, and no colour token. So light, dark and hyper keep their
+   colours, and each Aurora component that reads a token follows. A
+   component of Aurora with fixed pixels keeps its size until Aurora gives
+   it a token (AURORA-T-0019): do not restyle `.cl-*` here. */
+:root {
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+
+  --space-xs: 6px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+
+  --h-xs: 26px;
+  --h-sm: 30px;
+  --h-md: 34px;
+
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-pill: 4px;
+  --radius-panel: 6px;
+  --radius-chip: 4px;
+}
+
+/* The flight-level square: violet strategy, ice initiative, teal
+   delivery. The colour comes from the component, as a token. */
+.kairos-level {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-xs);
+}
+
 /* One flight-level band on /boards (KAIROS-T-0069/T-0063): the level
    pill heads the band, then one grid of its tiles (KAIROS-T-0319). */
 .kairos-board-band {

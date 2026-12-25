@@ -282,6 +282,9 @@ pub(crate) mod copy_link;
 mod boards;
 pub use boards::{BoardPage, BoardsPage};
 
+// The flight-level square (KAIROS-T-0829).
+mod level_mark;
+
 // Item detail (KAIROS-T-0041): detail per entity type, markdown edit +
 // preview, 409 conflict merge, metadata, create-from-template, soft delete.
 pub(crate) mod item;

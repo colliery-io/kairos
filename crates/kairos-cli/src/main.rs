@@ -192,6 +192,10 @@ enum Command {
     /// that shows it
     #[command(subcommand)]
     Images(commands::images::ImagesCommand),
+    /// The plain-language check: find where a text breaks the rules of
+    /// Simplified Technical English, before you write the text
+    #[command(subcommand)]
+    Plain(commands::plain::PlainCommand),
     /// Teams and their membership
     #[command(subcommand)]
     Teams(TeamsCommand),
@@ -314,6 +318,11 @@ async fn run(command: Command) -> Result<ExitCode, CliError> {
     if let Command::Adrs(AdrsCli::Check(args)) = command {
         return args.run().await;
     }
+    // KAIROS-T-0847: a text with a finding exits 1 after the report. The
+    // check needs no deployment, so it makes no daily check.
+    if let Command::Plain(command) = command {
+        return command.run().await;
+    }
     let result = dispatch(command).await;
     if check && result.is_ok() {
         self_update::daily_check().await;
@@ -355,6 +364,8 @@ async fn dispatch(command: Command) -> Result<(), CliError> {
         Command::Activity(args) => (*args).run().await,
         Command::Notifications(command) => command.run().await,
         Command::Images(command) => command.run().await,
+        // `run` takes this command before the dispatch.
+        Command::Plain(command) => command.run().await.map(|_| ()),
         Command::Teams(command) => command.run().await,
         Command::Grants(command) => command.run().await,
         Command::Repos(command) => command.run().await,

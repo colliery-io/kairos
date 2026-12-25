@@ -144,11 +144,13 @@ static LINK: LazyLock<Regex> =
 static EMPHASIS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\*\*?([^*]*)\*\*?").expect("valid regex"));
 
-/// The sentence limit of a block: fixed (the docs), or by the first word of
-/// the sentence (the texts of the code).
+/// The sentence limit of a block: fixed at 20 words (the docs, an
+/// instruction), fixed at 25 words (a description, KAIROS-T-0847), or by the
+/// first word of the sentence (the texts of the code).
 #[derive(Clone, Copy)]
 pub(crate) enum Limit {
     Fixed,
+    Description,
     ByFirstWord,
 }
 
@@ -319,6 +321,7 @@ const IMPERATIVE: &[&str] = &[
 fn sentence_limit(sentence: &str, limit: Limit) -> usize {
     match limit {
         Limit::Fixed => MAX_SENTENCE_WORDS,
+        Limit::Description => MAX_DESCRIPTION_WORDS,
         Limit::ByFirstWord => {
             let first: String = sentence
                 .chars()

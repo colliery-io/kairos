@@ -15,6 +15,8 @@
 //!   ([`approved_words`], [`not_approved_words`], KAIROS-T-0728).
 //! - [`terms_used`]: which terms of a dictionary a text uses, longest
 //!   first (KAIROS-T-0735).
+//! - [`report`]: each finding of one text, with its line and its fix, for
+//!   `kairos plain check` and the MCP tool `check_text` (KAIROS-T-0847).
 //! - [`check_ears`]: the text of an `ears` section. EARS-1 to EARS-7:
 //!   each list item fits one frame of EARS, and there is at least one
 //!   (KAIROS-T-0732).
@@ -29,6 +31,7 @@ mod dictionary;
 mod ears;
 mod mapped;
 mod prose;
+mod report;
 mod standard;
 mod vocabulary;
 
@@ -38,6 +41,7 @@ pub use code::check_code_text;
 pub use dictionary::{DictionaryEntry, DictionaryProblem, ParsedDictionary, parse_dictionary};
 pub use ears::{Frame, check_ears};
 pub use prose::check_text;
+pub use report::{Finding, TextKind, report};
 pub use standard::{ApprovedWord, NotApprovedWord, approved_words, not_approved_words};
 pub use vocabulary::{Vocabulary, terms_used};
 

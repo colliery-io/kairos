@@ -2625,6 +2625,7 @@ dependencies = [
  "kairos-embed",
  "kairos-index",
  "kairos-markdown",
+ "kairos-plain",
  "kairos-server",
  "md-5 0.10.6",
  "reqwest 0.12.28",

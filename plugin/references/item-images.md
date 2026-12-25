@@ -10,4 +10,4 @@ Kairos deletes an image that no content names after 3 days. An image in the cont
 
 A session with no `upload_image` tool (a connection to `/mcp` with no proxy): run `kairos images upload <file>` in a shell. It prints the same markdown.
 
-A refusal has its reason: `IMAGE_TYPE` (not a png, jpeg, gif or webp file; an SVG file too), `IMAGE_TOO_LARGE` (over 512 KB), `PATH_NOT_ALLOWED` (a file outside the folder of the session and the temp folders), a path that does not exist or that is not a file.
+A refusal has its reason: `IMAGE_TYPE` (not a png, jpeg, gif or webp file; an SVG file too), `IMAGE_TOO_LARGE` (over 512 KB), `IMAGE_RATE_LIMITED` (the limit of uploads of one hour: wait for the time that the refusal gives), `PATH_NOT_ALLOWED` (a file outside the folder of the session and the temp folders), a path that does not exist or that is not a file.

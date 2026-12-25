@@ -39,6 +39,8 @@ pub struct NewImage<'a> {
     /// The name for the alt text.
     pub name: &'a str,
     pub uploaded_by: Uuid,
+    /// The agent key of the upload; `None`: a person with no key.
+    pub agent_key_id: Option<Uuid>,
     /// [`POSTGRES`] or [`OBJECT_STORE`].
     pub backend: &'a str,
 }
@@ -74,8 +76,9 @@ const COLUMNS: &str =
 /// backend of the row takes them ([`put_bytes`] for [`POSTGRES`]).
 pub fn insert(conn: &mut PgConnection, image: &NewImage<'_>) -> Result<Image, DieselError> {
     sql_query(format!(
-        "INSERT INTO images (id, content_type, size_bytes, name, uploaded_by, backend) \
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING {COLUMNS}"
+        "INSERT INTO images (id, content_type, size_bytes, name, uploaded_by, backend, \
+                             agent_key_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {COLUMNS}"
     ))
     .bind::<SqlUuid, _>(image.id)
     .bind::<Text, _>(image.content_type)
@@ -83,7 +86,98 @@ pub fn insert(conn: &mut PgConnection, image: &NewImage<'_>) -> Result<Image, Di
     .bind::<Text, _>(image.name)
     .bind::<SqlUuid, _>(image.uploaded_by)
     .bind::<Text, _>(image.backend)
+    .bind::<Nullable<SqlUuid>, _>(image.agent_key_id)
     .get_result(conn)
+}
+
+/// The window of the rate limit of uploads.
+pub const UPLOAD_WINDOW: chrono::Duration = chrono::Duration::hours(1);
+
+/// Why [`insert_limited`] wrote no row.
+#[derive(Debug)]
+pub enum InsertError {
+    /// The uploader sent `limit` images in the last hour. The next one can
+    /// go after `retry_after` seconds.
+    RateLimited {
+        limit: u32,
+        retry_after: i64,
+    },
+    Database(DieselError),
+}
+
+impl From<DieselError> for InsertError {
+    fn from(e: DieselError) -> Self {
+        InsertError::Database(e)
+    }
+}
+
+#[derive(QueryableByName)]
+struct UploadWindow {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    total: i64,
+    /// The seconds until the oldest image of the window leaves it.
+    #[diesel(sql_type = Nullable<diesel::sql_types::Double>)]
+    retry_after: Option<f64>,
+}
+
+/// [`insert`] under the rate limit of uploads (KAIROS-T-0843, KAIROS-A-0091):
+/// `limit` is the most images of one uploader in one hour, and 0 is no
+/// limit. The uploader is an agent key with the keys that it replaced
+/// (`key_chain`, as for a notice), or the person with no key when
+/// `key_chain` is empty.
+///
+/// The count is of the rows of `images`: an upload that Kairos refused
+/// wrote no row and does not count, and an image that the sweep deleted in
+/// the hour no longer counts.
+///
+/// One transaction: a lock for the uploader, the count, the insert. So two
+/// uploads of one uploader at the same time cannot both pass the last
+/// place of the hour. The count has no upper time and uses the clock of
+/// the database, as `uploaded_at` does: an upload that waited for the lock
+/// counts the row of the upload that had it, also when that row is newer
+/// than the start of this request, and a server clock that differs from
+/// the database clock changes nothing.
+///
+/// Not covered: during the grace of a key rotation, the old key counts its
+/// own images only, and the new key counts the images of the two. The
+/// notice limit has the same rule.
+pub fn insert_limited(
+    conn: &mut PgConnection,
+    image: &NewImage<'_>,
+    key_chain: &[Uuid],
+    limit: u32,
+) -> Result<Image, InsertError> {
+    conn.transaction(|conn| {
+        if limit > 0 {
+            let lock = match key_chain.iter().min() {
+                Some(key) => format!("image-upload:key:{key}"),
+                None => format!("image-upload:user:{}", image.uploaded_by),
+            };
+            sql_query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind::<Text, _>(&lock)
+                .execute(conn)?;
+            let seen: UploadWindow = sql_query(
+                "SELECT count(*) AS total, \
+                        extract(epoch FROM min(uploaded_at) + make_interval(secs => $3) \
+                                           - clock_timestamp())::float8 AS retry_after \
+                   FROM images \
+                  WHERE uploaded_at > clock_timestamp() - make_interval(secs => $3) \
+                    AND (CASE WHEN cardinality($2) > 0 THEN agent_key_id = ANY($2) \
+                              ELSE uploaded_by = $1 AND agent_key_id IS NULL END)",
+            )
+            .bind::<SqlUuid, _>(image.uploaded_by)
+            .bind::<diesel::sql_types::Array<SqlUuid>, _>(key_chain)
+            .bind::<diesel::sql_types::Double, _>(UPLOAD_WINDOW.num_seconds() as f64)
+            .get_result(conn)?;
+            if seen.total >= i64::from(limit) {
+                return Err(InsertError::RateLimited {
+                    limit,
+                    retry_after: seen.retry_after.map_or(1, |secs| secs.ceil() as i64).max(1),
+                });
+            }
+        }
+        Ok(insert(conn, image)?)
+    })
 }
 
 /// The image `id`, when there is one.

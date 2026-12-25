@@ -38,7 +38,7 @@ def expected(found):
 def prose(text):
     found = []
     for block in ste.prose_blocks(text):
-        found.extend(ste.violations_in_block(block))
+        found.extend(ste.violations_in_prose_block(block))
     return expected(found)
 
 

@@ -1383,6 +1383,24 @@ content: it writes the template, and the check applies from the first edit
   [The EARS check](#the-ears-check).
 - The check of a `free` section stops at the first two rules.
 
+The plain-language check reports these rules in each paragraph of a `plain`
+section:
+
+| Rule | The check reports |
+|---|---|
+| STE-S2 | A sentence of more than 20 words. |
+| STE-S4 | A paragraph of more than 6 sentences. |
+| STE-G1 | A passive. |
+| STE-G4 | Two or more gerunds in one sentence. |
+| STE-V3 | A word that a term of Kairos replaces. |
+| STE-C3 | A contraction. |
+| STE-C4 | A semicolon. |
+| STE-C5 | A dash or an arrow as punctuation. |
+| STE-C6 | A Latin abbreviation. |
+
+Since KAIROS-T-0846, the check reports STE-C3 to STE-C6 in a `plain`
+section. A section that passed before can fail after the upgrade.
+
 The vocabulary is the word list and the terms of the dictionary of the
 organization (KAIROS-T-0733). The owner board of the document does not
 change the vocabulary: there are no team dictionaries (KAIROS-A-0079).

@@ -6,7 +6,8 @@
 //! tests in `tests/parity.rs` hold this crate to the output of the Python on a
 //! shared fixture set, so a change to one is a change to both.
 //!
-//! - [`check_text`]: markdown prose. STE-S2, STE-S4, STE-G1, STE-G4, STE-V3.
+//! - [`check_text`]: markdown prose. STE-S2, STE-S4, STE-G1, STE-G4, STE-V3,
+//!   and STE-C3 to STE-C6 (KAIROS-T-0846).
 //! - [`check_code_text`]: the text of an error. STE-S2/S3, STE-G1, STE-G4,
 //!   STE-V3 and STE-C1 to STE-C7.
 //! - [`Vocabulary`]: STE-V1, a word that is in no list. The caller gives the

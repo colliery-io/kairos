@@ -73,7 +73,9 @@ def docs_build():
         """
         Check docs/src/content/docs/{tutorials,how-to,reference} against the mechanical half of
         KAIROS-S-0009 (ASD-STE100): sentence length, paragraph length, passive voice,
-        gerund chains, and the banned domain synonyms in section 4.1.
+        gerund chains, and the banned domain synonyms in section 4.1. Since
+        KAIROS-T-0846 also in each paragraph: a contraction, a semicolon, a dash or
+        an arrow as punctuation, and a Latin abbreviation (STE-C3 to STE-C6).
 
         BASELINED. scripts/ste-baseline.json records the violation count per file and
         the gate fails only when a file gets WORSE. A new file must be clean. The

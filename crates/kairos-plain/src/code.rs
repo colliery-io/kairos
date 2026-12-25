@@ -70,6 +70,27 @@ pub fn check_code_text(text: &str) -> Vec<Violation> {
             "The text does not end with a period. End the text with a period.".to_owned(),
         ));
     }
+    found.extend(punctuation_violations(&prose));
+    if let Some(m) = PLURAL.find(p) {
+        found.push(Violation::new(
+            "STE-C7",
+            prose.span(m.range()),
+            "Plural in parentheses: write the plural.".to_owned(),
+        ));
+    }
+    found
+}
+
+/// STE-C3 to STE-C6 in one text, as `punctuation_violations` of the Python:
+/// each contraction, the first semicolon, the first dash or arrow as
+/// punctuation, and each Latin abbreviation. The rules of a text of the code
+/// and of a block of prose (KAIROS-T-0846).
+///
+/// A hyphen with no space on a side ("read-only", "2-5") is part of a word,
+/// not punctuation. An em dash or an en dash is punctuation anywhere.
+pub(crate) fn punctuation_violations(prose: &Mapped) -> Vec<Violation> {
+    let p = prose.text.as_str();
+    let mut found = Vec::new();
     for m in CONTRACTION.find_iter(p) {
         found.push(Violation::new(
             "STE-C3",
@@ -103,13 +124,6 @@ pub fn check_code_text(text: &str) -> Vec<Violation> {
                 "Latin abbreviation: {}. Write the English words in full.",
                 &p[range]
             ),
-        ));
-    }
-    if let Some(m) = PLURAL.find(p) {
-        found.push(Violation::new(
-            "STE-C7",
-            prose.span(m.range()),
-            "Plural in parentheses: write the plural.".to_owned(),
         ));
     }
     found

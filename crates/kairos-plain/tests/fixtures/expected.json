@@ -172,7 +172,16 @@
   },
   {
    "text": "Read the log, e.g. the server log. Then stop, i.e. press the key.",
-   "expected": []
+   "expected": [
+    [
+     "STE-C6",
+     "Latin abbreviation: e.g."
+    ],
+    [
+     "STE-C6",
+     "Latin abbreviation: i.e."
+    ]
+   ]
   },
   {
    "text": "| The file is created | x |\n|---|---|\n> The file is created.\n## The key is rotated",
@@ -225,6 +234,178 @@
   {
    "text": "The log    has   extra    spaces. And\nmore lines\nhere.",
    "expected": []
+  },
+  {
+   "text": "The board doesn't exist. It's gone, and they'll ask again.",
+   "expected": [
+    [
+     "STE-C3",
+     "contraction: doesn't"
+    ],
+    [
+     "STE-C3",
+     "contraction: It's"
+    ],
+    [
+     "STE-C3",
+     "contraction: they'll"
+    ]
+   ]
+  },
+  {
+   "text": "The board is gone; ask again; then stop.",
+   "expected": [
+    [
+     "STE-C4",
+     "semicolon"
+    ]
+   ]
+  },
+  {
+   "text": "The board is gone — ask again.",
+   "expected": [
+    [
+     "STE-C5",
+     "dash or arrow as punctuation"
+    ]
+   ]
+  },
+  {
+   "text": "Read pages 2–5 of the guide.",
+   "expected": [
+    [
+     "STE-C5",
+     "dash or arrow as punctuation"
+    ]
+   ]
+  },
+  {
+   "text": "The board is gone - ask again.",
+   "expected": [
+    [
+     "STE-C5",
+     "dash or arrow as punctuation"
+    ]
+   ]
+  },
+  {
+   "text": "The board is gone -- ask again.",
+   "expected": [
+    [
+     "STE-C5",
+     "dash or arrow as punctuation"
+    ]
+   ]
+  },
+  {
+   "text": "Move the task: Todo -> Active.",
+   "expected": [
+    [
+     "STE-C5",
+     "dash or arrow as punctuation"
+    ]
+   ]
+  },
+  {
+   "text": "Send a field, e.g. the name, i.e. the title, etc.",
+   "expected": [
+    [
+     "STE-C6",
+     "Latin abbreviation: e.g."
+    ],
+    [
+     "STE-C6",
+     "Latin abbreviation: i.e."
+    ],
+    [
+     "STE-C6",
+     "Latin abbreviation: etc."
+    ]
+   ]
+  },
+  {
+   "text": "Send the name via the API. Compare Todo vs. Active.",
+   "expected": [
+    [
+     "STE-C6",
+     "Latin abbreviation: via"
+    ],
+    [
+     "STE-C6",
+     "Latin abbreviation: vs."
+    ]
+   ]
+  },
+  {
+   "text": "The key is read-only. Send 2-5 names to the well-known route.",
+   "expected": []
+  },
+  {
+   "text": "- Read the log.\n- Start the server.\n* Stop the server.\n1. Read the log again.",
+   "expected": []
+  },
+  {
+   "text": "# It's a title; with a dash — here\n\n| a; b | e.g. |\n\n> It's a quote; with a dash — here.\n\n```\nlet a = b; // e.g. it's -> here\n```\n\nRun `a; b -> c`.",
+   "expected": []
+  },
+  {
+   "text": "One; two.\n\nThree; four — five.\n\n- Six; seven.",
+   "expected": [
+    [
+     "STE-C4",
+     "semicolon"
+    ],
+    [
+     "STE-C4",
+     "semicolon"
+    ],
+    [
+     "STE-C5",
+     "dash or arrow as punctuation"
+    ],
+    [
+     "STE-C4",
+     "semicolon"
+    ]
+   ]
+  },
+  {
+   "text": "The file is created by the server; it doesn't stop — e.g. on a fault.",
+   "expected": [
+    [
+     "STE-G1",
+     "passive: is created"
+    ],
+    [
+     "STE-C3",
+     "contraction: doesn't"
+    ],
+    [
+     "STE-C4",
+     "semicolon"
+    ],
+    [
+     "STE-C5",
+     "dash or arrow as punctuation"
+    ],
+    [
+     "STE-C6",
+     "Latin abbreviation: e.g."
+    ]
+   ]
+  },
+  {
+   "text": "See [the guide; part 2](https://example.com/a;b) and **don't** stop.",
+   "expected": [
+    [
+     "STE-C3",
+     "contraction: don't"
+    ],
+    [
+     "STE-C4",
+     "semicolon"
+    ]
+   ]
   }
  ],
  "code": [

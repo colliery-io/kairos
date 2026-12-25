@@ -24,7 +24,22 @@
     "Écrire le texte. The café is opened by Robin.",
     "Le serveur démarre. Running, walking, talking and singing are gerunds.",
     "THE FILE IS CREATED BY THE SERVER. GETTING AND SETTING THINGS.",
-    "The log    has   extra    spaces. And\nmore lines\nhere."
+    "The log    has   extra    spaces. And\nmore lines\nhere.",
+    "The board doesn't exist. It's gone, and they'll ask again.",
+    "The board is gone; ask again; then stop.",
+    "The board is gone — ask again.",
+    "Read pages 2–5 of the guide.",
+    "The board is gone - ask again.",
+    "The board is gone -- ask again.",
+    "Move the task: Todo -> Active.",
+    "Send a field, e.g. the name, i.e. the title, etc.",
+    "Send the name via the API. Compare Todo vs. Active.",
+    "The key is read-only. Send 2-5 names to the well-known route.",
+    "- Read the log.\n- Start the server.\n* Stop the server.\n1. Read the log again.",
+    "# It's a title; with a dash — here\n\n| a; b | e.g. |\n\n> It's a quote; with a dash — here.\n\n```\nlet a = b; // e.g. it's -> here\n```\n\nRun `a; b -> c`.",
+    "One; two.\n\nThree; four — five.\n\n- Six; seven.",
+    "The file is created by the server; it doesn't stop — e.g. on a fault.",
+    "See [the guide; part 2](https://example.com/a;b) and **don't** stop."
   ],
   "code": [
     "The board does not exist.",

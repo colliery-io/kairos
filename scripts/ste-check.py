@@ -2,7 +2,11 @@
 """ste-check.py — the mechanical half of KAIROS-S-0009 (ASD-STE100).
 
 Reads `docs/src/content/docs/{tutorials,how-to,reference}` and reports the rules a script can
-actually check. What it does NOT check is as important as what it does, and
+actually check: STE-S2, STE-S4, STE-G1, STE-G4 and STE-V3 for each sentence, and
+STE-C3 to STE-C6 for each paragraph (a contraction, a semicolon, a dash or an arrow as
+punctuation, a Latin abbreviation; KAIROS-T-0846). The crate `kairos-plain` is the
+twin of this script: `scripts/ste-parity.py` and the crate's `tests/parity.rs` hold
+the two to the same output. What it does NOT check is as important as what it does, and
 KAIROS-S-0009 section 6 is the contract:
 
   * STE-V1, the approved vocabulary, is NOT checked. It needs ASD's word list as
@@ -203,7 +207,7 @@ def violations_in(path):
     found = []
     text = path.read_text(encoding="utf-8")
     for block in prose_blocks(text):
-        found.extend(violations_in_block(block))
+        found.extend(violations_in_prose_block(block))
     return found
 
 
@@ -253,6 +257,28 @@ CONTRACTION = re.compile(
 )
 LATIN = re.compile(r"\b(?:e\.g\.|i\.e\.|etc\.?|viz\.|vs\.?|via)(?=\W|$)", re.IGNORECASE)
 DASH = re.compile(r"[—–]|\s-{1,2}\s")
+
+
+def punctuation_violations(prose, where):
+    """STE-C3 to STE-C6 in one text, as (rule, what, where): each contraction,
+    the first semicolon, the first dash or arrow as punctuation, and each Latin
+    abbreviation. The rules of a text of the code and of prose (KAIROS-T-0846)."""
+    found = []
+    for match in CONTRACTION.finditer(prose):
+        found.append(("STE-C3", f"contraction: {match.group(0)}", where))
+    if ";" in prose:
+        found.append(("STE-C4", "semicolon", where))
+    if DASH.search(prose) or "->" in prose:
+        found.append(("STE-C5", "dash or arrow as punctuation", where))
+    for match in LATIN.finditer(prose):
+        found.append(("STE-C6", f"Latin abbreviation: {match.group(0)}", where))
+    return found
+
+
+def violations_in_prose_block(block):
+    """Every violation in one block of the docs: the rules of
+    `violations_in_block`, then STE-C3 to STE-C6 for the block (KAIROS-T-0846)."""
+    return violations_in_block(block) + punctuation_violations(block, block[:60])
 
 
 def rust_literals(source):
@@ -418,14 +444,7 @@ def violations_in_code_text(text):
     # A placeholder after the end of a sentence is a sentence that the code made.
     if not prose.endswith((".", ".)", ". CODE", ".CODE")):
         found.append(("STE-C2", "the text does not end with a period", where))
-    for match in CONTRACTION.finditer(prose):
-        found.append(("STE-C3", f"contraction: {match.group(0)}", where))
-    if ";" in prose:
-        found.append(("STE-C4", "semicolon", where))
-    if DASH.search(prose) or "->" in prose:
-        found.append(("STE-C5", "dash or arrow as punctuation", where))
-    for match in LATIN.finditer(prose):
-        found.append(("STE-C6", f"Latin abbreviation: {match.group(0)}", where))
+    found.extend(punctuation_violations(prose, where))
     if re.search(r"\w\(s\)", prose):
         found.append(("STE-C7", 'plural in parentheses: write the plural', where))
     return found

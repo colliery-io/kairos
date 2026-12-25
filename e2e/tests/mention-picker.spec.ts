@@ -78,12 +78,12 @@ test('alice mentions bob through the picker, and bob is told', async ({ page }) 
 
   const box = page.locator('#kairos-note-text');
   const picker = page.getByTestId('mention-picker');
-  // KAIROS-T-0836: the note field is closed until "Add note".
-  await page.getByTestId('note-open').getByRole('button').click();
 
   await test.step('@ and a letter open the picker; Escape closes it', async () => {
     await page.goto(`/items/${code}`);
     await expect(page.getByText('This item has no notes.')).toBeVisible({ timeout: 30_000 });
+    // KAIROS-T-0836: the note field is closed until "Add note".
+    await page.getByTestId('note-open').getByRole('button').click();
     await box.click();
     await box.pressSequentially('Ask @b');
     const first = picker.getByRole('option').first();

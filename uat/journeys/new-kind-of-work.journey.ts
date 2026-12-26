@@ -68,6 +68,7 @@ journey(
     await step(alice, 'turns the recurring write-up into a template that stamps that field', async () => {
       const page = await alice.gui();
       await page.goto('/admin/templates');
+      await page.getByRole('button', { name: 'New template', exact: true }).click();
       const form = panel(page, 'Create template');
       await field(form, page, 'Name').locator('input').fill('UAT Support request');
       await field(form, page, 'Slug').locator('input').fill(templateSlug);
@@ -211,8 +212,8 @@ journey(
     await step(alice, 'takes the field off the template instead, so new requests stop collecting it', async () => {
       const page = await alice.gui();
       await page.goto('/admin/templates');
-      const row = page.locator('.cl-stack', { has: page.getByText(templateSlug, { exact: true }) }).last();
-      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+      const row = page.locator('.kairos-row', { has: page.getByText(templateSlug, { exact: true }) });
+      await row.getByRole('button', { expanded: false }).first().click();
       await expect(row.getByRole('button', { name: 'Remove field', exact: true })).toBeVisible({
         timeout: 15_000,
       });

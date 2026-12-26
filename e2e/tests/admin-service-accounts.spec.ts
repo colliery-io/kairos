@@ -17,6 +17,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createForgeConnection, createRepository, loadBoard } from '../helpers/api';
+import { rowAction } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -248,7 +249,7 @@ test('admin repositories: Rotate gives a new webhook URL and secret', async ({ p
     await page.goto('/admin/repositories');
     const row = page.locator(`[data-repo="${slug}"]`).first();
     await expect(row).toContainText('webhooks', { timeout: 30_000 });
-    await row.getByRole('button', { name: 'Rotate', exact: true }).click();
+    await (await rowAction(row, 'Rotate webhook')).click();
     const secret = page.locator('[data-testid="webhook-secret"]');
     await expect(secret).toBeVisible({ timeout: 10_000 });
     await expect(secret).toContainText('/webhooks/github/');

@@ -717,6 +717,94 @@
   font-size: var(--fs-xs);
 }
 
+/* The list of an admin page (KAIROS-T-0863): one line for each entry, and
+   its content below the line while it is open. */
+.kairos-rows__filter {
+  max-width: 420px;
+  margin-bottom: var(--space-sm);
+}
+
+.kairos-row {
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-row__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+}
+
+.kairos-row__toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-xs) 0;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* An entry with a page of its own is a link. */
+a.kairos-row__toggle {
+  text-decoration: none;
+}
+
+/* Why the menu does not offer an action. */
+.kairos-row__menu-note {
+  max-width: 260px;
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--faint);
+  font-size: var(--fs-xs);
+}
+
+.kairos-row__toggle:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.kairos-row__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-md);
+  min-width: 0;
+}
+
+.kairos-row__quiet,
+.kairos-row__facts {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.kairos-row__facts {
+  flex: none;
+}
+
+.kairos-row__body {
+  padding: var(--space-xs) 0 var(--space-md) var(--space-lg);
+}
+
+.kairos-about > summary {
+  color: var(--faint);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.kairos-about__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding-top: var(--space-xs);
+}
+
 /* KAIROS-T-0839: a row of the Stand-ups page: the name, then Start. */
 .kairos-standups__row {
   align-items: center;

@@ -14,6 +14,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createRepository, readEachPage } from '../helpers/api';
+import { openRow, rowAction } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -71,6 +72,8 @@ test('issue cadence: an org admin sets, reads and turns off the interval; a refu
     await login(page, 'alice@kairos.test', 'alice-password');
     await page.goto('/admin/repositories');
     await expect(row(page, github)).toBeVisible({ timeout: 30_000 });
+    await openRow(row(page, github));
+    await openRow(row(page, other));
     await expect(select(page, github)).toHaveValue('off');
     await expect(select(page, github)).toBeEnabled();
     await expect(state(page, github)).toContainText('Last complete run: none yet.');
@@ -81,8 +84,9 @@ test('issue cadence: an org admin sets, reads and turns off the interval; a refu
     await expect(cadence(page, github).getByText('Only an organization admin')).toHaveCount(0);
     // The manual import needs no webhook connection: the button shows for a
     // repository with no connection.
-    await expect(row(page, github).getByRole('button', { name: 'Connect webhook' })).toBeVisible();
-    await expect(row(page, github).getByRole('button', { name: 'Import open issues' })).toBeEnabled();
+    await expect(await rowAction(row(page, github), 'Connect webhook')).toBeVisible();
+    await expect(await rowAction(row(page, github), 'Import open issues')).toBeVisible();
+    await page.keyboard.press('Escape');
   });
 
   await test.step('set 15 minutes: the page shows the next run', async () => {
@@ -163,6 +167,7 @@ test('issue cadence: a person who is not an org admin sees it and cannot change 
     await login(page, 'carol@kairos.test', 'carol-password');
     await page.goto('/admin/repositories');
     await expect(row(page, slug)).toBeVisible({ timeout: 30_000 });
+    await openRow(row(page, slug));
     await expect(select(page, slug)).toHaveValue('off');
     await expect(select(page, slug)).toBeDisabled();
     await expect(cadence(page, slug).getByRole('button', { name: 'Apply interval' })).toBeDisabled();

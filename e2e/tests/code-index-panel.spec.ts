@@ -21,6 +21,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createRepository } from '../helpers/api';
+import { openRow } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -72,6 +73,7 @@ test('code index panel: the read view, a live run, and the button gate', async (
     await page.goto('/admin/repositories');
     const row = page.locator(`[data-repo="${slug}"]`).first();
     await expect(row).toBeVisible({ timeout: 15_000 });
+    await openRow(row);
     const panel = await openPanel(page, slug);
     await expect(panel.locator('[data-testid="code-index-newest"]')).toHaveText('No index yet.');
     await expect(panel.getByText('No run of the builder yet')).toBeVisible();

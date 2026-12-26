@@ -35,6 +35,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createItem } from '../helpers/api';
 import { itemMoreItem } from '../helpers/shell';
+import { openRow } from '../helpers/admin';
 
 const SERVER = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 // Per-run suffix: a retry makes documents with new titles.
@@ -218,6 +219,7 @@ test('the vision of a repository: owner board, impacts link, repository pages', 
     await page.goto('/admin/repositories');
     const row = page.locator(`[data-repo="${REPOSITORY}"]`);
     await expect(row).toBeVisible();
+    await openRow(row);
     await row.getByRole('button', { name: 'Show documents' }).click();
     await expect(row.locator(`[data-impacting="${code}"]`)).toContainText(title);
   });

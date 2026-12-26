@@ -22,9 +22,9 @@ outcome, commit, count of symbols, and the text of a failure. Use
 `--limit <N>` for more runs (100 at most).
 
 The same records are in the GUI. Find the repository on the team page, or
-on the page Admin, Repositories, and open "Show code index". The panel
-shows the newest index, the runs and the indexed commits. It updates
-when a run starts or ends.
+on the page Admin, Repositories. Open the repository, then open "Show code
+index". The panel shows the newest index, the runs and the indexed commits.
+It updates when a run starts or ends.
 
 A page of the panel shows 5 runs. Use the pager below the runs to see the
 older runs. The REST route is

@@ -27,6 +27,7 @@ import {
   tryArchiveTask,
 } from '../helpers/api';
 import { REFUSED_TOKEN, startFakeGithub, type FakeGithub } from '../fakes/github';
+import { openRow, rowAction } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -45,6 +46,7 @@ async function login(page: Page): Promise<void> {
 async function waitForLine(page: Page, slug: string, testid: string, text: string | RegExp) {
   await expect(async () => {
     await page.reload();
+    await openRow(page.locator(`[data-repo="${slug}"]`).first());
     await expect(
       page.locator(`[data-repo="${slug}"]`).first().locator(`[data-testid="${testid}"]`),
     ).toContainText(text, { timeout: 3_000 });
@@ -84,6 +86,7 @@ test('the forge lines of a repository: write-back, filters, branch and import', 
       await login(page);
       await page.goto('/admin/repositories');
       await expect(row).toBeVisible({ timeout: 30_000 });
+      await openRow(row);
       await expect(line('write-back-status')).toHaveText(
         'Write-back: off. The repository has no write token.',
       );
@@ -163,7 +166,7 @@ test('the forge lines of a repository: write-back, filters, branch and import', 
       await credential.getByLabel('Read token').fill(`read-token-${run}`);
       await credential.getByRole('button', { name: 'Set token' }).click();
       await expect(page.getByText(`Kairos keeps the read token of "${slug}".`)).toBeVisible();
-      await row.getByRole('button', { name: 'Import open issues' }).click();
+      await (await rowAction(row, 'Import open issues')).click();
       await expect(line('issue-import-status')).toContainText('Import of open issues: done.', {
         timeout: 45_000,
       });

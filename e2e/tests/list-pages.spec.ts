@@ -145,5 +145,5 @@ test('the activity page picks an item by its words, and Since is a date', async 
   await expect(item).toHaveValue(task.short_code);
   await page.getByLabel('Since (UTC)').fill('2026-01-01');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(page.getByRole('link', { name: task.short_code }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: `E2E ${words}` }).first()).toBeVisible();
 });

@@ -425,6 +425,10 @@ Use these components. Do not make a second one for the same job.
   filters of the search page are in groups beside the results. A group
   with no value is one closed line. A result is a title, then the quiet
   line of a card.
+- **The sentence of a change** (`pages/activity/sentence.rs`). The activity
+  page shows who, what and when, and not the raw `details` of the log. When
+  the server writes a new form of `details`, add its sentence and a line to
+  the test of the module.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

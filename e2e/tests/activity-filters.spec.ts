@@ -10,7 +10,9 @@
 //      task of bob;
 //   4. Since a day that has not come: the feed says that no entry agrees,
 //      and names Clear;
-//   5. Clear empties the form and gives the whole feed again.
+//   5. Clear empties the form and gives the whole feed again;
+//   6. no entry of the feed shows an id, an arrow or an email
+//      (KAIROS-T-0861).
 //
 // The tasks are new for each run; the spec archives them at the end.
 
@@ -32,17 +34,15 @@ async function login(page: Page): Promise<void> {
   });
 }
 
-/** The rows of the feed as `actor | action | code`. */
+/** The changes of the feed as `actor | action | code`. */
 async function feed(page: Page): Promise<string[]> {
   return page
-    .getByRole('table', { name: 'Activity feed' })
-    .locator('tbody tr')
+    .getByRole('list', { name: 'Activity feed' })
+    .locator('[data-testid="activity-entry"]')
     .evaluateAll((rows) =>
       rows.map((row) => {
-        const cells = row.querySelectorAll('td');
-        const text = (i: number) => (cells[i]?.textContent ?? '').trim();
-        const code = (cells[3]?.querySelector('a')?.textContent ?? '').trim();
-        return `${text(1)} | ${text(2)} | ${code}`;
+        const who = (row.querySelector('.kairos-feed__who')?.textContent ?? '').trim();
+        return `${who} | ${row.getAttribute('data-action')} | ${row.getAttribute('data-code')}`;
       }),
     );
 }
@@ -75,7 +75,7 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
     await test.step('login, open the activity page', async () => {
       await login(page);
       await page.goto('/activity');
-      await expect(page.getByRole('table', { name: 'Activity feed' })).toBeVisible({
+      await expect(page.getByRole('list', { name: 'Activity feed' })).toBeVisible({
         timeout: 30_000,
       });
     });
@@ -86,6 +86,19 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
       await expect
         .poll(() => feed(page))
         .toEqual([`alice | transition | ${mine}`, `alice | create | ${mine}`]);
+      // KAIROS-T-0861: one title for the two changes, each a sentence.
+      const list = page.getByRole('list', { name: 'Activity feed' });
+      await expect(list.getByRole('link', { name: `E2E activity ${RUN}`, exact: true })).toHaveCount(1);
+      const entries = list.locator('[data-testid="activity-entry"]');
+      await expect(entries.first()).toContainText('alice moved it from Backlog to Todo · ');
+      await expect(entries.last()).toContainText('alice created it · ');
+      // The filters are on one line.
+      const tops = await page
+        .getByRole('group', { name: 'Filters' })
+        .locator('input, select, button')
+        .evaluateAll((all) => all.filter((el) => (el as HTMLElement).offsetParent)
+          .map((el) => Math.round(el.getBoundingClientRect().bottom)));
+      expect(Math.max(...tops) - Math.min(...tops), `bottoms ${tops}`).toBeLessThan(8);
     });
 
     await test.step('Item and Action: the transition only', async () => {
@@ -141,6 +154,16 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
             rows.includes(`bob | create | ${bobs}`);
         })
         .toBe(true);
+    });
+
+    await test.step('no entry shows an id, an arrow or an email', async () => {
+      const texts = await page.locator('[data-testid="activity-entry"]').allInnerTexts();
+      expect(texts.length).toBeGreaterThan(1);
+      for (const text of texts) {
+        expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+        expect(text).not.toContain('->');
+        expect(text).not.toMatch(/\w@\w/);
+      }
     });
   } finally {
     await tryArchiveTask(GUI, alice, mine);

@@ -119,7 +119,7 @@ journey(
     await step(alice, 'sees the machine in the activity feed as a principal in its own right', async () => {
       const page = await alice.gui();
       await page.goto('/activity');
-      await expect(page.getByRole('link', { name: code }).first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('button', { name: code }).first()).toBeVisible({ timeout: 15_000 });
       // A machine's work must be attributable — "who deployed that?" is
       // the question this answers — so check the actor on the record, not
       // just that something appeared on screen.

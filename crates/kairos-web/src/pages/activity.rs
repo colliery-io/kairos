@@ -5,6 +5,10 @@
 //! `since` timestamp (all combinable, S-0005), paginated, entity cells
 //! linking to the `/items/{short_code}` detail route.
 //!
+//! KAIROS-T-0861: each change is a sentence ([`sentence`]) under the title of
+//! its item: who, what and when. The changes that follow each other on one
+//! item are under one title.
+//!
 //! The content history of one item is in [`history`].
 //!
 //! # Data-layer notes (docs/gui-conventions.md § Data layer)
@@ -19,8 +23,8 @@
 //!   could show no entry of a team that had entries on the next page.
 //! - Entity *links* come from the entry (COLLIERY-T-0262): the server
 //!   gives the short code and the title of the item of each entry, so the
-//!   page reads no list of items. [`entity_cell`] makes the cell. An entry
-//!   with no item says why it has no link.
+//!   page reads no list of items. [`entity_cell`] makes the title. An entry
+//!   with no item names the type of its thing.
 //! - The item filter has a picker (KAIROS-T-0584): after a short pause in
 //!   the typing, the page sends the text to `POST /api/search` and shows
 //!   the matches. A click on a match puts its code in the field. A typed
@@ -28,12 +32,13 @@
 //!   00:00 UTC of the date.
 
 mod history;
+mod sentence;
 
 use std::collections::HashMap;
 
 use aurora_dark::components::{
-    Anchor, Button, Combobox, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Select,
-    Stack, Table, Text, TextInput,
+    Anchor, Button, Combobox, Empty, ErrorState, Group, Loading, PageHeader, Pill, Select, Stack,
+    Text, TextInput,
 };
 use aurora_dark::data::{Pagination, RelativeTime};
 use aurora_dark::tokens::{ApiError, token};
@@ -42,8 +47,15 @@ use serde::Deserialize;
 
 use crate::api;
 use crate::auth::{Auth, use_auth};
-use crate::pages::search::data::{SearchFilter, SearchRequest, SearchResponse, search};
+use crate::pages::card::CardCode;
+use crate::pages::item::api::Family;
+use crate::pages::level_mark::LevelMark;
+use crate::pages::search::data::{
+    self as search_data, SearchFilter, SearchRequest, SearchResponse, search,
+};
 use crate::pages::teams::api as teams_api;
+
+use sentence::{Names, action_words, sentence};
 
 pub use history::ItemHistoryPage;
 pub(crate) use history::{DiffLines, diff_lines};
@@ -169,6 +181,10 @@ const ACTIONS: &[&str] = &[
     "release",
     "cancel",
     "purge",
+    "publish",
+    "unpublish",
+    "retention_sweep",
+    "forge_event",
 ];
 
 /// Map a `{PREFIX}-{LETTER}-{NNNN}` short code (S-0004) onto its API
@@ -198,27 +214,11 @@ fn encode_query(value: &str) -> String {
     api::encode_component(value)
 }
 
-/// Accent token for an activity action pill (data-driven color per the
-/// aurora token rule).
-fn action_color(action: &str) -> &'static str {
-    match action {
-        "create" | "restore" => token::OK,
-        "delete" | "purge" => token::BAD,
-        "cancel" => token::GOLD,
-        "transition" | "board_move" | "rename" => token::ICE,
-        "update" => token::GOLD,
-        "claim" | "hand_off" | "release" => token::OK,
-        "relationship_add" | "relationship_remove" => token::VIOLET,
-        "capability_grant" | "capability_revoke" => token::GOLD,
-        _ => token::MUTED,
-    }
-}
-
 /// The entity types of the activity log that are item types
 /// (`kairos_core::items::ItemType::entity_type`).
 const ITEM_TYPES: &[&str] = &["strategy", "initiative", "task", "document", "adr"];
 
-/// What the cell `Entity` of one entry shows (COLLIERY-T-0262).
+/// What the title of one entry shows (COLLIERY-T-0262).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EntityCell {
     /// The entry is about an item that a person can open, live or
@@ -283,7 +283,7 @@ const REASON_NO_ITEM: &str = "Kairos does not have this item.";
 /// Why an entry about a board, a team or a member has no link.
 const REASON_NOT_AN_ITEM: &str = "This entry is not about an item.";
 
-/// The cell `Entity` of one entry, from the entry only (COLLIERY-T-0262).
+/// The title of one entry, from the entry only (COLLIERY-T-0262).
 /// The page reads no list of items, so an item after the first 200 of its
 /// type gets its link. Pure, host-tested.
 pub fn entity_cell(entry: &ActivityEntry) -> EntityCell {
@@ -315,6 +315,38 @@ pub fn entity_cell(entry: &ActivityEntry) -> EntityCell {
         REASON_NOT_AN_ITEM
     };
     EntityCell::NoLink { label, reason }
+}
+
+/// The entries that follow each other about the same thing are one group.
+/// The order of the feed stays: a later change of the same item, after a
+/// change of another one, starts a new group. Pure, host-tested.
+fn feed_groups(items: Vec<ActivityEntry>) -> Vec<Vec<ActivityEntry>> {
+    let mut out: Vec<Vec<ActivityEntry>> = Vec::new();
+    for entry in items {
+        match out.last_mut() {
+            Some(group) if entry.entity_id.is_some() && group[0].entity_id == entry.entity_id => {
+                group.push(entry);
+            }
+            _ => out.push(vec![entry]),
+        }
+    }
+    out
+}
+
+/// The title of a thing that is not an item: `team` with the name gives
+/// "Team Platform", `delivery_stream` with no name gives "Delivery stream".
+/// Pure, host-tested.
+fn thing_title(entity_type: &str, name: Option<&str>) -> String {
+    let words = entity_type.replace('_', " ");
+    let mut letters = words.chars();
+    let title = match letters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + letters.as_str(),
+        None => String::new(),
+    };
+    match name {
+        Some(name) => format!("{title} {name}"),
+        None => title,
+    }
 }
 
 /// Resolve an actor id to a display name via the members map, falling
@@ -448,10 +480,6 @@ impl FeedFilters {
     }
 }
 
-/// The meaning of the filter `team`, below the filters (COLLIERY-T-0265).
-const TEAM_FILTER_RULE: &str = "The filter Team shows the entries by the members of the team. \
-                                The members are those that the team has now.";
-
 /// What the page says when the feed has no entry. Pure, host-tested.
 fn empty_feed_message(filters: &FeedFilters) -> &'static str {
     if filters.is_clear() {
@@ -576,6 +604,60 @@ pub fn ActivityPage() -> impl IntoView {
         fetch_feed(auth, filters)
     });
 
+    // The names of the boards and the repositories, only when an entry of
+    // the page has the id of one.
+    let has = move |action: &str, start: &str| {
+        feed.get().and_then(Result::ok).is_some_and(|page| {
+            page.items
+                .iter()
+                .any(|entry| entry.action == action && entry.details.starts_with(start))
+        })
+    };
+    let needs_boards = Memo::new(move |_| has("board_move", "board:"));
+    let needs_repositories = Memo::new(move |_| has("repository", "repository:"));
+    let boards = LocalResource::new(move || {
+        auth.track_session();
+        let needed = needs_boards.get();
+        async move {
+            match needed {
+                true => search_data::boards(auth).await.unwrap_or_default(),
+                false => Vec::new(),
+            }
+        }
+    });
+    let repositories = LocalResource::new(move || {
+        auth.track_session();
+        let needed = needs_repositories.get();
+        async move {
+            match needed {
+                true => search_data::repositories(auth).await.unwrap_or_default(),
+                false => Vec::new(),
+            }
+        }
+    });
+    let names = Memo::new(move |_| Names {
+        people: sentence::people(&members.get().and_then(Result::ok).unwrap_or_default()),
+        teams: teams
+            .get()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|team| (team.id, team.name))
+            .collect(),
+        boards: boards
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|board| (board.id, board.slug))
+            .collect(),
+        repositories: repositories
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|repository| (repository.id, repository.slug))
+            .collect(),
+    });
+
     // actor option label → user_id, resolved from the loaded members at
     // Apply time (the option list only exists once members have loaded).
     let actor_id_of = move |label: &str| -> String {
@@ -628,76 +710,67 @@ pub fn ActivityPage() -> impl IntoView {
 
     let retry = Callback::new(move |()| applied.set(applied.get_untracked()));
 
-    let mut action_options = vec![ALL.to_string()];
-    action_options.extend(ACTIONS.iter().map(|a| a.to_string()));
+    let mut action_options = vec![(ALL.to_string(), ALL.to_string())];
+    action_options.extend(ACTIONS.iter().map(|action| {
+        let words = action_words(action).map_or(*action, |(words, _)| words);
+        (action.to_string(), words.to_string())
+    }));
 
     view! {
-        <PageHeader
-            title="Activity"
-            sub="The changes in the organization, with the person and the time of each change."
-        />
+        <PageHeader title="Activity"/>
         <Stack gap="md">
-            <Panel title="Filters" caption="You can use 2 or more filters at the same time.">
-                <Stack gap="xs">
-                    <Group align="end" gap="sm" wrap=true>
-                        <TextInput
-                            label="Item (code or words)"
-                            placeholder="PLATFORM-T-0001, or words of the title"
-                            value=entity_input
-                        />
-                        {move || {
-                            let loaded = members.get().and_then(|r| r.ok()).unwrap_or_default();
-                            let mut options = vec![ALL.to_string()];
-                            options.extend(loaded.iter().map(member_option));
-                            // KAIROS-T-0808: the list filters as the user types.
-                            let options: Vec<(String, String)> =
-                                options.into_iter().map(|o| (o.clone(), o)).collect();
-                            view! { <Combobox label="Actor" options=options value=actor_input/> }
-                        }}
-                        <Select label="Action" options=action_options value=action_input/>
-                        {move || {
-                            let loaded = teams.get().and_then(|r| r.ok()).unwrap_or_default();
-                            let mut options = vec![ALL.to_string()];
-                            options.extend(loaded.into_iter().map(|team| team.name));
-                            view! { <Select label="Team (by members)" options=options value=team_input/> }
-                        }}
-                        <TextInput
-                            label="Since (UTC)"
-                            input_type="date"
-                            value=since_input
-                        />
-                        <Button on_click=Callback::new(move |()| apply())>"Apply"</Button>
-                        <Button variant="default" on_click=Callback::new(move |()| clear())>
-                            "Clear"
-                        </Button>
-                    </Group>
-                    {move || match picks.get() {
-                        Some(Ok(matches)) if !matches.is_empty() => view! {
-                            <div data-testid="activity-item-picks">
-                                <Group gap="xs" wrap=true>
-                                    <Text dimmed=true size="xs">"Select an item:"</Text>
-                                    {matches.into_iter().map(|(code, label)| {
-                                        let picked = code.clone();
-                                        view! {
-                                            <Button variant="subtle" size="xs"
-                                                attr:data-code=code
-                                                on_click=Callback::new(move |_| {
-                                                    entity_input.set(picked.clone());
-                                                })>
-                                                {label}
-                                            </Button>
-                                        }
-                                    }).collect_view()}
-                                </Group>
-                            </div>
-                        }.into_any(),
-                        _ => ().into_any(),
-                    }}
-                    <Text dimmed=true size="xs" attr:data-testid="activity-team-rule">
-                        {TEAM_FILTER_RULE}
-                    </Text>
-                </Stack>
-            </Panel>
+            <div class="kairos-activity__filters" role="group" aria-label="Filters">
+                <TextInput
+                    label="Item (code or words)"
+                    placeholder="PLATFORM-T-0001"
+                    value=entity_input
+                />
+                {move || {
+                    let loaded = members.get().and_then(|r| r.ok()).unwrap_or_default();
+                    let mut options = vec![ALL.to_string()];
+                    options.extend(loaded.iter().map(member_option));
+                    // KAIROS-T-0808: the list filters as the user types.
+                    let options: Vec<(String, String)> =
+                        options.into_iter().map(|o| (o.clone(), o)).collect();
+                    view! { <Combobox label="Actor" options=options value=actor_input/> }
+                }}
+                <Select label="Action" option_pairs=action_options value=action_input/>
+                {move || {
+                    let loaded = teams.get().and_then(|r| r.ok()).unwrap_or_default();
+                    let mut options = vec![ALL.to_string()];
+                    options.extend(loaded.into_iter().map(|team| team.name));
+                    view! { <Select label="Team (by members)" options=options value=team_input/> }
+                }}
+                <TextInput label="Since (UTC)" input_type="date" value=since_input/>
+                <Group gap="sm">
+                    <Button on_click=Callback::new(move |()| apply())>"Apply"</Button>
+                    <Button variant="default" on_click=Callback::new(move |()| clear())>
+                        "Clear"
+                    </Button>
+                </Group>
+            </div>
+            {move || match picks.get() {
+                Some(Ok(matches)) if !matches.is_empty() => view! {
+                    <div data-testid="activity-item-picks">
+                        <Group gap="xs" wrap=true>
+                            <Text dimmed=true size="xs">"Select an item:"</Text>
+                            {matches.into_iter().map(|(code, label)| {
+                                let picked = code.clone();
+                                view! {
+                                    <Button variant="subtle" size="xs"
+                                        attr:data-code=code
+                                        on_click=Callback::new(move |_| {
+                                            entity_input.set(picked.clone());
+                                        })>
+                                        {label}
+                                    </Button>
+                                }
+                            }).collect_view()}
+                        </Group>
+                    </div>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
             {move || match feed.get() {
                 None => view! { <Loading label="Loading activity…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
@@ -706,24 +779,15 @@ pub fn ActivityPage() -> impl IntoView {
                     view! { <Empty message=message/> }.into_any()
                 }
                 Some(Ok(page)) => {
-                    let names = members
-                        .get()
-                        .and_then(|r| r.ok())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|m| (m.user_id, m.display_name))
-                        .collect::<HashMap<_, _>>();
                     let team_note = team_filter_note(&applied.get());
                     view! {
-                        <Panel title="Feed" caption="The newest entry is first.">
-                            {team_note.map(|note| view! {
-                                <Text dimmed=true size="xs" attr:data-testid="activity-team-note">
-                                    {note}
-                                </Text>
-                            })}
-                            <FeedTable page=page.clone() names=names/>
-                            <FeedPager page=page applied=applied/>
-                        </Panel>
+                        {team_note.map(|note| view! {
+                            <Text dimmed=true size="xs" attr:data-testid="activity-team-note">
+                                {note}
+                            </Text>
+                        })}
+                        <Feed items=page.items.clone() names/>
+                        <FeedPager page=page applied=applied/>
                     }.into_any()
                 }
             }}
@@ -736,96 +800,116 @@ fn member_option(member: &Member) -> String {
     format!("{} <{}>", member.display_name, member.email)
 }
 
-/// The feed table (extracted so the async-state match stays readable).
+/// The feed: a title for each thing, and the sentence of each of its changes
+/// (KAIROS-T-0861). The names can come after the entries.
 #[component]
-fn FeedTable(page: ListEnvelope<ActivityEntry>, names: HashMap<String, String>) -> impl IntoView {
-    let rows = page
-        .items
-        .into_iter()
-        .map(|entry| {
-            let color = action_color(&entry.action).to_string();
-            let actor = with_agent_mark(
-                actor_label(&names, &entry.actor_id),
-                entry.agent_key_id.as_deref(),
-            );
-            let when = entry.occurred_at.clone();
-            // COLLIERY-T-0262: the link comes from the entry. An entry
-            // with no item says why it has no link.
-            let entity = match entity_cell(&entry) {
-                EntityCell::Link {
-                    href,
-                    short_code,
-                    title,
-                    archived,
-                } => view! {
-                    <Group gap="xs" wrap=true>
-                        <span class="kairos-code"><Anchor href=href>{short_code}</Anchor></span>
-                        {archived.then(|| view! {
-                            <span class="kairos-archived-badge">
-                                <Pill color=token::GOLD>"put away"</Pill>
-                            </span>
-                        })}
-                        <Text dimmed=true size="xs">{title}</Text>
-                    </Group>
-                }
-                .into_any(),
-                EntityCell::Repository {
-                    name,
-                    href,
-                    forge_ref,
-                } => view! {
-                    <Group gap="xs" wrap=true>
-                        <Anchor href=href attr:target="_blank" attr:rel="noopener noreferrer">
-                            {name}
-                        </Anchor>
-                        {forge_ref.map(|link| view! {
-                            <Anchor
-                                href=link.href
-                                attr:target="_blank"
-                                attr:rel="noopener noreferrer"
-                            >
-                                {link.label}
-                            </Anchor>
-                        })}
-                    </Group>
-                }
-                .into_any(),
-                EntityCell::NoLink { label, reason } => view! {
-                    <span data-testid="activity-no-link" title=reason>
-                        <Text dimmed=true size="xs">{format!("{label}. {reason}")}</Text>
-                    </span>
-                }
-                .into_any(),
-                EntityCell::Empty => view! { <Text dimmed=true size="xs">"—"</Text> }.into_any(),
-            };
-            view! {
-                <tr>
-                    <td><Text size="xs"><RelativeTime iso=when/></Text></td>
-                    <td><Text size="sm">{actor}</Text></td>
-                    <td><Pill color=color>{entry.action}</Pill></td>
-                    <td>{entity}</td>
-                    <td><Text mono=true dimmed=true size="xs">{entry.details}</Text></td>
-                </tr>
-            }
-        })
-        .collect_view();
+fn Feed(items: Vec<ActivityEntry>, #[prop(into)] names: Signal<Names>) -> impl IntoView {
     view! {
-        <Table label="Activity feed" min_width="720px">
-            <thead>
-                <tr>
-                    <th>"When"</th>
-                    <th>"Actor"</th>
-                    <th>"Action"</th>
-                    <th>"Entity"</th>
-                    <th>"Details"</th>
-                </tr>
-            </thead>
-            <tbody>{rows}</tbody>
-        </Table>
+        <ol class="kairos-feed" aria-label="Activity feed">
+            {feed_groups(items).into_iter().map(|group| view! {
+                <li class="kairos-feed__group">
+                    <FeedTitle entry=group[0].clone() names/>
+                    <ul class="kairos-feed__entries">
+                        {group.into_iter().map(|entry| view! { <FeedEntry entry names/> }).collect_view()}
+                    </ul>
+                </li>
+            }).collect_view()}
+        </ol>
     }
 }
 
-/// Offset pagination under the feed table: the Aurora `Pagination`
+/// The title of a group: the item with its quiet line, the repository, or
+/// the type of a thing that has no page here.
+#[component]
+fn FeedTitle(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
+    // COLLIERY-T-0262: the link comes from the entry.
+    match entity_cell(&entry) {
+        EntityCell::Link {
+            href,
+            short_code,
+            title,
+            archived,
+        } => {
+            let title = if title.is_empty() {
+                short_code.clone()
+            } else {
+                title
+            };
+            view! {
+                <div class="kairos-feed__title">
+                    <a class="kairos-card__title" href=href>{title}</a>
+                    <span class="kairos-card__line">
+                        {Family::of_short_code(&short_code).map(|family| view! { <LevelMark family/> })}
+                        <CardCode code=short_code/>
+                    </span>
+                    {archived.then(|| view! {
+                        <span class="kairos-archived-badge">
+                            <Pill color=token::GOLD>"put away"</Pill>
+                        </span>
+                    })}
+                </div>
+            }
+            .into_any()
+        }
+        EntityCell::Repository { name, href, .. } => view! {
+            <div class="kairos-feed__title">
+                <Anchor href=href attr:target="_blank" attr:rel="noopener noreferrer">{name}</Anchor>
+            </div>
+        }
+        .into_any(),
+        EntityCell::NoLink { label, reason } => {
+            let id = entry.entity_id.clone().unwrap_or_default();
+            let title = move || {
+                names.with(|names| {
+                    let name = match label.as_str() {
+                        "team" => names.teams.get(&id),
+                        _ => None,
+                    };
+                    thing_title(&label, name.map(String::as_str))
+                })
+            };
+            view! {
+                <div class="kairos-feed__title" data-testid="activity-no-link" title=reason>
+                    <Text dimmed=true size="sm">{title}</Text>
+                </div>
+            }
+            .into_any()
+        }
+        EntityCell::Empty => ().into_any(),
+    }
+}
+
+/// One change: who, what and when.
+#[component]
+fn FeedEntry(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
+    let who = {
+        let (id, key) = (entry.actor_id.clone(), entry.agent_key_id.clone());
+        move || with_agent_mark(names.with(|names| names.person(&id)), key.as_deref())
+    };
+    let forge_ref = match entity_cell(&entry) {
+        EntityCell::Repository { forge_ref, .. } => forge_ref,
+        _ => None,
+    };
+    let when = entry.occurred_at.clone();
+    let action = entry.action.clone();
+    let code = entry.entity_short_code.clone().unwrap_or_default();
+    view! {
+        <li data-testid="activity-entry" data-action=action data-code=code>
+            <span class="kairos-feed__who">{who}</span>
+            " "
+            {move || names.with(|names| sentence(&entry, names))}
+            {forge_ref.map(|link| view! {
+                " "
+                <Anchor href=link.href attr:target="_blank" attr:rel="noopener noreferrer">
+                    {link.label}
+                </Anchor>
+            })}
+            <span class="kairos-feed__when">" · "<RelativeTime iso=when/></span>
+        </li>
+    }
+}
+
+/// Offset pagination under the feed: the Aurora `Pagination`
 /// (COLLIERY-T-1836), and the sentence of COLLIERY-T-0258 that says which
 /// part of the feed the page shows.
 #[component]
@@ -1228,6 +1312,40 @@ mod tests {
         assert_eq!(cell("github", "something else"), None);
     }
 
+    /// KAIROS-T-0861: the changes that follow each other on one item are one
+    /// group, and the order of the feed stays.
+    #[test]
+    fn the_changes_of_one_item_in_a_row_are_one_group() {
+        let on = |id: &str, entity: Option<&str>| {
+            entry(serde_json::json!({
+                "id": id, "actor_id": "u", "action": "update", "entity_id": entity,
+                "entity_type": entity.map(|_| "task"), "details": "",
+                "occurred_at": "2026-07-14T10:00:00Z"
+            }))
+        };
+        let groups: Vec<Vec<String>> = feed_groups(vec![
+            on("1", Some("a")),
+            on("2", Some("a")),
+            on("3", Some("b")),
+            on("4", Some("a")),
+            on("5", None),
+            on("6", None),
+        ])
+        .into_iter()
+        .map(|group| group.into_iter().map(|entry| entry.id).collect())
+        .collect();
+        assert_eq!(
+            groups,
+            vec![vec!["1", "2"], vec!["3"], vec!["4"], vec!["5"], vec!["6"]]
+        );
+    }
+
+    #[test]
+    fn a_thing_with_no_page_has_a_title_in_words() {
+        assert_eq!(thing_title("team", Some("Platform")), "Team Platform");
+        assert_eq!(thing_title("delivery_stream", None), "Delivery stream");
+    }
+
     /// KAIROS-T-0359: a change made by an agent has the mark, and an entry
     /// of an older server (no field) has none.
     #[test]
@@ -1265,7 +1383,7 @@ mod tests {
     /// server (`kairos_db::models::enums::ActivityAction`).
     #[test]
     fn the_filter_has_each_action() {
-        assert_eq!(ACTIONS.len(), 21);
+        assert_eq!(ACTIONS.len(), 25);
         for action in [
             "update",
             "restore",
@@ -1278,18 +1396,10 @@ mod tests {
             "release",
             "cancel",
             "purge",
+            "publish",
+            "forge_event",
         ] {
             assert!(ACTIONS.contains(&action), "{action}");
         }
-    }
-
-    /// Every documented activity action gets a deliberate accent; unknown
-    /// values (future actions like retention_sweep) fall back to muted.
-    #[test]
-    fn action_colors_cover_the_vocabulary() {
-        for action in ACTIONS {
-            assert!(!action_color(action).is_empty());
-        }
-        assert_eq!(action_color("retention_sweep"), token::MUTED);
     }
 }

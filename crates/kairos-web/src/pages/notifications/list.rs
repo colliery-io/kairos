@@ -103,27 +103,32 @@ pub(super) fn NotificationList(
     let refused = RwSignal::new(BTreeMap::new());
     let ask = RwSignal::new(Vec::<StaleClaim>::new());
     let asking = RwSignal::new(false);
+    let open = RwSignal::new(BTreeSet::<String>::new());
     let release_claims = Callback::new(move |claims: Vec<StaleClaim>| {
         if busy.get_untracked() || claims.is_empty() {
             return;
         }
         busy.set(true);
         leptos::task::spawn_local(async move {
-            // One after the other: a refusal does not stop the others.
+            // One after the other: a refusal does not stop the others. The
+            // person can close the page or the drawer before the end, so
+            // each write after a wait is a `try_`.
             let mut ended = 0;
+            let mut kept = 0;
             let mut read = Vec::new();
             for claim in claims {
                 match release(auth, &claim).await {
                     Ok(now) => {
                         ended += usize::from(now);
-                        refused.update(|refused: &mut BTreeMap<String, String>| {
+                        refused.try_update(|refused: &mut BTreeMap<String, String>| {
                             refused.remove(&claim.id);
                         });
                         read.push(claim.id);
                     }
-                    Err(why) => refused.update(|refused| {
-                        refused.insert(claim.id, why);
-                    }),
+                    Err(why) => {
+                        kept += 1;
+                        refused.try_update(|refused| refused.insert(claim.id, why));
+                    }
                 }
             }
             let done = read.len();
@@ -132,18 +137,26 @@ pub(super) fn NotificationList(
             } else {
                 mark(auth, MarkWhat::Ids(read)).await.map(|_| ())
             };
-            busy.set(false);
-            asking.set(false);
+            busy.try_set(false);
+            asking.try_set(false);
+            if kept > 0 {
+                // The reasons are on the rows: open the group.
+                open.try_update(|open| open.insert(groups::group_key("claim_stale", true)));
+                toaster.warning(format!(
+                    "Kairos did not release {}. The row shows the reason.",
+                    claims_text(kept)
+                ));
+            }
             if ended > 0 {
                 toaster.success(format!("Kairos released {}.", claims_text(ended)));
             } else if done > 0 {
-                toaster.success("The claim ended before. Kairos marked the notification read.");
+                toaster.info("The claim ended before. Kairos marked the notification read.");
             }
-            on_marked.run(result);
+            on_marked.try_run(result);
         });
     });
     let shared = Shared {
-        open: RwSignal::new(BTreeSet::new()),
+        open,
         refused,
         busy,
         on_marked,
@@ -179,7 +192,7 @@ pub(super) fn NotificationList(
         >
             <Stack gap="xs">
                 <Text size="sm">
-                    "Each task stays in Active with no claim, so any person can take it. \
+                    "Each task stays in its column with no claim, so any person can take it. \
                      Kairos keeps a claim that changed after its notification."
                 </Text>
                 <Text size="xs" mono=true dimmed=true>
@@ -276,8 +289,8 @@ fn Row(n: Notification, shared: Shared, tag: bool) -> impl IntoView {
         busy.set(true);
         leptos::task::spawn_local(async move {
             let result = change.await;
-            busy.set(false);
-            on_marked.run(result);
+            busy.try_set(false);
+            on_marked.try_run(result);
         });
     };
     let on_mark = move |()| {

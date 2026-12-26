@@ -138,6 +138,15 @@ test('a hand-off to alice shows in her bell, and Mark read clears it', async ({ 
       .getByRole('link', { name: 'Settings', exact: true })
       .click();
     await expect(settings).toBeVisible();
+    // Also after a close on the page.
+    await main.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await expect(settings).toHaveCount(0);
+    await bell.getByRole('button', { name: 'Notifications' }).click();
+    await page
+      .locator('[data-testid="notification-drawer"]')
+      .getByRole('link', { name: 'Settings', exact: true })
+      .click();
+    await expect(settings).toBeVisible();
   });
 
   await test.step('Mark all read on the page clears the bell', async () => {

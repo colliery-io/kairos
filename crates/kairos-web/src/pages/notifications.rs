@@ -37,7 +37,7 @@ use aurora_dark::components::{
 use aurora_dark::frame::Drawer;
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
-use leptos_router::hooks::use_query_map;
+use leptos_router::hooks::{use_navigate, use_query_map};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -129,6 +129,8 @@ struct Marked {
 const LIST: &str = "/api/me/notifications";
 const READ: &str = "/api/me/notifications/read";
 const SETTINGS: &str = "/api/me/notification-settings";
+/// The page with its settings open.
+const SETTINGS_HREF: &str = "/notifications?settings=open";
 
 async fn list(auth: Auth) -> Result<NotificationList, ApiError> {
     crate::api::get_json(auth, LIST).await
@@ -414,7 +416,7 @@ pub fn NotificationBell() -> impl IntoView {
                                 on_click=Callback::new(on_mark_all)>
                                 "Mark all read"
                             </Button>
-                            <Button variant="subtle" size="xs" href="/notifications?settings=open"
+                            <Button variant="subtle" size="xs" href=SETTINGS_HREF
                                 on_click=Callback::new(move |_| open.set(false))>
                                 "Settings"
                             </Button>
@@ -580,15 +582,19 @@ pub fn NotificationsPage() -> impl IntoView {
         );
     };
 
-    // The settings show on request. The drawer of the bell opens them with
-    // the address.
+    // The settings show on request. The address says so, because the drawer
+    // of the bell opens them too, also from this page.
     let query = use_query_map();
-    let settings_open = RwSignal::new(false);
-    Effect::new(move |_| {
-        if query.with(|query| query.get("settings").is_some()) {
-            settings_open.set(true);
-        }
-    });
+    let settings_open = Memo::new(move |_| query.with(|query| query.get("settings").is_some()));
+    let navigate = StoredValue::new(use_navigate());
+    let toggle_settings = move |()| {
+        let href = if settings_open.get_untracked() {
+            "/notifications"
+        } else {
+            SETTINGS_HREF
+        };
+        navigate.with_value(|go| go(href, Default::default()));
+    };
     let settings_panel = move || {
         view! {
         <Panel title="Settings">
@@ -662,7 +668,7 @@ pub fn NotificationsPage() -> impl IntoView {
                     "Mark all read"
                 </Button>
                 <Button variant="default" size="xs"
-                    on_click=Callback::new(move |()| settings_open.update(|open| *open = !*open))>
+                    on_click=Callback::new(toggle_settings)>
                     {move || if settings_open.get() { "Close settings" } else { "Settings" }}
                 </Button>
             </Group>

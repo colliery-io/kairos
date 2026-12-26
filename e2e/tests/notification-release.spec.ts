@@ -11,7 +11,8 @@
 //   3. "Release all" asks first, with the count. It ends the claims that
 //      did not change. It keeps a claim that changed after its
 //      notification, and one that the server refuses, each with the reason;
-//   4. a claim that ended before is marked read.
+//   4. a claim that ended before is marked read;
+//   5. a person who leaves the page during a release breaks nothing.
 //
 // bob is not an admin: he can release on platform-delivery, where he is a
 // member, and not the claim of carol on web-delivery.
@@ -143,6 +144,9 @@ test('stale claims are one row, and Release ends only a claim that is still stal
     });
 
     await test.step('Release all keeps a claim that changed, and one that is refused', async () => {
+      // From the closed group: the refusals open it.
+      await group.locator('.kairos-notes__toggle').click();
+      await expect(row('two')).toBeHidden();
       await group.getByRole('button', { name: 'Release all', exact: true }).click();
       await page
         .getByRole('dialog', { name: 'Release 4 claims?' })
@@ -150,12 +154,37 @@ test('stale claims are one row, and Release ends only a claim that is still stal
         .click();
       await expect(row('changed').getByRole('alert')).toContainText('changed after this notification');
       await expect(row('theirs').getByRole('alert')).toContainText('403');
+      await expect(row('theirs')).toBeVisible();
+      await expect(page.getByText('Kairos did not release 2 claims.').first()).toBeVisible();
       expect(await claimOf(bob, two)).toBeNull();
       expect(await claimOf(bob, changed)).not.toBeNull();
       expect(await claimOf(bob, theirs)).not.toBeNull();
       // The claim that ended before is read too, with no release.
       expect([...read].sort()).toEqual(['stale-ended', 'stale-one', 'stale-two']);
       await expect(group).toContainText('2 claims with no recent change');
+    });
+
+    await test.step('a person who leaves during a release breaks nothing', async () => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      // The read of the task waits, and the person opens a different page.
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => (go = resolve));
+      await page.route(`**/api/tasks/${changed}`, async (route) => {
+        await wait;
+        await route.continue();
+      });
+      await row('changed').getByRole('button', { name: 'Release', exact: true }).click();
+      await page.locator('.cl-appshell__navbar').getByRole('link', { name: 'For me' }).click();
+      await expect(page).toHaveURL(/\/$/);
+      const answered = page.waitForResponse((res) => res.url().endsWith(`/api/tasks/${changed}`));
+      go();
+      await answered;
+      await expect(page.getByText('Kairos did not release 1 claim.').first()).toBeVisible();
+      // The app still works.
+      await page.locator('[data-testid="notification-bell"]').getByRole('button').click();
+      await expect(page.locator('[data-testid="notification-drawer"]')).toBeVisible();
+      expect(errors).toEqual([]);
     });
   } finally {
     for (const code of made) await tryArchiveTask(GUI, alice, code);

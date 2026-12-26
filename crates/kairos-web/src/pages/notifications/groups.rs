@@ -17,9 +17,14 @@ impl KindGroup {
     /// The name of the group for the list of the open groups. It stays the
     /// same when the list is read again.
     pub fn key(&self) -> String {
-        let state = if self.unread { "unread" } else { "read" };
-        format!("{state}:{}", self.kind)
+        group_key(&self.kind, self.unread)
     }
+}
+
+/// [`KindGroup::key`] of a kind.
+pub(super) fn group_key(kind: &str, unread: bool) -> String {
+    let state = if unread { "unread" } else { "read" };
+    format!("{state}:{kind}")
 }
 
 /// The groups: the unread kinds first, then the read ones. A kind is at the
@@ -68,23 +73,43 @@ pub(super) fn group_text(kind: &str, count: usize) -> String {
     format!("{count} {what}")
 }
 
+/// The kinds whose text ends with the title of the item, or has it before a
+/// last sentence: the server adds `: <title>`.
+const TITLE_IN_TEXT: [&str; 6] = [
+    "hand_off",
+    "cancelled",
+    "claim_dropped",
+    "claim_stale",
+    "mention",
+    "p0_bug",
+];
+
 /// The text under the title of the item. The server writes the title in the
-/// text too; the row has it already. A stale claim has its action as a
-/// button, so its text is the first sentence only.
+/// text of some kinds, and the row has it already. A stale claim has its
+/// action as a button, so its text stops after the days. A text that names
+/// no item code gets the code. Each other text stays as it is: it can end
+/// with a command or an address.
 pub(super) fn reason(n: &Notification) -> String {
     let mut text = n.text.clone();
-    if let Some(title) = n.title.as_deref().filter(|title| !title.is_empty()) {
-        text = text.replacen(&format!(": {title}"), "", 1);
+    if TITLE_IN_TEXT.contains(&n.kind.as_str())
+        && let Some(title) = n.title.as_deref().filter(|title| !title.is_empty())
+    {
+        let part = format!(": {title}");
+        if let Some(start) = text.strip_suffix(&part) {
+            text = format!("{start}.");
+        } else {
+            text = text.replacen(&format!("{part}. "), ". ", 1);
+        }
     }
     if n.kind == "claim_stale"
-        && let Some((first, _)) = text.split_once(". ")
+        && let Some(end) = text.find(" days. ")
     {
-        text = first.to_string();
+        text.truncate(end + " days.".len());
     }
-    if !text.ends_with(['.', '!', '?']) {
-        text.push('.');
+    match &n.short_code {
+        Some(code) if !text.contains(code.as_str()) => format!("{code} · {text}"),
+        _ => text,
     }
-    text
 }
 
 /// The task whose claim "Release" ends: a stale claim that is unread, on a
@@ -109,7 +134,8 @@ pub(super) enum ReleaseStep {
 /// The rule of the server (`kairos_db::task_claims`): the last write of a
 /// claim is the latest of the claim, the task and its state. A notification
 /// can be days old, so a write after it means that the claim is not stale,
-/// or is not the same claim. A time that does not parse is a change.
+/// or is not the same claim. The times are to the second, so a write in the
+/// second of the notification is a change. So is a time that does not parse.
 pub(super) fn release_step(
     claimed_at: Option<&str>,
     task_updated_at: &str,
@@ -122,7 +148,7 @@ pub(super) fn release_step(
     let Some(notified) = epoch_ms(notified_at) else {
         return ReleaseStep::Changed;
     };
-    let before = |at: &str| epoch_ms(at).is_some_and(|at| at <= notified);
+    let before = |at: &str| epoch_ms(at).is_some_and(|at| at < notified);
     if before(claimed_at) && before(task_updated_at) && state_updated_at.is_none_or(before) {
         ReleaseStep::Release
     } else {
@@ -194,15 +220,31 @@ mod tests {
             .into();
         assert_eq!(
             reason(&n),
-            "Robin cancelled WEB-T-0001, which you created. The reason: not needed."
+            "Robin cancelled WEB-T-0001, which you created. The reason: not needed"
         );
         // The title changed after the notification: the text stays whole.
         n.title = Some("A new title".into());
         assert!(reason(&n).contains("Add the export"));
     }
 
+    /// The free text of a notice, a command and an address stay whole.
     #[test]
-    fn the_reason_of_a_stale_claim_is_one_sentence() {
+    fn a_text_with_no_title_of_the_server_stays_as_it_is() {
+        let mut n = note("a", "notice", false);
+        n.text = "Robin sent you a notice: Add the export needs a review".into();
+        assert_eq!(
+            reason(&n),
+            "WEB-T-0001 · Robin sent you a notice: Add the export needs a review"
+        );
+        n.kind = "key_expiring".into();
+        n.short_code = None;
+        n.title = None;
+        n.text = "Rotate it before then: kairos keys rotate k1 --service-account s1".into();
+        assert_eq!(reason(&n), n.text);
+    }
+
+    #[test]
+    fn the_reason_of_a_stale_claim_stops_after_the_days() {
         let mut n = note("a", "claim_stale", false);
         n.text = "Your claim on WEB-T-0001 has no write and no state change for 14 days: \
                   Add the export. Write a note or the state, or release the task."
@@ -210,6 +252,16 @@ mod tests {
         assert_eq!(
             reason(&n),
             "Your claim on WEB-T-0001 has no write and no state change for 14 days."
+        );
+        // The text of the owner of the initiative, with a name and a title
+        // that hold a full stop.
+        n.title = Some("Export v2. CSV".into());
+        n.text = "The claim of J. Smith on WEB-T-0001 has no write and no state change for \
+                  14 days. The task is part of an initiative that you own: Export v2. CSV"
+            .into();
+        assert_eq!(
+            reason(&n),
+            "The claim of J. Smith on WEB-T-0001 has no write and no state change for 14 days."
         );
     }
 
@@ -246,6 +298,8 @@ mod tests {
             (old, new, None),
             (old, old, Some(new)),
             ("", old, None),
+            // The same second.
+            (told, old, None),
         ] {
             assert_eq!(
                 release_step(Some(claim), task, state, told),

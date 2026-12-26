@@ -64,7 +64,7 @@ gets one too.
 - To end one claim, select **Release** on its row.
 - To end each claim of the group, select **Release all**. Then confirm.
 
-The task stays in Active with no claim, and Kairos marks the notification
+The task stays in its column with no claim, and Kairos marks the notification
 read. Kairos keeps a claim that changed after its notification. The row then
 shows the reason. You can release the claim of a different person only when
 you can move the task.
@@ -115,8 +115,8 @@ To stop the notices of one agent key:
 
 A notice from a muted key makes no notification for you. The mute also
 applies to a key that replaces the muted key by a rotation. To unmute the key, open
-`/notifications`, find the key under **Muted agent keys**, and click
-**Unmute**. With REST, send `mute_keys` or `unmute_keys` (the ids of the
+the **Notifications** page, click **Settings**, find the key under **Muted
+agent keys**, and click **Unmute**. With REST, send `mute_keys` or `unmute_keys` (the ids of the
 keys) in `PUT /api/me/notification-settings`.
 
 Each agent key can send 20 notices in one hour. The operator can change the

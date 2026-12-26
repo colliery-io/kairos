@@ -290,12 +290,16 @@ journey(
       const observed: string[] = [];
       for (const team of members) {
         await openTeam(page, team.slug);
-        await expect(panel(page, 'Charter').locator('.kairos-markdown')).toBeVisible();
+        await expect(
+          panel(page, 'Charter').locator('.kairos-markdown').or(page.getByText('No charter yet.')),
+        ).toBeVisible();
         // A stream review asks "what is open where" — the team page is
         // where that lives: the delivery board and the branches and PRs in
         // flight.
         await expect(panel(page, 'Delivery streams')).toContainText(streamName);
-        await expect(panel(page, 'In flight')).toBeVisible();
+        await expect(
+          panel(page, 'In flight').or(page.getByText('Nothing in flight.')),
+        ).toBeVisible();
         const links = await api.get(`/api/teams/${team.id}/links`);
         observed.push(`${team.slug}: ${(links ?? []).length} in flight`);
       }

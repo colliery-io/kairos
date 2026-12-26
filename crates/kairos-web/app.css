@@ -1303,6 +1303,29 @@
   list-style: revert;
 }
 
+/* The marker and the title of a folder are on one line. */
+.kairos-doctree__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+/* The count of a folder, and of the items that nobody placed
+   (KAIROS-T-0862). */
+.kairos-doctree__count {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+/* A thing of the About tab with no value: one line (KAIROS-T-0862). */
+.kairos-team__nothing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
 .kairos-doctree__children {
   padding: var(--space-xs) 0 0 var(--space-sm);
 }

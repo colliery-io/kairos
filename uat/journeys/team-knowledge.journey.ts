@@ -58,11 +58,13 @@ journey(
     await step(bob, 'finds his team in the directory', async () => {
       const page = await bob.gui();
       await page.goto('/teams');
-      // The directory is a grid of team tiles linking to /teams/<slug>.
-      const tile = page.locator(`.kairos-board-tile a[href="/teams/${TEAM}"]`);
+      // The tile of a team opens its Board tab, and About has the charter.
+      const tile = page.locator(`.kairos-board-tile a[href="/boards/${TEAM}-delivery"]`).first();
       await expect(tile).toBeVisible();
       await tile.click();
-      await page.waitForURL(new RegExp(`/teams/${TEAM}`));
+      await page.waitForURL(new RegExp(`/boards/${TEAM}-delivery`));
+      await page.getByRole('tab', { name: 'About', exact: true }).click();
+      await page.waitForURL(new RegExp(`/teams/${TEAM}$`));
       await expect(panel(page, 'Charter').locator('.kairos-markdown')).toBeVisible();
       return { directory: '/teams', opened: TEAM };
     });
@@ -74,6 +76,7 @@ journey(
     let pageVersion = 0;
     await step(bob, 'opens a how-to in the docs tree and adds a line to it', async () => {
       const page = await bob.gui();
+      await page.getByRole('tab', { name: 'Docs', exact: true }).click();
       const docs = panel(page, 'Documentation');
       const folder = docs.locator('details.kairos-doctree__folder', {
         has: page.locator('summary', { hasText: 'Documentation' }),
@@ -139,6 +142,7 @@ journey(
       await openTeam(page, TEAM);
       announcement = named('deploy notes are current again');
       const announcements = panel(page, 'Announcements');
+      await announcements.getByRole('button', { name: 'New announcement' }).click();
       await announcements.locator('textarea').fill(announcement);
       await announcements.getByRole('button', { name: 'Post' }).click();
       await expect(announcements.getByText(announcement)).toBeVisible({ timeout: 15_000 });
@@ -175,7 +179,7 @@ journey(
       await openTeam(page, TEAM);
       // Reads are open tenant-wide; writing is the team's own business.
       await expect(panel(page, 'Charter').locator('.kairos-markdown')).toBeVisible();
-      await expect(panel(page, 'Announcements').locator('textarea')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'New announcement' })).toHaveCount(0);
       await expect(panel(page, 'Charter').getByRole('button', { name: 'Edit' })).toHaveCount(0);
       return { can_read: true, write_controls_offered: 0 };
     });

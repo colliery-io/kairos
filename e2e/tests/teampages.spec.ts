@@ -96,9 +96,15 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
     // board) is not the team's.
     await expect(panel(page, 'Work documents')).toHaveCount(0);
     const tree = panel(page, 'Documentation');
-    const runbook = tree.locator('.kairos-doctree__item', {
+    // KAIROS-T-0862: nobody placed it, so it is in the closed group
+    // "Documents" at the end of the root.
+    const loose = tree.locator('details.kairos-doctree__loose', { hasText: 'Documents' });
+    const runbook = loose.locator('.kairos-doctree__item', {
       hasText: 'Runbook: password-less auth rollout',
     });
+    await expect(runbook).toBeHidden();
+    await expect(loose.locator('.kairos-doctree__count')).not.toHaveText('0');
+    await loose.locator('summary').click();
     await expect(runbook).toBeVisible();
     await expect(runbook.getByText('doc', { exact: true })).toBeVisible();
     await expect(tree.getByText('PRD: Portal sign-up flow')).toHaveCount(0);
@@ -117,7 +123,8 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
     const docs = panel(page, 'Documentation');
     // The outermost list is the root of the tree; nested lists are inside it.
     const rootList = docs.locator('.kairos-doctree__list').first();
-    const rootSummaries = rootList.locator(':scope > details > summary');
+    // The group of the loose documents is after the folders.
+    const rootSummaries = rootList.locator(':scope > details:not(.kairos-doctree__loose) > summary');
     // Folders are closed, so the only visible "+ Folder" is the root's.
     await docs.getByRole('button', { name: '+ Folder', exact: true }).last().click();
     await docs.getByLabel('New folder').fill(incidentsTitle);
@@ -175,12 +182,14 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
     // KAIROS-T-0437: a document drags into a folder like a page; its board
     // keeps it.
     await closeFolder('Documentation');
+    const looseItem = docs.locator('.kairos-doctree__loose .kairos-doctree__item', {
+      hasText: 'Runbook: password-less auth rollout',
+    });
+    await expect(looseItem).toBeVisible();
     await docs.locator('.kairos-doctree__item', { hasText: 'Runbook: password-less auth rollout' })
       .first()
       .dragTo(documentation.locator('summary').first());
-    await expect(
-      rootList.locator(':scope > .kairos-doctree__item', { hasText: 'Runbook: password-less auth rollout' }),
-    ).toHaveCount(0);
+    await expect(looseItem).toHaveCount(0);
     await expect(
       documentation.locator('.kairos-doctree__item', { hasText: 'Runbook: password-less auth rollout' }),
     ).toBeVisible();
@@ -225,6 +234,9 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
   const posted = `Bob's standup note ${Date.now()}`;
   await test.step('member posts an announcement', async () => {
     const announcements = panel(page, 'Announcements');
+    // KAIROS-T-0862: the composer shows on request.
+    await expect(announcements.locator('textarea')).toHaveCount(0);
+    await announcements.getByRole('button', { name: 'New announcement' }).click();
     await announcements.locator('textarea').fill(posted);
     await announcements.getByRole('button', { name: 'Post' }).click();
     await expect(announcements.getByText(posted)).toBeVisible({ timeout: 15_000 });
@@ -353,7 +365,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
     ).toBeVisible();
     // But no post box, and no edit affordance on web's pages.
     await expect(announcements.locator('textarea')).toHaveCount(0);
-    await expect(announcements.getByRole('button', { name: 'Post' })).toHaveCount(0);
+    await expect(announcements.getByRole('button', { name: 'New announcement' })).toHaveCount(0);
     // KAIROS-T-0094, KAIROS-T-0438: and no create in the tree either. A
     // non-member sees no affordance rather than a button that 403s.
     await openTeamTab(page, 'Docs');

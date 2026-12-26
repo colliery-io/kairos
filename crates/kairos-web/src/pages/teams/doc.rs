@@ -162,7 +162,7 @@ fn DocBody(
                     <Anchor href=team_href>{team.name.clone()}</Anchor>
                     <Text dimmed=true size="sm">"/"</Text>
                 </Group>
-                <Panel title="Pages" caption="the team's page tree — folders expand, pages open">
+                <Panel title="Pages">
                     <super::tree::TeamTree
                         team_id=team.id.clone()
                         team_slug=team.slug.clone()

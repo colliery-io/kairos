@@ -22,7 +22,7 @@ use diesel::sql_query;
 use diesel::sql_types::{Nullable, Text};
 
 use kairos_db::default_templates::{
-    DEFAULT_TEMPLATES, DefaultTemplate, REPLACED_0_25, STRATEGY_DOCUMENT_SLUGS,
+    DEFAULT_TEMPLATES, DefaultTemplate, REPLACED_0_25, REPLACED_0_26, STRATEGY_DOCUMENT_SLUGS,
 };
 use kairos_db::{provision_tenant, run_public_migrations};
 
@@ -39,6 +39,12 @@ const TENANT_DESIGN_PACK_UP: &str =
     include_str!("../migrations/tenant/2026-12-21-000100_templates_design_pack/up.sql");
 const PUBLIC_DESIGN_PACK_UP: &str =
     include_str!("../migrations/public/2026-12-21-000100_system_templates_design_pack/up.sql");
+
+/// KAIROS-T-0854: the migrations that replace the text of 0.26.0.
+const TENANT_SUPPORT_PLAIN_UP: &str =
+    include_str!("../migrations/tenant/2026-12-26-000100_support_template_plain/up.sql");
+const PUBLIC_SUPPORT_PLAIN_UP: &str =
+    include_str!("../migrations/public/2026-12-26-000100_system_support_template_plain/up.sql");
 
 fn admin_database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_string())
@@ -168,6 +174,10 @@ fn the_tenant_upgrade_replaces_only_unchanged_templates() {
         // next migration takes the old seed all the way to the file.
         conn.batch_execute(TENANT_DESIGN_PACK_UP)
             .expect("the design pack migration");
+        // KAIROS-T-0854: the text of support changed after 0.26.0, and its
+        // migration takes the added template to the file.
+        conn.batch_execute(TENANT_SUPPORT_PLAIN_UP)
+            .expect("the support migration");
         assert_eq!(row(&mut conn, "templates", "prd"), Some(expected(prd)));
         let changed = row(&mut conn, "templates", "team_charter").expect("charter");
         assert_eq!(changed.content, "## Our charter\n", "a changed one stays");
@@ -534,6 +544,80 @@ fn the_public_research_migration_adds_the_missing_templates() {
                 "{slug}"
             );
         }
+    }
+    drop_database(admin_conn, conn, &db);
+}
+
+// ---------------------------------------------------------------------------
+// KAIROS-T-0854 (COLLIERY-I-0734): one sentence of the guidance of the
+// `support` template had a semicolon. An organization of 0.26.0 gets the new
+// text when nobody changed the template.
+// ---------------------------------------------------------------------------
+
+/// The tenant upgrade and the public upgrade of KAIROS-T-0854, each run 2
+/// times: a template with the text of 0.26.0 gets the text of the file, a
+/// changed one stays, and no other template changes.
+#[test]
+fn the_support_upgrade_replaces_the_text_of_0_26_and_leaves_a_changed_one() {
+    let (admin_conn, mut conn, db) = tenant("default_templates_support_plain");
+    let [replaced] = REPLACED_0_26;
+    assert_eq!(replaced.slug, "support");
+    let new = by_slug("support");
+    for (table, migration) in [
+        ("templates", TENANT_SUPPORT_PLAIN_UP),
+        ("public.system_templates", PUBLIC_SUPPORT_PLAIN_UP),
+    ] {
+        let set = |conn: &mut PgConnection, content: &str| {
+            let rows = sql_query(format!(
+                "UPDATE {table} SET content = $1 WHERE slug = 'support'"
+            ))
+            .bind::<Text, _>(content)
+            .execute(conn)
+            .expect("the state before the upgrade");
+            assert_eq!(rows, 1, "{table}");
+        };
+        let task_before = row(&mut conn, table, "task").expect("the task template");
+
+        // The text of 0.26.0: the upgrade gives the text of the file.
+        set(&mut conn, replaced.content);
+        for _ in 0..2 {
+            conn.batch_execute(migration).expect("the migration");
+            let found = row(&mut conn, table, "support").expect("the template");
+            assert_eq!(found.content, new.content, "{table}");
+            assert!(!found.content.contains(';'), "{table}: a semicolon");
+            assert_eq!(found.use_when, new.use_when, "{table}");
+        }
+
+        // The text of an admin: the upgrade leaves it.
+        set(&mut conn, "## Ours; and it stays\n");
+        for _ in 0..2 {
+            conn.batch_execute(migration).expect("the migration");
+            let found = row(&mut conn, table, "support").expect("the template");
+            assert_eq!(found.content, "## Ours; and it stays\n", "{table}");
+        }
+
+        assert_eq!(
+            row(&mut conn, table, "task"),
+            Some(task_before),
+            "{table}: no other template changes"
+        );
+    }
+    drop_database(admin_conn, conn, &db);
+}
+
+/// KAIROS-T-0854: a new organization gets the new text of `support`.
+#[test]
+fn a_new_organization_gets_the_support_template_with_no_semicolon() {
+    let (admin_conn, mut conn, db) = tenant("default_templates_support_new");
+    for table in ["templates", "public.system_templates"] {
+        let found = row(&mut conn, table, "support").expect("the template");
+        assert_eq!(found.content, by_slug("support").content, "{table}");
+        assert!(
+            found
+                .content
+                .contains("A person on the board decides. An agent writes a proposal."),
+            "{table}"
+        );
     }
     drop_database(admin_conn, conn, &db);
 }

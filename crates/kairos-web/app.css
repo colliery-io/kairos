@@ -17,7 +17,9 @@
    Aurora, and no colour token. So light, dark and hyper keep their
    colours, and each Aurora component that reads a token follows. A
    component of Aurora with fixed pixels keeps its size until Aurora gives
-   it a token (AURORA-T-0019): do not restyle `.cl-*` here. */
+   it a token: do not restyle `.cl-*` here. KAIROS-T-0856: since Aurora
+   0.7.3 the padding, the gap and the font size of the components are
+   tokens (AURORA-T-0019); the second group below sets them. */
 :root {
   --fs-xs: 12px;
   --fs-sm: 13px;
@@ -41,6 +43,41 @@
   --radius-pill: 4px;
   --radius-panel: 6px;
   --radius-chip: 4px;
+
+  /* The components (KAIROS-T-0856). A token that is not here keeps the
+     default of Aurora. */
+  --fs-page-title: var(--fs-xl);
+  --fs-card-title: var(--fs-sm);
+  --fs-chip: var(--fs-xs);
+
+  --pad-btn-x: 12px;
+  --pad-btn-x-xs: 10px;
+  --pad-btn-x-md: 14px;
+  --gap-btn: 6px;
+  --pad-input-x: 8px;
+  --pad-input-y: 6px;
+  --pad-pill: 1px 6px;
+  --pad-chip: 3px 8px;
+  --pad-panel: 12px 14px;
+  --pad-panel-header: 8px;
+  --pad-card: 10px 12px;
+  --pad-navlink: 5px 10px;
+  --pad-table-x: 10px;
+  --pad-table-head-y: 6px;
+  --pad-table-cell-y: 6px;
+  --pad-table-empty-y: 16px;
+  --pad-tab: 6px 10px 7px;
+  --gap-tabs: 12px;
+  --pad-menu-item: 5px 10px;
+  --pad-modal-header: 10px 14px;
+  --pad-modal-body: 14px;
+  --pad-modal-footer: 10px 14px;
+  --pad-shell-header: 6px 16px;
+  --pad-shell-navbar: 10px 8px;
+  --pad-shell-main: 16px 24px;
+  --pad-shell-main-contained: 14px;
+  --pad-shell-main-narrow: 12px;
+  --gap-page-header: 8px;
 
   /* The width of a board column with no card (KAIROS-T-0845). */
   --kairos-column-narrow: 9rem;

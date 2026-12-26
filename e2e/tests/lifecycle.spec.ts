@@ -38,7 +38,7 @@ test('document lifecycle: badge, free transitions, scoped picker', async ({
     await page.waitForURL(/\/boards\/initiatives/);
     await page
       .locator('article.kairos-card', { hasText: 'Portal sign-up flow' })
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\//);
     const relationships = page.locator('.cl-panel', {
@@ -59,7 +59,6 @@ test('document lifecycle: badge, free transitions, scoped picker', async ({
       has: page.locator('.cl-panel__title', { hasText: 'Lifecycle' }),
     });
     await expect(lifecycle).toBeVisible();
-    await expect(lifecycle.getByText('editorial state')).toBeVisible();
     // Never in the shared metadata panel: no lifecycle field there.
     const metadata = page.locator('.kairos-metadata');
     await expect(

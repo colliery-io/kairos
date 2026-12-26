@@ -72,7 +72,9 @@ test('the For me page shows the work of alice, live', async ({ page }) => {
   const card = (code: string) =>
     page.locator(`[data-testid="for-me-tasks"] [data-testid="work-card"][data-code="${code}"]`);
   const column = (state: string) =>
-    page.locator(`[data-testid="for-me-tasks"] [data-column="${state}"]`);
+    // KAIROS-T-0834: one board. A column holds the initiatives and the
+    // tasks of its state.
+    page.locator(`[data-testid="for-me-board"] [data-column="${state}"] [data-testid="for-me-tasks"]`);
 
   await test.step('after login, / is the For me page with the work of alice', async () => {
     await login(page);
@@ -80,7 +82,9 @@ test('the For me page shows the work of alice, live', async ({ page }) => {
     await expect(column('active').locator(`[data-code="${mine}"]`)).toBeVisible({
       timeout: 30_000,
     });
-    await expect(card(mine).locator('[data-testid="work-holder"]')).toContainText('alice');
+    // KAIROS-T-0830: the page is about alice, so her card does not name her.
+    await expect(card(mine).locator('[data-testid="work-holder"]')).toHaveCount(0);
+    await expect(card(mine).locator('.kairos-card__code')).toHaveAttribute('data-copy', mine);
     await expect(card(mine).locator('[data-testid="work-board"]')).toHaveAttribute(
       'data-board',
       'platform-delivery',
@@ -102,9 +106,9 @@ test('the For me page shows the work of alice, live', async ({ page }) => {
   });
 
   await test.step('a card opens its item, and the top bar link comes back', async () => {
-    await card(mine).locator('a.kairos-card__code').click();
+    await card(mine).locator('a.kairos-card__title').click();
     await page.waitForURL(new RegExp(`/items/${mine}$`));
-    await page.locator('[data-testid="for-me-link"] a, [data-testid="for-me-link"] button').first().click();
+    await page.locator('.cl-appshell__navbar').getByRole('link', { name: 'For me', exact: true }).click();
     await page.waitForURL((url) => url.pathname === '/');
     await expect(card(mine)).toBeVisible();
   });
@@ -142,17 +146,21 @@ test('a person with no work gets the empty For me page', async ({ page }) => {
     'You have no work in Kairos now.',
     { timeout: 30_000 },
   );
+  // KAIROS-T-0834: the items that the person created are behind a link of
+  // the header, and they are closed when the page loads.
   const lane = page.locator('[data-testid="for-me-created"]');
+  const link = page.locator('[data-testid="for-me-created-link"]');
+  await expect(lane).toHaveCount(0);
   if (created > 0) {
-    await expect(lane).toHaveAttribute('data-open', 'false');
+    await expect(link).toContainText(`Created by me · ${created}`);
   } else {
-    await expect(lane).toHaveCount(0);
+    await expect(link).toHaveCount(0);
   }
 });
 
-// KAIROS-T-0804: the lane "Created by me" holds what alice created, also a
-// task in a different lane; it is closed when the page loads, and its
-// header opens and closes it.
+// KAIROS-T-0804: "Created by me" holds what alice created, also a task
+// that is on her board; it is closed when the page loads, and a link of
+// the header opens and closes it (KAIROS-T-0834).
 test('the For me page has a closed lane of the items that alice created', async ({ page }) => {
   const alice = await mintToken();
   const board = await loadBoard(GUI, alice, (b) => b.slug === 'platform-delivery');
@@ -164,15 +172,14 @@ test('the For me page has a closed lane of the items that alice created', async 
   const backlog = await task(alice, board.id, `E2E created backlog ${run}`, []);
 
   await login(page);
+  // KAIROS-T-0834: a link of the header opens and closes the items.
   const lane = page.locator('[data-testid="for-me-created"]');
-  const toggle = lane.locator('[data-testid="lane-toggle"]');
-  await expect(lane).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(lane.locator(`[data-code="${backlog}"]`)).toBeHidden();
+  const toggle = page.locator('[data-testid="for-me-created-link"]').getByRole('button');
+  await expect(toggle).toContainText('Created by me', { timeout: 30_000 });
+  await expect(lane).toHaveCount(0);
 
   await toggle.click();
-  await expect(lane).toHaveAttribute('data-open', 'true');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(lane).toBeVisible();
   await expect(lane.locator(`[data-code="${backlog}"]`)).toBeVisible();
   await expect(lane.locator(`[data-code="${claimed}"]`)).toBeVisible();
   await expect(
@@ -180,5 +187,5 @@ test('the For me page has a closed lane of the items that alice created', async 
   ).toBeVisible();
 
   await toggle.click();
-  await expect(lane).toHaveAttribute('data-open', 'false');
+  await expect(lane).toHaveCount(0);
 });

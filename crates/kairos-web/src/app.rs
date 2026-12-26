@@ -8,15 +8,18 @@
 //! | `/login`        | explicit sign-in     | here       |
 //! | `/callback`     | PKCE redirect target | here       |
 //! | `/`             | For me: the work of the person | T-0490 |
-//! | `/boards`       | board list           | T-0040     |
+//! | `/boards`       | "All teams": the directory, as `/teams` | KAIROS-T-0832 |
 //! | `/boards/:board`| board view           | T-0040     |
 //! | `/items/:code`  | item detail          | T-0041     |
 //! | `/search`       | unified search       | T-0042     |
 //! | `/search/relationships/:code` | relationships explorer | T-0042 |
-//! | `/teams`        | team directory       | T-0067     |
-//! | `/teams/:slug`  | team detail (roster, board, streams) | T-0067 |
+//! | `/teams`        | "All teams": the boards of the organization, then each team | KAIROS-T-0832 |
+//! | `/teams/:slug`  | the About tab of a team (charter, roster, streams) | T-0067, KAIROS-T-0833 |
+//! | `/teams/:slug/board` | goes to the board of the team: its Board tab | KAIROS-T-0833 |
+//! | `/teams/:slug/docs` | the Docs tab of a team | KAIROS-T-0833 |
 //! | `/teams/:slug/standup` | the stand-up of the team | KAIROS-T-0723 |
 //! | `/standup-groups/:id` | an AdHoc stand-up: a saved group of people | KAIROS-T-0764 |
+//! | `/standups` | the stand-ups of the person: teams and groups | KAIROS-T-0839 |
 //! | `/teams/:slug/pages/*path` | one page of the team | T-0086 |
 //! | `/admin`        | admin overview       | T-0043     |
 //! | `/admin/boards` | board list + create/delete | T-0043 |
@@ -38,12 +41,12 @@
 //! *redirects to the issuer* (A-0015 "unauthenticated hits show the login
 //! redirect"), remembering the requested path for after the callback.
 
-use aurora_dark::components::{Button, Group, Loading, Pill, Stack, Text};
+use aurora_dark::components::{Loading, Stack, Text};
 use aurora_dark::frame::{
     AppShell, CenterScreen, SideNav, SideNavGroup, SideNavLink, ToastStack, provide_toaster,
 };
-use aurora_dark::theme::{ThemeToggle, provide_theme};
-use aurora_dark::tokens::{ApiError, token};
+use aurora_dark::theme::provide_theme;
+use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 use leptos_router::components::{Outlet, ParentRoute, Redirect, Route, Router, Routes};
 use leptos_router::hooks::use_location;
@@ -80,15 +83,18 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/callback") view=pages::CallbackPage/>
                 <ParentRoute path=path!("") view=Shell>
                     <Route path=path!("") view=pages::ForMePage/>
-                    <Route path=path!("boards") view=pages::BoardsPage/>
+                    <Route path=path!("boards") view=pages::DirectoryPage/>
                     <Route path=path!("boards/:board") view=pages::BoardPage/>
                     <Route path=path!("items/:code") view=pages::ItemPage/>
                     <Route path=path!("search") view=pages::SearchPage/>
                     <Route path=path!("search/relationships/:code") view=pages::RelationshipsPage/>
-                    <Route path=path!("teams") view=pages::TeamsPage/>
+                    <Route path=path!("teams") view=pages::DirectoryPage/>
                     <Route path=path!("teams/:slug") view=pages::TeamPage/>
+                    <Route path=path!("teams/:slug/board") view=pages::TeamBoardRedirect/>
+                    <Route path=path!("teams/:slug/docs") view=pages::TeamPage/>
                     <Route path=path!("teams/:slug/standup") view=pages::StandupPage/>
                     <Route path=path!("standup-groups/:id") view=pages::StandupGroupPage/>
+                    <Route path=path!("standups") view=pages::StandupsPage/>
                     <Route path=path!("teams/:slug/pages/*path") view=pages::TeamDocPage/>
                     <ParentRoute path=path!("admin") view=pages::AdminPage>
                         <Route path=path!("") view=pages::admin::AdminHomePage/>
@@ -150,6 +156,8 @@ fn Shell() -> impl IntoView {
     // board view derives its capability mirror from it).
     provide_context(whoami);
     pages::provide_code_peek_mode();
+    // KAIROS-T-0837: whether the panels of an item page start open.
+    pages::provide_panels_setting();
     view! {
         <Show when=move || auth.is_authenticated() fallback=GuardFallback>
             <AppShell
@@ -157,33 +165,38 @@ fn Shell() -> impl IntoView {
                     <BrandMark/>
                     <Text bright=true bold=true>"Kairos"</Text>
                 }.into_any())
+                // KAIROS-T-0831: the top bar has the search, the inbox and
+                // the user menu. The settings are in the menu.
                 header=Box::new(move || view! {
-                    <Group justify="end" gap="sm">
+                    <div class="kairos-topbar">
                         <pages::ShellSearchBox/>
-                        <span data-testid="for-me-link">
-                            <Button variant="subtle" size="xs" href="/">"For me"</Button>
-                        </span>
-                        <pages::NotificationBell/>
-                        <WhoamiBadge whoami/>
-                        <pages::CodePeekSetting/>
-                        <ThemeToggle hyper=OFFER_HYPER/>
-                        <LogoutButton/>
-                    </Group>
+                        <div class="kairos-topbar__end">
+                            <pages::NotificationBell/>
+                            <pages::UserMenu whoami/>
+                        </div>
+                    </div>
                 }.into_any())
+                // KAIROS-T-0831: a short, fixed nav. For me, the initiative
+                // and strategy boards, the teams of the person, then the
+                // directory. KAIROS-T-0832: the boards and the teams are
+                // one directory, "All teams".
                 navbar=Box::new(move || view! {
                     <SideNav>
-                        <NavLink href="/boards" label="Boards"/>
-                        <NavLink href="/teams" label="Teams"/>
-                        <NavLink href="/search" label="Search"/>
-                        <NavLink href="/activity" label="Activity"/>
-                        <NavLink href="/agent-keys" label="Agent keys"/>
-                        <pages::admin::AdminNavLink/>
-                        <DocsSitesNavLink whoami/>
+                        <NavLink href="/" label="For me"/>
+                        <pages::LevelBoardsNav/>
+                        // KAIROS-T-0839: the one place that starts a stand-up.
+                        <NavLink href="/standups" label="Stand-ups"/>
                         <MyTeamsNav whoami/>
+                        <NavLink href="/teams" label="All teams"/>
                     </SideNav>
                 }.into_any())
             >
-                <Outlet/>
+                // KAIROS-T-0831: on a narrow screen, content that is wider
+                // than the screen (a board, a table) scrolls in this box,
+                // and the page does not scroll sideways.
+                <div class="kairos-page">
+                    <Outlet/>
+                </div>
             </AppShell>
             <pages::CodePeek/>
         </Show>
@@ -208,8 +221,10 @@ fn MyTeamsNav(whoami: LocalResource<Result<api::Whoami, ApiError>>) -> impl Into
                 <div class="kairos-nav__section">
                     <SideNavGroup label="My teams">
                         {teams.into_iter().map(|team| view! {
+                            // KAIROS-T-0833: the name of a team opens its
+                            // Board tab.
                             <NavLink
-                                href=format!("/teams/{}", team.slug)
+                                href=pages::team_board_href(&team.slug)
                                 label=team.name
                             />
                         }).collect_view()}
@@ -325,22 +340,6 @@ pub(crate) fn docs_sites_path() -> Option<String> {
         .map(|me| format!("/pages/{}/", me.organization.slug))
 }
 
-/// The nav link to the docs sites of the organization (KAIROS-T-0408). The
-/// server renders them: a full page load, not a route of the app.
-#[component]
-fn DocsSitesNavLink(whoami: LocalResource<Result<api::Whoami, ApiError>>) -> impl IntoView {
-    move || {
-        whoami.get().and_then(|result| result.ok()).map(|me| {
-            let href = format!("/pages/{}/", me.organization.slug);
-            view! {
-                <SideNavLink href=href active=Signal::derive(|| false) attr:rel="external">
-                    "Docs sites"
-                </SideNavLink>
-            }
-        })
-    }
-}
-
 /// One left-nav entry: an Aurora `SideNavLink`. Plain anchors are fine:
 /// the leptos router intercepts same-origin clicks. The link is active on
 /// its own path and on each path under it (`aria-current="page"`).
@@ -354,44 +353,6 @@ pub(crate) fn NavLink(#[prop(into)] href: String, #[prop(into)] label: String) -
     });
     view! {
         <SideNavLink href=href active=active>{label}</SideNavLink>
-    }
-}
-
-/// Who am I, which org, which role — the A-0015 whoami display. Follows
-/// the async-view convention (loading → error → value). Consumes the
-/// shell's shared whoami resource.
-#[component]
-fn WhoamiBadge(whoami: LocalResource<Result<api::Whoami, ApiError>>) -> impl IntoView {
-    view! {
-        {move || match whoami.get() {
-            None => view! { <Text dimmed=true size="sm">"…"</Text> }.into_any(),
-            Some(Err(_)) => view! {
-                <Pill color=token::BAD>"whoami unavailable"</Pill>
-            }.into_any(),
-            Some(Ok(me)) => view! {
-                <Group gap="sm">
-                    <Text bright=true size="sm">{me.user.display_name.clone()}</Text>
-                    <Pill color=token::ICE>{me.organization.slug.clone()}</Pill>
-                    <Pill color=token::VIOLET>{me.organization.role.clone()}</Pill>
-                </Group>
-            }.into_any(),
-        }}
-    }
-}
-
-/// Drop the in-memory session; the shell guard (which sees the explicit
-/// sign-out) then redirects to `/login`.
-#[component]
-fn LogoutButton() -> impl IntoView {
-    let auth = use_auth();
-    view! {
-        <Button
-            variant="default"
-            size="xs"
-            on_click=Callback::new(move |_| auth.logout())
-        >
-            "Log out"
-        </Button>
     }
 }
 

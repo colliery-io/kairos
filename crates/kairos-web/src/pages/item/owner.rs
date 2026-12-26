@@ -196,7 +196,7 @@ pub fn OwnerBoardPanel(
     });
 
     view! {
-        <Panel title="Owner board" caption="who can edit">
+        <Panel title="Owner board">
             <Stack gap="sm" attr:data-testid="owner-board">
                 {move || match board.get() {
                     None => view! { <Text size="xs" dimmed=true>"Loading board…"</Text> }.into_any(),
@@ -385,7 +385,7 @@ pub fn ImpactsPanel(
     });
 
     view! {
-        <Panel title="Impacts" caption="the repositories that this item is about">
+        <Panel title="Impacts">
             <Stack gap="sm" attr:data-testid="impacts">
                 {move || links.with(Vec::is_empty).then(|| view! {
                     <Text size="sm" dimmed=true>"This item impacts no repository."</Text>

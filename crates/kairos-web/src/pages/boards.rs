@@ -26,8 +26,8 @@ mod flow;
 pub(crate) mod live;
 
 use aurora_dark::components::{
-    Alert, Anchor, Button, Chip, Empty, ErrorState, Group, Loading, PageHeader, Pill, Select,
-    Stack, Text, TextInput, Textarea,
+    Alert, Anchor, Button, Chip, Empty, ErrorState, Group, Loading, Menu, MenuItem, PageHeader,
+    Pill, Select, Stack, Text, TextInput, Textarea,
 };
 use aurora_dark::frame::{Card, ConfirmDialog, Modal, use_toaster};
 use aurora_dark::tokens::{ApiError, token};
@@ -36,9 +36,12 @@ use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{query_signal_with_options, use_params_map};
 
-use super::copy_link;
+use super::card::{CardAge, CardCode, CardWho};
+use super::item::api::Family;
 use super::item::code_picker::CodePicker;
+use super::level_mark::LevelMark;
 use super::repositories;
+use super::team_tabs::{TabsSource, TeamTab, TeamTabs};
 use crate::auth::use_auth;
 use data::EntityKind;
 use repositories::api::NO_REPOSITORY;
@@ -64,15 +67,6 @@ fn level_color(level: &str) -> &'static str {
         "delivery" => token::TEAL,
         "adr" => token::GOLD,
         _ => token::SKIP,
-    }
-}
-
-fn kind_color(kind: EntityKind) -> &'static str {
-    match kind {
-        EntityKind::Strategy => token::VIOLET,
-        EntityKind::Initiative => token::ICE,
-        EntityKind::Task => token::TEAL,
-        EntityKind::Adr => token::GOLD,
     }
 }
 
@@ -733,7 +727,9 @@ const DROP_BUSY: &str = "This card moves now. Wait for the move to end, then try
 const LEVEL_BANDS: &[(&str, &str)] = &[
     ("strategy", "Strategy"),
     ("initiative", "Initiatives"),
-    ("delivery", "Delivery"),
+    // KAIROS-T-0832: the directory names the teams. A tile of this band is
+    // a team, and it opens the board of the team.
+    ("delivery", "Teams"),
     ("adr", "Decisions"),
 ];
 
@@ -882,13 +878,37 @@ fn band_tiles(groups: Vec<BoardGroup>) -> Vec<(Option<(String, String)>, data::B
         .collect()
 }
 
-/// `/boards` — boards in flight-level bands (strategy above initiatives
-/// above delivery, KAIROS-T-0069/T-0063). Each band is one grid of tiles
-/// that wraps across the page width (KAIROS-T-0319). Each tile names the
-/// team of its board with a link into `/teams/:slug`, or "Organization"
-/// for a board of the organization (COLLIERY-T-0230).
+/// The teams with no delivery board, for the directory: each one still
+/// gets an entry. A team that has a strategy or an initiative board is
+/// not a team of people: the nav has its board. Pure, host-tested.
+fn boardless_teams(
+    teams: &[crate::pages::teams::api::Team],
+    boards: &[data::Board],
+) -> Vec<(String, String)> {
+    teams
+        .iter()
+        .filter(|team| team.delivery_board_id.is_none())
+        .filter(|team| {
+            !boards.iter().any(|board| {
+                board.team_id.as_deref() == Some(team.id.as_str())
+                    && matches!(board.board_level.as_str(), "strategy" | "initiative")
+            })
+        })
+        .map(|team| (team.name.clone(), team.slug.clone()))
+        .collect()
+}
+
+/// "All teams", at `/teams` and at `/boards` (KAIROS-T-0832): one
+/// directory for the boards and the teams. The strategy and initiative
+/// boards come first, then one entry for each team, then the decision
+/// boards (KAIROS-T-0069/T-0063). Each band is one grid of tiles that
+/// wraps across the page width (KAIROS-T-0319).
+///
+/// An entry of a team shows the name of the team and of its board, and it
+/// opens the board: the Board tab of the page of the team (KAIROS-T-0833).
+/// A team with no board opens on its About tab.
 #[component]
-pub fn BoardsPage() -> impl IntoView {
+pub fn DirectoryPage() -> impl IntoView {
     let auth = use_auth();
     let boards = LocalResource::new(move || {
         auth.track_session();
@@ -902,7 +922,7 @@ pub fn BoardsPage() -> impl IntoView {
         crate::pages::teams::api::list_teams(auth)
     });
     view! {
-        <PageHeader title="Boards" sub="kanban per flight level — strategy feeds initiatives feed delivery"/>
+        <PageHeader title="All teams" sub="The boards of the organization, then each team."/>
         {move || match boards.get() {
             None => view! { <Loading label="Loading boards…"/> }.into_any(),
             Some(Err(error)) => view! {
@@ -913,11 +933,13 @@ pub fn BoardsPage() -> impl IntoView {
             }.into_any(),
             Some(Ok(items)) => {
                 let team_list = teams.get().and_then(|r| r.ok()).unwrap_or_default();
+                let boardless = StoredValue::new(boardless_teams(&team_list, &items));
                 let bands = band_models(items, &team_list);
                 view! {
                     <Stack gap="md">
                         {bands.into_iter().map(|band| {
                             let BandModel { level, label, groups } = band;
+                            let is_teams = level == "delivery";
                             view! {
                                 <section class="kairos-board-band">
                                     <Group gap="sm">
@@ -929,6 +951,25 @@ pub fn BoardsPage() -> impl IntoView {
                                     <div class="kairos-board-grid">
                                         {band_tiles(groups).into_iter().map(|(team, board)| {
                                             let href = format!("/boards/{}", board.slug);
+                                            // KAIROS-T-0832: in the band of the
+                                            // teams, the tile is the team. Its
+                                            // name is first, then its board.
+                                            let team_name = team
+                                                .as_ref()
+                                                .filter(|(_, href)| is_teams && !href.is_empty())
+                                                .map(|(name, _)| name.clone());
+                                            let is_team_tile = team_name.is_some();
+                                            let title = team_name.unwrap_or_else(|| board.name.clone());
+                                            // The name of the board shows when it is not the name
+                                            // of the team: the tile does not say a name twice.
+                                            let under = if !is_team_tile {
+                                                Some(board.slug.clone())
+                                            } else if board.name != title {
+                                                Some(board.name.clone())
+                                            } else {
+                                                None
+                                            };
+                                            let team = team.filter(|_| !is_team_tile);
                                             let team_view = team.map(|(team_name, team_href)| {
                                                 if team_href.is_empty() {
                                                     view! {
@@ -950,17 +991,32 @@ pub fn BoardsPage() -> impl IntoView {
                                                     <Card href=href>
                                                         <Stack gap="xs">
                                                             <Group justify="between">
-                                                                <Text bright=true bold=true>{board.name.clone()}</Text>
-                                                                <Pill color=level_color(&board.board_level)>
-                                                                    {board.board_level.clone()}
-                                                                </Pill>
+                                                                <Text bright=true bold=true>{title}</Text>
+                                                                // The band says the level: no pill
+                                                                // on each tile.
                                                             </Group>
-                                                            <Text mono=true dimmed=true size="xs">{board.slug.clone()}</Text>
+                                                            {under.map(|under| view! {
+                                                                <Text mono=!is_team_tile dimmed=true size="xs">{under}</Text>
+                                                            })}
                                                         </Stack>
                                                     </Card>
                                                     {team_view.map(|v| view! {
                                                         <div class="kairos-board-tile__team">{v}</div>
                                                     })}
+                                                </div>
+                                            }
+                                        }).collect_view()}
+                                        // A team with no board: its About tab.
+                                        {(if is_teams { boardless.get_value() } else { Vec::new() }).into_iter().map(|(name, slug)| {
+                                            let href = format!("/teams/{slug}");
+                                            view! {
+                                                <div class="kairos-board-tile">
+                                                    <Card href=href>
+                                                        <Stack gap="xs">
+                                                            <Text bright=true bold=true>{name}</Text>
+                                                            <Text dimmed=true size="xs">"No board"</Text>
+                                                        </Stack>
+                                                    </Card>
                                                 </div>
                                             }
                                         }).collect_view()}
@@ -1056,6 +1112,11 @@ struct CardModel {
     /// Blocked-by/blocks counts — `Some` only with live blocks edges
     /// (KAIROS-T-0091).
     blocks: Option<data::BlocksCounts>,
+    /// The full days in the column (KAIROS-T-0649): the age of the card.
+    days: Option<i64>,
+    /// The board has tasks of more than one repository (KAIROS-T-0830):
+    /// only then does a card name its repository.
+    many_repositories: bool,
     key: CardKey,
 }
 
@@ -1128,6 +1189,18 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             .map(|teams| teams.iter().map(|team| team.slug.clone()).collect())
             .unwrap_or_default()
     };
+    // KAIROS-T-0830: a card names its repository only when the board has
+    // tasks of more than one. The lens filters the cards later, so this
+    // reads the full board.
+    let many_repositories = view
+        .items
+        .columns
+        .iter()
+        .flat_map(|group| group.tasks.iter())
+        .filter_map(|task| task.repository.as_ref().map(|r| r.slug.as_str()))
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+        > 1;
     let card =
         |kind: EntityKind,
          (short_code, version, column_id): (&str, i32, &str),
@@ -1147,8 +1220,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             meta.extend(priority.map(priority_pill));
             // KAIROS-T-0649: the days in the column and the notes count.
             let days = entered.and_then(|at| days_in_column(at, now));
-            meta.extend(days.and_then(days_pill).map(|pill| (pill, token::MUTED)));
-            meta.extend(notes.and_then(notes_pill).map(|pill| (pill, token::MUTED)));
+            // KAIROS-T-0830: the age is on the quiet line of the card, and
+            // the notes count is not on the card.
             let extras = CardExtras {
                 work_class: work_class.as_deref(),
                 repository: repository.as_deref(),
@@ -1182,6 +1255,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 teams,
                 progress,
                 blocks,
+                days,
+                many_repositories,
                 meta,
             }
         };
@@ -1211,11 +1286,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             let column_id = group.column.id.as_str();
             let mut cards: Vec<CardModel> = Vec::new();
             cards.extend(group.strategies.iter().map(|item| {
-                // KAIROS-T-0411: the owner, as a pill.
-                let meta = data::owner_pill(item.owner.as_ref())
-                    .map(|pill| (pill, token::TEAL))
-                    .into_iter()
-                    .collect();
+                // KAIROS-T-0830: the owner is the initials on the card.
+                let meta = Vec::new();
                 card(
                     EntityKind::Strategy,
                     (&item.short_code, item.version, column_id),
@@ -1236,10 +1308,6 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 if item.is_bucket {
                     let bucket = item.bucket_type.clone().unwrap_or_default();
                     meta.push((format!("bucket · {bucket}"), token::GOLD));
-                }
-                // KAIROS-T-0411: the owner, as a pill.
-                if let Some(pill) = data::owner_pill(item.owner.as_ref()) {
-                    meta.push((pill, token::TEAL));
                 }
                 // KAIROS-T-0779: the size, shaded by the setting of the board.
                 if let Some(pill) = data::size_pill(
@@ -1840,6 +1908,15 @@ fn BoardBody(
     let is_delivery = board.board_level == "delivery";
     let board_id = StoredValue::new(board.id.clone());
     let team_id = StoredValue::new(board.team_id.clone());
+    // KAIROS-T-0833: the board is the Board tab of the page of its team.
+    // An ADR board is not a tab: the Docs tab of the team has the ADRs.
+    let tabs_source = StoredValue::new((!is_adr).then(|| board.team_id.clone()).flatten().map(
+        |team_id| TabsSource::Board {
+            team_id,
+            board_slug: board.slug.clone(),
+            delivery: is_delivery,
+        },
+    ));
 
     // The one in-flight drag (KAIROS-T-0064); columns read it to decide
     // whether they are legal drop targets.
@@ -2091,6 +2168,14 @@ fn BoardBody(
     });
     // KAIROS-T-0582: one WIP chip for each column. The first open lane
     // shows the chips; the other lanes do not repeat them.
+    // KAIROS-T-0845: the board decides the narrow columns over all its
+    // lanes, so the columns of the lanes stay in line. While a drag is in
+    // flight the widths stay, so a drop target does not move.
+    let narrow = Memo::new(move |prev: Option<&Vec<String>>| match prev {
+        Some(prev) if drag.with(Option::is_some) => prev.clone(),
+        _ => columns.with(|columns| narrow_columns(columns)),
+    });
+    provide_context(NarrowColumns(narrow));
     provide_context(WipLane(Memo::new(move |_| {
         shown_lanes.with(|ids| wip_lane(ids, |id| lane_collapse.is_collapsed(id)))
     })));
@@ -2154,38 +2239,8 @@ fn BoardBody(
                         }.into_any()),
                         None => None,
                     }}
-                    {move || (documents_offered.get() && powers.get().documents).then(|| view! {
-                        <Button variant="default" size="xs" on_click=Callback::new(move |_| doc_open.set(true))>
-                            "New document"
-                        </Button>
-                    })}
-                    // KAIROS-T-0724: the stand-up of the team of a delivery
-                    // board, for each reader.
-                    {is_delivery.then(|| team_id.get_value()).flatten().map(|team| view! {
-                        <Button variant="default" size="xs"
-                            href=super::standup::standup_href(&team)>
-                            "Stand-up"
-                        </Button>
-                    })}
-                    // KAIROS-T-0372: the flow metrics, for each reader.
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| flow_open.update(|open| *open = !*open))>
-                        {move || if flow_open.get() { "Hide flow" } else { "Flow" }}
-                    </Button>
-                    // KAIROS-T-0776: select tasks and move them to another
-                    // board in one step (`manage_tasks`).
-                    {move || (is_delivery && powers.get().create).then(|| view! {
-                        <Button variant="default" size="xs"
-                            attr:data-testid="select-tasks"
-                            on_click=Callback::new(move |_| {
-                                selection.on.update(|on| *on = !*on);
-                                if !selection.on.get_untracked() {
-                                    selection.picked.set(Default::default());
-                                }
-                            })>
-                            {move || if selection.on.get() { "Done selecting" } else { "Select" }}
-                        </Button>
-                    })}
+                    // KAIROS-T-0776: while the person selects tasks, the
+                    // actions of the selection are in the header.
                     {move || (is_delivery && selection.on.get()).then(|| view! {
                         <Button variant="default" size="xs"
                             attr:data-testid="select-all-tasks"
@@ -2208,28 +2263,63 @@ fn BoardBody(
                             on_click=Callback::new(move |_| move_open.set(true))>
                             {move || format!("Move {} to a board", picked_count.get())}
                         </Button>
-                    })}
-                    // KAIROS-T-0363: only for a person who may archive each
-                    // task of the board (`manage_tasks`).
-                    {move || (is_delivery && powers.get().create).then(|| view! {
                         <Button variant="default" size="xs"
-                            disabled=Signal::derive(move || completed.get() == 0)
-                            on_click=Callback::new(move |_| archive_open.set(true))>
-                            "Archive completed"
+                            attr:data-testid="select-tasks"
+                            on_click=Callback::new(move |_| {
+                                selection.on.set(false);
+                                selection.picked.set(Default::default());
+                            })>
+                            "Done selecting"
                         </Button>
                     })}
-                    // KAIROS-T-0412: the members and grants of the board,
-                    // for a person who may manage them.
-                    {move || powers.get().members.then(|| view! {
-                        <Anchor href=members_href.get_value()
-                            attr:data-testid="board-members-link">
-                            "Members"
-                        </Anchor>
-                    })}
+                    // KAIROS-T-0833: one primary button; the other actions
+                    // of the board are in the More menu.
+                    <span data-testid="board-more">
+                        <Menu label="More" align="end">
+                            {move || (documents_offered.get() && powers.get().documents).then(|| view! {
+                                <MenuItem on_click=Callback::new(move |_| doc_open.set(true))>
+                                    "New document"
+                                </MenuItem>
+                            })}
+                            // KAIROS-T-0372: the flow metrics, for each reader.
+                            <MenuItem on_click=Callback::new(move |_| flow_open.update(|open| *open = !*open))>
+                                {move || if flow_open.get() { "Hide flow" } else { "Flow" }}
+                            </MenuItem>
+                            // KAIROS-T-0776: select tasks and move them to
+                            // another board in one step (`manage_tasks`).
+                            {move || (is_delivery && powers.get().create && !selection.on.get()).then(|| view! {
+                                <MenuItem
+                                    attr:data-testid="select-tasks"
+                                    on_click=Callback::new(move |_| selection.on.set(true))>
+                                    "Select"
+                                </MenuItem>
+                            })}
+                            // KAIROS-T-0363: only for a person who may archive
+                            // each task of the board (`manage_tasks`).
+                            {move || (is_delivery && powers.get().create).then(|| view! {
+                                <MenuItem
+                                    disabled=Signal::derive(move || completed.get() == 0)
+                                    on_click=Callback::new(move |_| archive_open.set(true))>
+                                    "Archive completed"
+                                </MenuItem>
+                            })}
+                            // KAIROS-T-0412: the members and grants of the
+                            // board, for a person who may manage them.
+                            {move || powers.get().members.then(|| view! {
+                                <MenuItem href=members_href.get_value()
+                                    attr:data-testid="board-members-link">
+                                    "Members"
+                                </MenuItem>
+                            })}
+                        </Menu>
+                    </span>
                 </Group>
             }.into_any());
             view! { <PageHeader title sub right=header_right/> }
         }}
+        {tabs_source.get_value().map(|source| view! {
+            <TeamTabs source active=TeamTab::Board/>
+        })}
         {move || flow_open.get().then(|| view! {
             <flow::FlowPanel board=flow_board.get_value()/>
         })}
@@ -2279,155 +2369,159 @@ fn BoardBody(
                 </div>
             }
         })}
-        {move || (is_delivery && lens_shown.get()).then(|| view! {
-            <div class="kairos-board__lens" data-testid="repo-lens">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Repository"</Text>
-                    <For
-                        each=move || board_repos.get()
-                        key=|slug| slug.clone()
-                        children=move |slug: String| {
-                            let on_slug = slug.clone();
-                            let is_on = Memo::new(move |_| selected_repos.with(|s| s.contains(&slug)));
-                            let label = on_slug.clone();
-                            let attr = on_slug.clone();
-                            view! {
-                                <Chip
-                                    label
-                                    active=is_on
-                                    on_click=Callback::new(move |_| toggle_repo(on_slug.clone()))
-                                    attr:data-repo=attr
-                                />
-                            }
-                        }
-                    />
-                    {move || group_toggle_shown.get().then(|| view! {
-                        <Chip
-                            label="Group by repository"
-                            active=group_by_repo
-                            on_click=Callback::new(move |_| {
-                                let on = !group_by_repo.get_untracked();
-                                if on {
-                                    set_by_owner_query.set(None);
+        // KAIROS-T-0833: one toolbar. The filter groups sit on one line and
+        // wrap when the page is narrow.
+        <div class="kairos-board__toolbar" data-testid="board-toolbar">
+            {move || (is_delivery && lens_shown.get()).then(|| view! {
+                <div class="kairos-board__lens" data-testid="repo-lens">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Repository"</Text>
+                        <For
+                            each=move || board_repos.get()
+                            key=|slug| slug.clone()
+                            children=move |slug: String| {
+                                let on_slug = slug.clone();
+                                let is_on = Memo::new(move |_| selected_repos.with(|s| s.contains(&slug)));
+                                let label = on_slug.clone();
+                                let attr = on_slug.clone();
+                                view! {
+                                    <Chip
+                                        label
+                                        active=is_on
+                                        on_click=Callback::new(move |_| toggle_repo(on_slug.clone()))
+                                        attr:data-repo=attr
+                                    />
                                 }
-                                set_by_repo_query.set(on.then(|| "1".to_string()))
-                            })
-                            attr:data-testid="group-by-repo"
-                        />
-                    })}
-                    {move || lens_active.get().then(|| view! {
-                        <Button
-                            variant="subtle"
-                            size="xs"
-                            on_click=Callback::new(move |_| clear_lens())
-                            attr:data-testid="clear-repo-lens"
-                        >
-                            "Clear"
-                        </Button>
-                    })}
-                </Group>
-            </div>
-        })}
-        // KAIROS-T-0416: the owner grouping, on each level but ADR.
-        {owner_offered.then(|| view! {
-            <div class="kairos-board__lens" data-testid="owner-lens">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Lanes"</Text>
-                    <Chip
-                        label="Group by owner"
-                        active=group_by_owner
-                        on_click=Callback::new(move |_| {
-                            let on = !group_by_owner.get_untracked();
-                            if on {
-                                set_by_repo_query.set(None);
                             }
-                            set_by_owner_query.set(on.then(|| "1".to_string()))
-                        })
-                        attr:data-testid="group-by-owner"
-                    />
-                </Group>
-            </div>
-        })}
-        {move || (team_filter_offered && (!board_teams.with(Vec::is_empty)
-            || team_selection.get() != TeamSelection::All)).then(|| view! {
-            <div class="kairos-board__lens" data-testid="team-filter">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Team"</Text>
-                    <For
-                        each=move || board_teams.get()
-                        key=|slug| slug.clone()
-                        children=move |slug: String| {
-                            let choice = slug.clone();
-                            let is_on = Memo::new(move |_| {
-                                team_selection.with(|t| *t == TeamSelection::Team(slug.clone()))
-                            });
-                            let label = choice.clone();
-                            let attr = choice.clone();
+                        />
+                        {move || group_toggle_shown.get().then(|| view! {
+                            <Chip
+                                label="Group by repository"
+                                active=group_by_repo
+                                on_click=Callback::new(move |_| {
+                                    let on = !group_by_repo.get_untracked();
+                                    if on {
+                                        set_by_owner_query.set(None);
+                                    }
+                                    set_by_repo_query.set(on.then(|| "1".to_string()))
+                                })
+                                attr:data-testid="group-by-repo"
+                            />
+                        })}
+                        {move || lens_active.get().then(|| view! {
+                            <Button
+                                variant="subtle"
+                                size="xs"
+                                on_click=Callback::new(move |_| clear_lens())
+                                attr:data-testid="clear-repo-lens"
+                            >
+                                "Clear"
+                            </Button>
+                        })}
+                    </Group>
+                </div>
+            })}
+            // KAIROS-T-0416: the owner grouping, on each level but ADR.
+            {owner_offered.then(|| view! {
+                <div class="kairos-board__lens" data-testid="owner-lens">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Lanes"</Text>
+                        <Chip
+                            label="Group by owner"
+                            active=group_by_owner
+                            on_click=Callback::new(move |_| {
+                                let on = !group_by_owner.get_untracked();
+                                if on {
+                                    set_by_repo_query.set(None);
+                                }
+                                set_by_owner_query.set(on.then(|| "1".to_string()))
+                            })
+                            attr:data-testid="group-by-owner"
+                        />
+                    </Group>
+                </div>
+            })}
+            {move || (team_filter_offered && (!board_teams.with(Vec::is_empty)
+                || team_selection.get() != TeamSelection::All)).then(|| view! {
+                <div class="kairos-board__lens" data-testid="team-filter">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Team"</Text>
+                        <For
+                            each=move || board_teams.get()
+                            key=|slug| slug.clone()
+                            children=move |slug: String| {
+                                let choice = slug.clone();
+                                let is_on = Memo::new(move |_| {
+                                    team_selection.with(|t| *t == TeamSelection::Team(slug.clone()))
+                                });
+                                let label = choice.clone();
+                                let attr = choice.clone();
+                                view! {
+                                    <Chip
+                                        label
+                                        active=is_on
+                                        on_click=Callback::new(move |_| select_team(TeamSelection::Team(choice.clone())))
+                                        attr:data-team=attr
+                                    />
+                                }
+                            }
+                        />
+                        {
+                            let is_on = Memo::new(move |_| team_selection.get() == TeamSelection::NoTeam);
                             view! {
                                 <Chip
-                                    label
+                                    label="No team"
                                     active=is_on
-                                    on_click=Callback::new(move |_| select_team(TeamSelection::Team(choice.clone())))
-                                    attr:data-team=attr
+                                    on_click=Callback::new(move |_| select_team(TeamSelection::NoTeam))
+                                    attr:data-testid="no-team"
                                 />
                             }
                         }
-                    />
-                    {
-                        let is_on = Memo::new(move |_| team_selection.get() == TeamSelection::NoTeam);
-                        view! {
+                        {move || (team_selection.get() != TeamSelection::All).then(|| view! {
+                            <Button
+                                variant="subtle"
+                                size="xs"
+                                on_click=Callback::new(move |_| select_team(TeamSelection::All))
+                                attr:data-testid="clear-team-filter"
+                            >
+                                "Clear"
+                            </Button>
+                        })}
+                    </Group>
+                </div>
+            })}
+            // KAIROS-T-0582: the card filters.
+            {move || ((mine_offered && me.with(Option::is_some)) || done_offered.get()
+                || hide_done_on.get()).then(|| view! {
+                <div class="kairos-board__lens" data-testid="card-filters">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Cards"</Text>
+                        {move || (mine_offered && me.with(Option::is_some)).then(|| view! {
                             <Chip
-                                label="No team"
-                                active=is_on
-                                on_click=Callback::new(move |_| select_team(TeamSelection::NoTeam))
-                                attr:data-testid="no-team"
+                                label="Mine"
+                                active=mine_on
+                                on_click=Callback::new(move |_| {
+                                    let on = !mine_on.get_untracked();
+                                    set_mine_query.set(on.then(|| "1".to_string()))
+                                })
+                                attr:data-testid="filter-mine"
                             />
-                        }
-                    }
-                    {move || (team_selection.get() != TeamSelection::All).then(|| view! {
-                        <Button
-                            variant="subtle"
-                            size="xs"
-                            on_click=Callback::new(move |_| select_team(TeamSelection::All))
-                            attr:data-testid="clear-team-filter"
-                        >
-                            "Clear"
-                        </Button>
-                    })}
-                </Group>
-            </div>
-        })}
-        // KAIROS-T-0582: the card filters.
-        {move || ((mine_offered && me.with(Option::is_some)) || done_offered.get()
-            || hide_done_on.get()).then(|| view! {
-            <div class="kairos-board__lens" data-testid="card-filters">
-                <Group gap="xs" wrap=true>
-                    <Text dimmed=true size="xs">"Cards"</Text>
-                    {move || (mine_offered && me.with(Option::is_some)).then(|| view! {
-                        <Chip
-                            label="Mine"
-                            active=mine_on
-                            on_click=Callback::new(move |_| {
-                                let on = !mine_on.get_untracked();
-                                set_mine_query.set(on.then(|| "1".to_string()))
-                            })
-                            attr:data-testid="filter-mine"
-                        />
-                    })}
-                    {move || (done_offered.get() || hide_done_on.get()).then(|| view! {
-                        <Chip
-                            label="Hide done"
-                            active=hide_done_on
-                            on_click=Callback::new(move |_| {
-                                let on = !hide_done_on.get_untracked();
-                                set_hide_done_query.set(on.then(|| "1".to_string()))
-                            })
-                            attr:data-testid="filter-hide-done"
-                        />
-                    })}
-                </Group>
-            </div>
-        })}
+                        })}
+                        {move || (done_offered.get() || hide_done_on.get()).then(|| view! {
+                            <Chip
+                                label="Hide done"
+                                active=hide_done_on
+                                on_click=Callback::new(move |_| {
+                                    let on = !hide_done_on.get_untracked();
+                                    set_hide_done_query.set(on.then(|| "1".to_string()))
+                                })
+                                attr:data-testid="filter-hide-done"
+                            />
+                        })}
+                    </Group>
+                </div>
+            })}
+        </div>
         {
             // KAIROS-T-0077: delivery boards split into Support (on top,
             // the expedite convention) and Planned lanes — the lane is a
@@ -2445,7 +2539,7 @@ fn BoardBody(
             // It knows the number of columns, so a lane is as wide as its
             // columns at their readable floor (app.css).
             let lanes_style =
-                move || format!("--kairos-columns: {}", columns.with(Vec::len).max(1));
+                move || lanes_vars(columns.with(Vec::len).max(1), narrow.with(Vec::len));
             let owner_view = move || view! {
                 <For
                     each=move || owner_lane_list.get()
@@ -2804,7 +2898,7 @@ fn lane_counts(
     columns: &[ColumnModel],
     lane: Option<&str>,
     group: &GroupLane,
-) -> Vec<(String, usize)> {
+) -> Vec<(String, String, usize)> {
     columns
         .iter()
         .map(|column| {
@@ -2813,7 +2907,7 @@ fn lane_counts(
                 .iter()
                 .filter(|card| lane_admits(card, lane, group))
                 .count();
-            (column.name.clone(), count)
+            (column.id.clone(), column.name.clone(), count)
         })
         .collect()
 }
@@ -2947,6 +3041,33 @@ fn wip_lane(shown: &[String], collapsed: impl Fn(&str) -> bool) -> Option<String
 #[derive(Clone, Copy)]
 struct WipLane(Memo<Option<String>>);
 
+/// The narrow columns of the board, by id (KAIROS-T-0845).
+#[derive(Clone, Copy)]
+struct NarrowColumns(Memo<Vec<String>>);
+
+/// The columns that the board shows narrow (KAIROS-T-0845, KAIROS-D-0024:
+/// empty is closed): a column with no card in any lane. A done column
+/// that holds cards that the board did not read stays wide. When each
+/// column is empty, none is narrow. Pure, host-tested.
+fn narrow_columns(columns: &[ColumnModel]) -> Vec<String> {
+    let empty = |column: &&ColumnModel| {
+        column.cards.is_empty() && !(column.is_done && column.item_count > 0)
+    };
+    let narrow: Vec<String> = columns.iter().filter(empty).map(|c| c.id.clone()).collect();
+    if narrow.len() == columns.len() {
+        return Vec::new();
+    }
+    narrow
+}
+
+/// The style of the container of the lanes: the count of the wide and of
+/// the narrow columns, for the least width of a lane (`app.css`). Pure,
+/// host-tested.
+fn lanes_vars(columns: usize, narrow: usize) -> String {
+    let wide = columns.saturating_sub(narrow);
+    format!("--kairos-columns: {wide}; --kairos-narrow-columns: {narrow}")
+}
+
 /// The note of a column that refuses the drag: the board has no
 /// transition from the column of the card (`source_name`) to this column.
 /// `None` for the column of the card and for an allowed target.
@@ -2996,24 +3117,6 @@ fn days_text(days: u32) -> String {
         "1 day".to_string()
     } else {
         format!("{days} days")
-    }
-}
-
-/// The pill of the days in the column: `None` before the first full day.
-/// Pure, host-tested.
-fn days_pill(days: i64) -> Option<String> {
-    u32::try_from(days)
-        .ok()
-        .filter(|days| *days >= 1)
-        .map(|days| format!("{} in column", days_text(days)))
-}
-
-/// The pill of the notes count: `None` for no notes. Pure, host-tested.
-fn notes_pill(count: i64) -> Option<String> {
-    match count {
-        ..=0 => None,
-        1 => Some("1 note".to_string()),
-        n => Some(format!("{n} notes")),
     }
 }
 
@@ -3375,10 +3478,16 @@ fn LaneSummary(
     columns: Memo<Vec<ColumnModel>>,
 ) -> impl IntoView {
     let counts = Memo::new(move |_| columns.with(|columns| lane_counts(columns, lane, &group)));
+    let narrow = use_context::<NarrowColumns>();
+    let is_narrow = move |id: &str| {
+        narrow.is_some_and(|n| n.0.with(|ids| ids.iter().any(|narrow| narrow == id)))
+    };
     view! {
         <div class="kairos-board__summary" data-testid="lane-summary">
-            {move || counts.get().into_iter().map(|(name, count)| { let column = name.clone(); view! {
-                <div class="kairos-board__summary-cell" data-column=column>
+            {move || counts.get().into_iter().map(|(id, name, count)| { let column = name.clone(); view! {
+                <div class="kairos-board__summary-cell"
+                    class:kairos-board__column--narrow=is_narrow(&id)
+                    data-column=column>
                     <Text dimmed=true size="xs">{name}</Text>
                     <span class="kairos-board__summary-count" data-testid="lane-summary-count">
                         {count.to_string()}
@@ -3494,6 +3603,13 @@ fn LaneColumns(
                             })
                         })
                     });
+                    // KAIROS-T-0845: the column is narrow when it has no
+                    // card in any lane of the board.
+                    let narrow_id = id.clone();
+                    let narrow = use_context::<NarrowColumns>();
+                    let is_narrow = Memo::new(move |_| {
+                        narrow.is_some_and(|n| n.0.with(|ids| ids.contains(&narrow_id)))
+                    });
                     // Per-handler copies of this column's id (drop target).
                     let class_id = id.clone();
                     let over_id = id.clone();
@@ -3503,6 +3619,7 @@ fn LaneColumns(
                     view! {
                         <section
                             class="kairos-board__column"
+                            class:kairos-board__column--narrow=move || is_narrow.get()
                             class:kairos-board__column--droppable=move || {
                                 drag.with(|d| {
                                     d.as_ref()
@@ -3580,17 +3697,18 @@ fn LaneColumns(
                                         </Button>
                                     })
                                 }}
-                                {move || refusal.get().map(|note| view! {
-                                    <span class="kairos-board__refusal" data-testid="no-transition">
+                                {move || refusal.get().map(|note| { let title = note.clone(); view! {
+                                    <span class="kairos-board__refusal" data-testid="no-transition"
+                                        title=title>
                                         <Text dimmed=true size="xs">{note}</Text>
                                     </span>
-                                })}
+                                }})}
                             </header>
                             // KAIROS-T-0328: the cards of a column scroll on
                             // their own; the column head stays in view.
                             <div class="kairos-board__cards">
                             <Stack gap="xs">
-                                {move || ((lane != Some(LANE_SUPPORT)) && cards.with(Vec::is_empty)).then(|| view! {
+                                {move || ((lane != Some(LANE_SUPPORT)) && cards.with(Vec::is_empty) && !is_narrow.get()).then(|| view! {
                                     <Text dimmed=true size="xs">"No items in this column."</Text>
                                 })}
                                 {move || {
@@ -3614,13 +3732,17 @@ fn LaneColumns(
                                     children=move |card: CardModel| {
                                         let CardModel {
                                             kind, short_code, title, meta, work_class,
-                                            repository, claim, state, owner, teams, progress, blocks, key: _,
+                                            repository, claim, state, owner, teams, progress, blocks,
+                                            days, many_repositories, key: _,
                                         } = card;
+                                        let owner_name = owner.as_ref().map(|owner| owner.display_name.clone());
                                         let owner = owner.map(|owner| owner.user_id);
+                                        // KAIROS-T-0830: one repository on the board: the page gives it.
+                                        let repository = repository.filter(|_| many_repositories);
                                         view! {
                                             <ItemCard
                                                 kind short_code title meta work_class repository
-                                                claim state owner teams progress blocks
+                                                claim state owner owner_name days teams progress blocks
                                                 targets=targets_for_cards.get_value()
                                                 source_column=column_for_cards.get_value()
                                                 drag powers
@@ -3773,6 +3895,16 @@ fn MoveTasksDialog(
 // Cards
 // ---------------------------------------------------------------------------
 
+/// The flight level of a card, for its square.
+fn family_of(kind: EntityKind) -> Family {
+    match kind {
+        EntityKind::Strategy => Family::Strategy,
+        EntityKind::Initiative => Family::Initiative,
+        EntityKind::Task => Family::Task,
+        EntityKind::Adr => Family::Adr,
+    }
+}
+
 /// The text of the claim chip of a card (KAIROS-T-0359): the name of the
 /// person, and "(agent)" when the agent of the person made the claim.
 fn claim_label(claim: &data::TaskClaim) -> String {
@@ -3812,8 +3944,11 @@ fn state_title(state: &data::TaskState) -> String {
     )
 }
 
-/// One board card: short code (the detail link, KAIROS-T-0076) with its
-/// copy-link button, plain-text title, type, key metadata, and
+/// One board card (KAIROS-T-0830, KAIROS-D-0024): the title (the link to
+/// the item), then one quiet line: the flight-level square, the code (a
+/// click copies it), who has the item, its age in the column, and the
+/// repository and the teams when the board does not give them. Then the
+/// pills of what needs attention, and
 /// drag-and-drop between columns (KAIROS-T-0064 — draggable only when the
 /// board allows moves from here). The keyboard-accessible transition path
 /// is the item detail page's move control (KAIROS-T-0075).
@@ -3838,8 +3973,13 @@ fn ItemCard(
     /// The user id of the owner of the card (KAIROS-T-0416), carried into
     /// the drag so an owner lane can refuse a drop.
     owner: Option<String>,
-    /// The teams of a strategy or an initiative (KAIROS-T-0322) — one pill
-    /// each; none for an item with no team.
+    /// The name of the owner of a strategy or an initiative: the initials
+    /// on the card. A task shows its claimant.
+    owner_name: Option<String>,
+    /// The full days in the column: the age on the card.
+    days: Option<i64>,
+    /// The teams of a strategy or an initiative (KAIROS-T-0322) — one
+    /// quiet word each; none for an item with no team.
     teams: Vec<String>,
     /// Children rollup badge (KAIROS-T-0080) — renders only when `Some`.
     progress: Option<data::ProgressCounts>,
@@ -3859,9 +3999,22 @@ fn ItemCard(
     powers: Signal<BoardPowers>,
 ) -> impl IntoView {
     let href = format!("/items/{short_code}");
-    let code_text = short_code.clone();
     let graph_code = short_code.clone();
     let code_for_copy = short_code.clone();
+    // The live state goes to the hover text of the title (KAIROS-T-0830):
+    // the card has one quiet line.
+    let state_tip = state
+        .as_ref()
+        .and_then(|s| state_label(s).map(|label| format!("{label} — {}", state_title(s))))
+        .unwrap_or_default();
+    let who = match (&claim, owner_name) {
+        (Some(claim), _) => Some((claim.display_name.clone(), claim_title(claim))),
+        (None, Some(name)) => {
+            let tip = format!("{name} is the owner.");
+            Some((name, tip))
+        }
+        (None, None) => None,
+    };
     let code_for_drag = short_code.clone();
     let code_for_pick = StoredValue::new(short_code.clone());
     let code_for_class = short_code;
@@ -3902,76 +4055,56 @@ fn ItemCard(
             }
             on:dragend=move |_| drag.set(None)
         >
-            <Group justify="between" wrap=true>
-                <Group gap="xs">
-                    // KAIROS-T-0776: the pick of a task in the select mode.
-                    {move || {
-                        let selection = use_context::<TaskSelection>()?;
-                        (kind == EntityKind::Task && selection.on.get()).then(|| view! {
-                            <input
-                                type="checkbox"
-                                class="kairos-card__pick"
-                                data-testid="pick-task"
-                                prop:checked=move || {
-                                    selection.picked.with(|p| code_for_pick.with_value(|c| p.contains(c)))
-                                }
-                                on:change=move |_| {
-                                    let code = code_for_pick.get_value();
-                                    selection.picked.update(|p| {
-                                        if !p.remove(&code) {
-                                            p.insert(code);
-                                        }
-                                    });
-                                }
-                            />
-                        })
-                    }}
-                    // The identifier IS the detail link (KAIROS-T-0076);
-                    // `cl-mono` keeps the code scrapeable and mono-set.
-                    <a class="cl-mono kairos-card__code" href=href>
-                        {code_text}
-                    </a>
-                    <copy_link::CopyLinkButton code=code_for_copy/>
-                </Group>
-                <Group gap="xs" wrap=true>
-                    {repository.map(|slug| {
-                        let attr = slug.clone();
-                        view! {
-                            <span class="kairos-card__repo" data-repo=attr>
-                                <Pill color=token::ICE>{slug}</Pill>
-                            </span>
-                        }
-                    })}
-                    {claim.map(|claim| {
-                        let label = claim_label(&claim);
-                        let tip = claim_title(&claim);
-                        let attr = claim.display_name;
-                        view! {
-                            <span class="kairos-card__claim" data-claim=attr title=tip>
-                                <Pill color=token::OK>{label}</Pill>
-                            </span>
-                        }
-                    })}
-                    {teams.into_iter().map(|slug| {
-                        let attr = slug.clone();
-                        view! {
-                            <span class="kairos-card__team" data-team=attr>
-                                <Pill color=token::TEAL>{slug}</Pill>
-                            </span>
-                        }
-                    }).collect_view()}
-                    <Pill color=kind_color(kind)>{kind.label()}</Pill>
-                </Group>
-            </Group>
-            <span class="kairos-card__title">{title}</span>
-            {state.as_ref().and_then(|s| state_label(s).map(|label| (label, s))).map(|(label, s)| {
-                let tip = state_title(s);
-                view! {
-                    <span class="kairos-card__state" data-testid="card-state" title=tip>
-                        <Text size="xs" dimmed=true>{label}</Text>
-                    </span>
-                }
-            })}
+            // The title is first, and it is the link to the item. It does
+            // not start a drag of its own: the card is the thing that moves.
+            <a class="kairos-card__title" href=href draggable="false" title=state_tip>{title}</a>
+            <div class="kairos-card__line">
+                // KAIROS-T-0776: the pick of a task in the select mode.
+                {move || {
+                    let selection = use_context::<TaskSelection>()?;
+                    (kind == EntityKind::Task && selection.on.get()).then(|| view! {
+                        <input
+                            type="checkbox"
+                            class="kairos-card__pick"
+                            data-testid="pick-task"
+                            prop:checked=move || {
+                                selection.picked.with(|p| code_for_pick.with_value(|c| p.contains(c)))
+                            }
+                            on:change=move |_| {
+                                let code = code_for_pick.get_value();
+                                selection.picked.update(|p| {
+                                    if !p.remove(&code) {
+                                        p.insert(code);
+                                    }
+                                });
+                            }
+                        />
+                    })
+                }}
+                <LevelMark family=family_of(kind)/>
+                <CardCode code=code_for_copy short=true/>
+                {who.map(|(name, tip)| {
+                    let attr = name.clone();
+                    view! {
+                        <span class="kairos-card__claim" data-claim=attr>
+                            <CardWho name tip/>
+                        </span>
+                    }
+                })}
+                {days.map(|days| view! { <CardAge days/> })}
+                {repository.map(|slug| {
+                    let attr = slug.clone();
+                    view! {
+                        <span class="kairos-card__repo" data-repo=attr title="repository">{slug}</span>
+                    }
+                })}
+                {teams.into_iter().map(|slug| {
+                    let attr = slug.clone();
+                    view! {
+                        <span class="kairos-card__team" data-team=attr title="team">{slug}</span>
+                    }
+                }).collect_view()}
+            </div>
             {(!meta.is_empty()).then(|| view! {
                 <Group gap="xs" wrap=true>
                     {meta.into_iter().map(|(label, color)| view! {
@@ -4586,6 +4719,27 @@ mod tests {
             delivery_board_id: None,
             site_enabled: true,
         }
+    }
+
+    /// KAIROS-T-0832: a team with no board has an entry; the team of a
+    /// strategy or an initiative board has none.
+    #[test]
+    fn a_team_with_no_board_has_an_entry_and_the_team_of_a_level_board_has_none() {
+        let mut with_board = team("t1", "platform");
+        with_board.delivery_board_id = Some("b1".to_string());
+        let teams = vec![
+            with_board,
+            team("t2", "guild"),
+            team("t3", "initiative-initiatives"),
+        ];
+        let boards = vec![
+            board("platform-delivery", "delivery", Some("t1")),
+            board("initiatives", "initiative", Some("t3")),
+        ];
+        assert_eq!(
+            boardless_teams(&teams, &boards),
+            vec![("guild".to_string(), "guild".to_string())]
+        );
     }
 
     /// The headings of one band, in order.
@@ -5566,6 +5720,8 @@ mod tests {
             short_code: "X-1".into(),
             title: "x".into(),
             meta: Vec::new(),
+            days: None,
+            many_repositories: false,
             work_class: None,
             repository: repository.map(str::to_string),
             claim: None,
@@ -6126,6 +6282,12 @@ mod tests {
         let mut active = column_of(vec![planned(Some("api"))]);
         active.name = "Active".into();
         let columns = vec![todo, active];
+        let lane_counts = |columns: &[ColumnModel], lane: Option<&str>, group: &GroupLane| {
+            lane_counts(columns, lane, group)
+                .into_iter()
+                .map(|(_, name, count)| (name, count))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(
             lane_counts(&columns, Some(LANE_PLANNED), &GroupLane::Any),
             vec![("Todo".to_string(), 2), ("Active".to_string(), 1)]
@@ -6156,6 +6318,50 @@ mod tests {
             );
             assert_eq!(counted[0].1, shown);
         }
+    }
+
+    /// KAIROS-T-0845: a column with no card in any lane is narrow.
+    #[test]
+    fn a_column_with_no_card_in_any_lane_is_narrow() {
+        let named = |id: &str, cards: Vec<CardModel>| {
+            let mut column = column_of(cards);
+            column.id = id.into();
+            column
+        };
+        let support = CardModel {
+            work_class: Some(LANE_SUPPORT.into()),
+            ..card(EntityKind::Task, None)
+        };
+        // A card in one lane keeps the column wide in each lane.
+        let columns = vec![
+            named("backlog", vec![card(EntityKind::Task, None)]),
+            named("todo", vec![]),
+            named("active", vec![support]),
+            named("blocked", vec![]),
+        ];
+        assert_eq!(narrow_columns(&columns), vec!["todo", "blocked"]);
+        // A done column with cards that the board did not read stays wide.
+        let mut done = named("done", vec![]);
+        done.is_done = true;
+        done.item_count = 4;
+        let columns = vec![named("backlog", vec![card(EntityKind::Task, None)]), done];
+        assert!(narrow_columns(&columns).is_empty());
+        // A board with no card has no narrow column.
+        let columns = vec![named("backlog", vec![]), named("todo", vec![])];
+        assert!(narrow_columns(&columns).is_empty());
+    }
+
+    /// KAIROS-T-0845: the container counts the wide and the narrow columns.
+    #[test]
+    fn the_lanes_count_the_wide_and_the_narrow_columns() {
+        assert_eq!(
+            lanes_vars(5, 2),
+            "--kairos-columns: 3; --kairos-narrow-columns: 2"
+        );
+        assert_eq!(
+            lanes_vars(1, 0),
+            "--kairos-columns: 1; --kairos-narrow-columns: 0"
+        );
     }
 
     /// KAIROS-T-0582: a done column shows its last 20 cards, until "Show
@@ -6261,12 +6467,6 @@ mod tests {
         );
         assert_eq!(days_in_column("2026-10-19T00:00:00Z", now), None, "later");
         assert_eq!(days_in_column("yesterday", now), None);
-        assert_eq!(days_pill(0), None);
-        assert_eq!(days_pill(1).as_deref(), Some("1 day in column"));
-        assert_eq!(days_pill(12).as_deref(), Some("12 days in column"));
-        assert_eq!(notes_pill(0), None);
-        assert_eq!(notes_pill(1).as_deref(), Some("1 note"));
-        assert_eq!(notes_pill(4).as_deref(), Some("4 notes"));
     }
 
     /// KAIROS-T-0582: the priority pill.

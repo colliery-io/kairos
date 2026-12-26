@@ -44,10 +44,14 @@ const column = (page: Page, name: string, lane: Lane = 'planned'): Locator =>
     has: page.locator('.kairos-board__column-head', { hasText: name }),
   });
 
+/** KAIROS-T-0845: the column has no card in any lane, so it is narrow. */
+const isNarrow = async (column: Locator): Promise<boolean> =>
+  ((await column.getAttribute('class')) ?? '').includes('kairos-board__column--narrow');
+
 /** The code of the card at the bottom of Backlog of the planned lane. */
 async function bottomOfBacklog(page: Page): Promise<string> {
   const bottom = column(page, 'Backlog').locator('article.kairos-card').last();
-  return (await bottom.locator('a.kairos-card__code').innerText()).trim();
+  return ((await bottom.locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
 }
 
 test('drag and drop: a card at the bottom of a long column moves with no scroll, and to a different lane', async ({
@@ -93,12 +97,30 @@ test('drag and drop: a card at the bottom of a long column moves with no scroll,
 
     await test.step('the columns are wide, the board scrolls sideways as one, each column scrolls on its own', async () => {
       // KAIROS-T-0328: a column has a floor of 280px, and a card is as wide
-      // as its column.
+      // as its column. KAIROS-T-0845: a column with no card in any lane is
+      // narrow, in each lane.
       for (const name of columns) {
         const box = await column(page, name).boundingBox();
         if (!box) throw new Error(`${name} has no bounding box`);
-        expect(box.width, `width of ${name}`).toBeGreaterThanOrEqual(279);
+        const cards =
+          (await column(page, name).locator('article.kairos-card').count()) +
+          (await column(page, name, 'support').locator('article.kairos-card').count());
+        const narrow = await isNarrow(column(page, name));
+        expect(await isNarrow(column(page, name, 'support')), `${name} agrees in each lane`).toBe(
+          narrow,
+        );
+        if (narrow) {
+          expect(cards, `the narrow column ${name} has no card`).toBe(0);
+          expect(box.width, `width of the narrow ${name}`).toBeLessThan(200);
+          await expect(column(page, name).locator('.kairos-board__column-head')).toContainText(
+            name,
+          );
+        } else {
+          expect(box.width, `width of ${name}`).toBeGreaterThanOrEqual(279);
+        }
+        if (cards > 0) expect(narrow, `${name} has a card, so it is wide`).toBe(false);
       }
+      expect(await isNarrow(column(page, 'Backlog'))).toBe(false);
       const backlog = column(page, 'Backlog');
       const backlogBox = await backlog.boundingBox();
       const cardBox = await backlog.locator('article.kairos-card').first().boundingBox();
@@ -166,8 +188,15 @@ test('drag and drop: a card at the bottom of a long column moves with no scroll,
       await card('Backlog').scrollIntoViewIfNeeded();
       await expect(card('Backlog')).toBeInViewport();
       await expect(card('Backlog')).toHaveAttribute('draggable', 'true');
+      // KAIROS-T-0845: when Todo is narrow, the drop on it works, and the
+      // column gets its full width with no reload.
+      console.log(`Todo is narrow before the drop: ${await isNarrow(column(page, 'Todo'))}`);
       await dragAcross(page, card('Backlog'), column(page, 'Todo'));
       await expect(card('Todo')).toBeVisible({ timeout: 15_000 });
+      await expect(column(page, 'Todo')).not.toHaveClass(/kairos-board__column--narrow/);
+      await expect(column(page, 'Todo', 'support')).not.toHaveClass(/kairos-board__column--narrow/);
+      const todoBox = await column(page, 'Todo').boundingBox();
+      expect(todoBox?.width ?? 0, 'Todo has its full width').toBeGreaterThanOrEqual(279);
       await expect(card('Backlog')).toHaveCount(0);
       // The drop is in the lane that the pointer was over.
       await expect(card('Todo', 'support')).toHaveCount(0);

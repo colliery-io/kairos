@@ -169,7 +169,7 @@ pub fn ClaimPanel(
     });
     view! {
         {move || shown.get().then(|| view! {
-            <Panel title="Claim" caption="who works on the task">
+            <Panel title="Claim">
                 <div class="kairos-item__claim" data-testid="claim-panel">
                     <Stack gap="sm">
                         {move || match claim.with(|c| c.as_ref().map(claim_text)) {

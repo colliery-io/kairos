@@ -26,6 +26,12 @@ export default defineConfig({
   outputDir: ctx.reportDir + '/playwright',
   use: {
     baseURL: ctx.server,
+    // KAIROS-T-0837: the journeys keep the panels of an item page open
+    // (the setting "Item panels: always open" of the user menu).
+    storageState: {
+      cookies: [],
+      origins: [{ origin: ctx.server, localStorage: [{ name: 'kairos.itemPanels', value: 'open' }] }],
+    },
     headless: !ctx.headed,
     actionTimeout: 15_000,
     navigationTimeout: 30_000,

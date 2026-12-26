@@ -17,6 +17,7 @@
 import { test, expect } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, tryArchiveTask } from '../helpers/api';
+import { itemMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const REVIEW_DIR = process.env.AURORA_REVIEW_DIR;
@@ -51,7 +52,7 @@ test('dialogs: the delete asks in a ConfirmDialog, and the report is a Modal', a
     const dialog = page.getByRole('dialog', { name: `Archive ${code}?` });
 
     await test.step('Archive opens the confirm dialog; Escape cancels', async () => {
-      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await (await itemMoreItem(page, 'Archive')).click();
       await expect(dialog).toBeVisible();
       await expect(dialog).toHaveAttribute('aria-modal', 'true');
       await expect(dialog.getByText('This cascades')).toBeVisible();
@@ -74,7 +75,7 @@ test('dialogs: the delete asks in a ConfirmDialog, and the report is a Modal', a
     });
 
     await test.step('confirm archives, and the report shows in a Modal', async () => {
-      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await (await itemMoreItem(page, 'Archive')).click();
       await expect(dialog).toBeVisible();
       await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
       const report = page.getByRole('dialog', { name: 'Archived' });

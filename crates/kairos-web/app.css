@@ -12,6 +12,141 @@
  * the markdown editor and preview, and the badges of Kairos states.
  */
 
+/* Signal (KAIROS-T-0829, KAIROS-A-0092): the look of Kairos in each theme.
+   It overrides the size, spacing, radius and control-height tokens of
+   Aurora, and no colour token. So light, dark and hyper keep their
+   colours, and each Aurora component that reads a token follows. A
+   component of Aurora with fixed pixels keeps its size until Aurora gives
+   it a token (AURORA-T-0019): do not restyle `.cl-*` here. */
+:root {
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+
+  --space-xs: 6px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+
+  --h-xs: 26px;
+  --h-sm: 30px;
+  --h-md: 34px;
+
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-pill: 4px;
+  --radius-panel: 6px;
+  --radius-chip: 4px;
+
+  /* The width of a board column with no card (KAIROS-T-0845). */
+  --kairos-column-narrow: 9rem;
+}
+
+/* The top bar (KAIROS-T-0831): the search, then the inbox and the user
+   menu at the end. The search gives way first on a narrow screen, so the
+   menu button of the shell and the user menu stay on the screen. */
+.kairos-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-width: 0;
+}
+
+.kairos-topbar form {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 420px;
+}
+
+.kairos-topbar__end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+
+/* The page under the shell. On a narrow screen it takes the width of the
+   screen and no more: `width: 0` stops wide content from widening the
+   shell, and `min-width: 100%` fills the screen. Wide content then scrolls
+   in the box, and the top bar and the menu button stay in view. */
+@media (max-width: 768px) {
+  .kairos-page {
+    width: 0;
+    min-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+/* The user menu: the initials of the person open it. */
+.kairos-user {
+  display: inline-block;
+}
+
+.kairos-user__trigger {
+  /* The containing block of the hidden name of the person. */
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--inset);
+  color: var(--ice);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kairos-user__trigger:hover {
+  border-color: var(--ice);
+}
+
+.kairos-user__trigger:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.kairos-user__who {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-sm) 10px;
+}
+
+.kairos-user__name {
+  color: var(--fg-bright);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.kairos-user__org {
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.kairos-user__setting {
+  padding: 0 10px var(--space-sm);
+}
+
+/* The flight-level square: violet strategy, ice initiative, teal
+   delivery. The colour comes from the component, as a token. */
+.kairos-level {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-xs);
+}
+
 /* One flight-level band on /boards (KAIROS-T-0069/T-0063): the level
    pill heads the band, then one grid of its tiles (KAIROS-T-0319). */
 .kairos-board-band {
@@ -236,6 +371,147 @@
   margin-bottom: var(--space-sm);
 }
 
+/* KAIROS-T-0837: the rail of the item page. The facts first, then one
+   closed section for each thing that the person can change. The inline
+   sections (the things to add) sit on one line while they are closed. */
+.kairos-rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.kairos-rail > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.kairos-rail > .kairos-rail__section--inline[data-open="false"] {
+  flex: 0 0 auto;
+}
+
+.kairos-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.kairos-facts__row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-facts__row dt {
+  color: var(--faint);
+}
+
+.kairos-facts__row dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.kairos-facts__value {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-bright);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.kairos-facts__value:hover {
+  color: var(--ice);
+}
+
+.kairos-rail__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.kairos-rail__head:hover {
+  border-color: var(--ice);
+  color: var(--fg-bright);
+}
+
+.kairos-rail__head:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.kairos-rail__section[data-open="true"] > .kairos-rail__head {
+  justify-content: flex-end;
+  border-color: transparent;
+  padding-block: 0;
+  font-size: var(--fs-xs);
+}
+
+.kairos-rail__body {
+  margin-top: var(--space-xs);
+}
+
+/* KAIROS-T-0839: a row of the Stand-ups page: the name, then Start. */
+.kairos-standups__row {
+  align-items: center;
+  border-bottom: 1px solid var(--border-soft);
+  display: flex;
+  gap: var(--space-md);
+  justify-content: space-between;
+  padding: var(--space-xs) 0;
+}
+
+.kairos-standups__people {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-xs);
+}
+
+/* KAIROS-T-0834: the one board of For me. Active is first and wide. A
+   column with no item is narrow (.kairos-board__column--narrow). */
+.kairos-forme .kairos-forme__column--wide:not(.kairos-board__column--narrow) {
+  flex: 1.6 1 0;
+}
+
+/* The label between the initiatives and the tasks of a column. */
+.kairos-forme__label {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* KAIROS-T-0833: the filter groups of a board are one toolbar. They sit on
+   one line and wrap when the page is narrow. */
+.kairos-board__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-lg);
+}
+
+/* The tabs of the page of a team, under its title. */
+.kairos-team-tabs {
+  margin-bottom: var(--space-md);
+}
+
 /* An empty Support lane renders slim but its columns stay droppable. */
 .kairos-board__lane--empty .kairos-board__column {
   min-height: 2.5rem;
@@ -257,7 +533,9 @@
   --kairos-column-min: 280px;
   --kairos-row-min: calc(
     var(--kairos-columns, 1) * var(--kairos-column-min) +
-      (var(--kairos-columns, 1) - 1) * var(--space-sm)
+      var(--kairos-narrow-columns, 0) * var(--kairos-column-narrow) +
+      (var(--kairos-columns, 1) + var(--kairos-narrow-columns, 0) - 1) *
+      var(--space-sm)
   );
   overflow-x: auto;
   padding-bottom: var(--space-sm);
@@ -285,6 +563,15 @@
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-panel);
   padding: var(--space-sm);
+}
+
+/* KAIROS-T-0845 (KAIROS-D-0024: empty is closed): a column with no card
+   in any lane of the board is narrow, in each lane and in the row of a
+   collapsed lane. The board decides, so the columns stay in line. */
+.kairos-board__column.kairos-board__column--narrow,
+.kairos-board__summary-cell.kairos-board__column--narrow {
+  flex: 0 0 var(--kairos-column-narrow);
+  min-width: 0;
 }
 
 .kairos-board__column-head {
@@ -332,24 +619,76 @@
 
 /* The title is plain text (KAIROS-T-0076) — the short code below is the
    card's detail link. */
+/* KAIROS-T-0830: the title is the first line of a card, and the link to
+   the item. */
 .kairos-card__title {
   color: var(--fg-bright);
   font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  text-decoration: none;
   /* A long title wraps inside a fluid column (KAIROS-T-0126). */
   overflow-wrap: anywhere;
 }
 
-.kairos-card__code {
+.kairos-card__title:hover {
+  text-decoration: underline;
+}
+
+/* The one quiet line under the title: the flight-level square, the code,
+   who has the item, the age, and the facts that the page does not give. */
+.kairos-card__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
   color: var(--fg-2);
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  text-decoration: none;
-  /* The short code is one token; the head row wraps around it instead. */
+}
+
+/* The code: a click copies it. It is the containing block of its hidden
+   prefix: with none, the prefix is placed against the page, does not
+   scroll with its column, and makes the page as tall as the longest
+   column. */
+.kairos-card__code {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  /* The short code is one token; the line wraps around it instead. */
   white-space: nowrap;
 }
 
 .kairos-card__code:hover {
   color: var(--ice);
   text-decoration: underline;
+}
+
+/* The initials of the person who has the item. */
+.kairos-card__who {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--inset);
+  color: var(--ice);
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.kairos-card__claim {
+  display: inline-flex;
+}
+
+/* An old card: the colour of a warning, not of a fault. */
+.kairos-card__age--old {
+  color: var(--gold);
 }
 
 /* The notices above the lanes (COLLIERY-T-0232, COLLIERY-T-0261): in the
@@ -849,4 +1188,15 @@
 .kairos-board__refusal {
   display: block;
   margin-top: var(--space-xs);
+}
+
+/* KAIROS-T-0845: in a narrow column the note stays on one line. A note
+   of two lines makes an empty lane taller at the start of a drag: the
+   lanes below move from under the pointer, and the browser ends the
+   drag. The full text is the title of the note. */
+.kairos-board__column--narrow .kairos-board__refusal,
+.kairos-board__column--narrow .kairos-board__refusal > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

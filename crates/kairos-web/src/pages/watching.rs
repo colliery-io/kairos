@@ -9,8 +9,8 @@
 //! change. In each column the newest change is first. An archived item does
 //! not show.
 
-use aurora_dark::components::{Group, Pill, Stack, Text};
-use aurora_dark::tokens::{ApiError, token};
+use aurora_dark::components::{Group, Stack, Text};
+use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 use serde::Deserialize;
 
@@ -110,7 +110,6 @@ fn WatchRow(item: WatchedItem) -> impl IntoView {
     let when = changed(&item.updated_at);
     let WatchedItem {
         short_code,
-        entity_type,
         title,
         claim,
         ..
@@ -120,21 +119,22 @@ fn WatchRow(item: WatchedItem) -> impl IntoView {
     let code_for_copy = short_code.clone();
     view! {
         <article class="kairos-card" data-testid="watching-item" data-code=code_attr>
-            <Group justify="between" wrap=true>
-                <Group gap="xs">
-                    <a class="cl-mono kairos-card__code" href=href>{short_code}</a>
-                    <super::copy_link::CopyLinkButton code=code_for_copy/>
-                </Group>
-                <Group gap="xs" wrap=true>
-                    {claim.map(|name| view! {
+            // KAIROS-T-0830: the title first, then one quiet line.
+            <a class="kairos-card__title" href=href>{title}</a>
+            <div class="kairos-card__line">
+                {super::item::api::Family::of_short_code(&code_for_copy).map(|family| view! {
+                    <super::level_mark::LevelMark family/>
+                })}
+                <super::card::CardCode code=code_for_copy/>
+                {claim.map(|name| {
+                    let tip = format!("{name} has the claim.");
+                    view! {
                         <span class="kairos-card__claim" data-testid="watching-claim">
-                            <Pill color=token::OK>{name}</Pill>
+                            <super::card::CardWho name tip/>
                         </span>
-                    })}
-                    <Pill color=token::MUTED>{entity_type}</Pill>
-                </Group>
-            </Group>
-            <span class="kairos-card__title">{title}</span>
+                    }
+                })}
+            </div>
             <Group gap="xs" wrap=true>
                 {where_.map(|text| view! {
                     <span data-testid="watching-place">

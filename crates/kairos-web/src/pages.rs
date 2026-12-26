@@ -280,12 +280,28 @@ pub(crate) mod copy_link;
 // Boards area (KAIROS-T-0040): board list + board view live in their own
 // submodule (the "grew past a screenful" rule); exports stay stable.
 mod boards;
-pub use boards::{BoardPage, BoardsPage};
+pub use boards::{BoardPage, DirectoryPage};
+
+// The flight-level square (KAIROS-T-0829).
+mod level_mark;
+
+// The parts of an item card (KAIROS-T-0830).
+mod card;
+
+// The tabs of the page of a team (KAIROS-T-0833).
+mod team_tabs;
+pub use team_tabs::TeamBoardRedirect;
+pub(crate) use team_tabs::team_board_href;
+
+// The nav links of the level boards and the user menu (KAIROS-T-0831).
+mod shell;
+pub use shell::{LevelBoardsNav, UserMenu};
 
 // Item detail (KAIROS-T-0041): detail per entity type, markdown edit +
 // preview, 409 conflict merge, metadata, create-from-template, soft delete.
 pub(crate) mod item;
 pub use item::ItemPage;
+pub use item::rail::{PanelsSetting, provide_panels_setting};
 
 // Unified search + relationships explorer (KAIROS-T-0042): the A-0007
 // composable query page and the graph view at /search/relationships/:code.
@@ -302,8 +318,8 @@ pub(crate) mod editor;
 pub(crate) mod mention;
 
 pub(crate) mod teams;
+pub use teams::TeamPage;
 pub use teams::doc::TeamDocPage;
-pub use teams::{TeamPage, TeamsPage};
 
 // Repositories (KAIROS-I-0010, A-0019): the shared repository data layer
 // (`repositories::api`) that boards, item detail, team pages and
@@ -343,10 +359,10 @@ mod watching;
 mod standup;
 pub use standup::StandupPage;
 
-// The AdHoc stand-up at `/standup-groups/:id`, and its section of the
-// "for me" page (KAIROS-T-0764).
+// The AdHoc stand-up at `/standup-groups/:id` (KAIROS-T-0764), and the
+// Stand-ups page at `/standups` (KAIROS-T-0839).
 mod standup_groups;
-pub use standup_groups::StandupGroupPage;
+pub use standup_groups::{StandupGroupPage, StandupsPage};
 
 /// Router fallback.
 #[component]

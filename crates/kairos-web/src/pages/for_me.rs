@@ -20,7 +20,9 @@ use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
 use serde::Deserialize;
 
-use super::copy_link;
+use super::card::{CardCode, CardWho};
+use super::item::api::Family;
+use super::level_mark::LevelMark;
 use crate::auth::{Auth, use_auth};
 
 /// mirror of: `kairos_client::types::TaskClaim` (partial).
@@ -106,35 +108,52 @@ fn columns_of(items: &[WorkItem]) -> [Vec<WorkItem>; 3] {
     out
 }
 
-/// The chip of who has the item: the claimant of a task ("(agent)" when an
-/// agent key made the claim), or the owner. Pure, host-tested.
-fn who(item: &WorkItem) -> Option<String> {
-    if let Some(claim) = &item.claim {
-        return Some(if claim.agent {
-            format!("{} (agent)", claim.display_name)
+/// Who has the item: the name and the hover text. The claimant of a task
+/// ("(agent)" when an agent key made the claim), or the owner. `None` when
+/// nobody has it, and when the person is `about`: the page is about that
+/// person, so the card does not name them again (KAIROS-T-0830). Pure,
+/// host-tested.
+fn who(item: &WorkItem, about: Option<&str>) -> Option<(String, String)> {
+    let (name, tip) = if let Some(claim) = &item.claim {
+        let tip = if claim.agent {
+            format!("{} (agent) has the claim.", claim.display_name)
         } else {
-            claim.display_name.clone()
-        });
-    }
-    item.owner
-        .as_ref()
-        .map(|owner| format!("owner: {}", owner.display_name))
+            format!("{} has the claim.", claim.display_name)
+        };
+        (claim.display_name.clone(), tip)
+    } else {
+        let owner = item.owner.as_ref()?;
+        (
+            owner.display_name.clone(),
+            format!("{} is the owner.", owner.display_name),
+        )
+    };
+    (about != Some(name.as_str())).then_some((name, tip))
 }
 
-/// The words of the type of an item. Pure, host-tested.
-fn kind_label(entity_type: &str) -> &'static str {
+/// The flight level of an item of the page, for its square.
+fn family_of(entity_type: &str) -> Family {
     match entity_type {
-        "strategy" => "Strategy",
-        "initiative" => "Initiative",
-        _ => "Task",
+        "strategy" => Family::Strategy,
+        "initiative" => Family::Initiative,
+        _ => Family::Task,
     }
 }
 
-/// One card of the page: the code (the link to the item), the type, the
-/// board and the column, who has it, the title, and the open blockers.
+/// One card of the page (KAIROS-T-0830): the title (the link to the item),
+/// then one quiet line: the flight-level square, the full code (the page
+/// mixes boards), who has it when that is not the person of the page, and
+/// the board and the column. Then the open blockers.
 #[component]
-fn WorkCard(item: WorkItem) -> impl IntoView {
-    let holder = who(&item);
+fn WorkCard(
+    item: WorkItem,
+    #[prop(optional_no_strip)] about: Option<String>,
+    /// Mark a card in the state Blocked: a list with no columns needs it
+    /// (KAIROS-T-0838).
+    #[prop(optional)]
+    mark_blocked: bool,
+) -> impl IntoView {
+    let holder = who(&item, about.as_deref());
     let WorkItem {
         short_code,
         title,
@@ -147,29 +166,25 @@ fn WorkCard(item: WorkItem) -> impl IntoView {
     } = item;
     let href = format!("/items/{short_code}");
     let code_attr = short_code.clone();
-    let code_for_copy = short_code.clone();
     let place = format!("{} / {column_name}", board.name);
+    let blocked = mark_blocked && state == "blocked";
     view! {
         <article class="kairos-card" data-testid="work-card"
             data-code=code_attr data-state=state>
-            <Group justify="between" wrap=true>
-                <Group gap="xs">
-                    <a class="cl-mono kairos-card__code" href=href>{short_code}</a>
-                    <copy_link::CopyLinkButton code=code_for_copy/>
-                </Group>
-                <Group gap="xs" wrap=true>
-                    {holder.map(|label| view! {
-                        <span class="kairos-card__claim" data-testid="work-holder">
-                            <Pill color=token::OK>{label}</Pill>
-                        </span>
-                    })}
-                    <Pill color=token::MUTED>{kind_label(&entity_type)}</Pill>
-                </Group>
-            </Group>
-            <span class="kairos-card__title">{title}</span>
-            <span data-testid="work-board" data-board=board.slug>
-                <Text dimmed=true size="xs">{place}</Text>
-            </span>
+            <a class="kairos-card__title" href=href>{title}</a>
+            <div class="kairos-card__line">
+                <LevelMark family=family_of(&entity_type)/>
+                <CardCode code=short_code/>
+                {holder.map(|(name, tip)| view! {
+                    <span class="kairos-card__claim" data-testid="work-holder">
+                        <CardWho name tip/>
+                    </span>
+                })}
+                <span data-testid="work-board" data-board=board.slug>{place}</span>
+                {blocked.then(|| view! {
+                    <span data-testid="work-blocked"><Pill color=token::GOLD>"Blocked"</Pill></span>
+                })}
+            </div>
             {(!blockers.is_empty()).then(|| view! {
                 <Stack gap="xs">
                     {blockers.into_iter().map(|blocker| {
@@ -200,7 +215,12 @@ pub(super) fn WorkLane(
     testid: &'static str,
     items: Vec<WorkItem>,
     #[prop(optional)] open: Option<RwSignal<bool>>,
+    /// The person that the lane is about (KAIROS-T-0830): a card does not
+    /// name that person again.
+    #[prop(optional_no_strip)]
+    about: Option<String>,
 ) -> impl IntoView {
+    let about = StoredValue::new(about);
     let count = items.len();
     let columns = columns_of(&items);
     let shown = move || open.is_none_or(|open| open.get());
@@ -257,8 +277,9 @@ pub(super) fn WorkLane(
                                         {cards.is_empty().then(|| view! {
                                             <Text dimmed=true size="xs">"No items in this column."</Text>
                                         })}
-                                        {cards.into_iter().map(|item| view! {
-                                            <WorkCard item/>
+                                        {cards.into_iter().map(|item| {
+                                            let about = about.get_value();
+                                            view! { <WorkCard item about/> }
                                         }).collect_view()}
                                     </Stack>
                                 </div>
@@ -268,6 +289,164 @@ pub(super) fn WorkLane(
                 </div>
             </Stack>
         </section>
+    }
+}
+
+/// The items of a stand-up stop (KAIROS-T-0838, KAIROS-A-0093): the items
+/// in the state Active, then those in the state Blocked, each in the
+/// order of the answer. An item in Todo is not at the stop. Pure,
+/// host-tested.
+pub(super) fn stop_items(items: &[WorkItem]) -> Vec<WorkItem> {
+    ["active", "blocked"]
+        .into_iter()
+        .flat_map(|state| {
+            items
+                .iter()
+                .filter(move |item| item.state == state)
+                .cloned()
+        })
+        .collect()
+}
+
+/// One list of a stand-up stop: a label with a count, then the cards. It
+/// renders nothing with no item.
+#[component]
+fn StopGroup(
+    label: &'static str,
+    testid: &'static str,
+    items: Vec<WorkItem>,
+    about: Option<String>,
+) -> impl IntoView {
+    (!items.is_empty()).then(|| {
+        let count = items.len().to_string();
+        view! {
+            <section data-testid=testid>
+                <Stack gap="xs">
+                    <Group gap="xs">
+                        <Text bright=true bold=true size="sm">{label}</Text>
+                        <Text dimmed=true size="xs">{count}</Text>
+                    </Group>
+                    {items.into_iter().map(|item| {
+                        let about = about.clone();
+                        view! { <WorkCard item about mark_blocked=true/> }
+                    }).collect_view()}
+                </Stack>
+            </section>
+        }
+    })
+}
+
+/// The work of one person at a stand-up stop (KAIROS-T-0838,
+/// KAIROS-A-0093): the Active and the Blocked initiatives, then the Active
+/// and the Blocked tasks, as two short lists with no columns. `about`: the
+/// person of the stop, whom a card does not name again.
+#[component]
+pub(super) fn StopWork(
+    initiatives: Vec<WorkItem>,
+    tasks: Vec<WorkItem>,
+    #[prop(optional_no_strip)] about: Option<String>,
+) -> impl IntoView {
+    let initiatives = stop_items(&initiatives);
+    let tasks = stop_items(&tasks);
+    let nothing = initiatives.is_empty() && tasks.is_empty();
+    view! {
+        <div class="kairos-stop" data-testid="standup-work">
+            <Stack gap="md">
+                {nothing.then(|| view! {
+                    <span data-testid="standup-person-empty">
+                        <Text dimmed=true size="sm">"Nothing Active."</Text>
+                    </span>
+                })}
+                <StopGroup label="Initiatives" testid="standup-initiatives" items=initiatives
+                    about=about.clone()/>
+                <StopGroup label="Tasks" testid="standup-tasks" items=tasks about/>
+            </Stack>
+        </div>
+    }
+}
+
+/// The columns of the one board of the page (KAIROS-T-0834), as
+/// `(index in [`COLUMNS`], state, heading)`: Active is first, because that
+/// is where the attention of the person goes.
+const BOARD_COLUMNS: [(usize, &str, &str); 3] = [
+    (1, "active", "Active"),
+    (0, "todo", "Todo"),
+    (2, "blocked", "Blocked"),
+];
+
+/// One group of a column of the board: a small label, then the cards. It
+/// renders nothing with no item.
+#[component]
+fn BoardGroup(
+    label: &'static str,
+    testid: &'static str,
+    items: Vec<WorkItem>,
+    about: Option<String>,
+) -> impl IntoView {
+    (!items.is_empty()).then(|| {
+        view! {
+            <div data-testid=testid>
+                <Stack gap="xs">
+                    <span class="kairos-forme__label">{label}</span>
+                    {items.into_iter().map(|item| {
+                        let about = about.clone();
+                        view! { <WorkCard item about/> }
+                    }).collect_view()}
+                </Stack>
+            </div>
+        }
+    })
+}
+
+/// The one board of the page (KAIROS-T-0834, KAIROS-D-0024): the
+/// initiatives and the tasks of the person share the columns, with a
+/// label between them. Active is first and wide. A column with no item is
+/// narrow.
+#[component]
+fn MyBoard(
+    initiatives: Vec<WorkItem>,
+    tasks: Vec<WorkItem>,
+    about: Option<String>,
+) -> impl IntoView {
+    let initiatives = columns_of(&initiatives);
+    let tasks = columns_of(&tasks);
+    view! {
+        <div class="kairos-board kairos-forme" data-testid="for-me-board">
+            {BOARD_COLUMNS.iter().map(|(index, state, heading)| {
+                let column_initiatives = initiatives[*index].clone();
+                let column_tasks = tasks[*index].clone();
+                let size = column_initiatives.len() + column_tasks.len();
+                let empty = size == 0;
+                let about_initiatives = about.clone();
+                let about_tasks = about.clone();
+                view! {
+                    <section
+                        class="kairos-board__column kairos-forme__column"
+                        class:kairos-forme__column--wide=*state == "active"
+                        class:kairos-board__column--narrow=empty
+                        data-column=*state
+                    >
+                        <header class="kairos-board__column-head">
+                            <Group gap="xs">
+                                <Text bright=true bold=true size="sm">{*heading}</Text>
+                                <Text dimmed=true size="xs">{size.to_string()}</Text>
+                            </Group>
+                        </header>
+                        <div class="kairos-board__cards">
+                            <Stack gap="sm">
+                                {empty.then(|| view! {
+                                    <Text dimmed=true size="xs">"No items."</Text>
+                                })}
+                                <BoardGroup label="Initiatives" testid="for-me-initiatives"
+                                    items=column_initiatives about=about_initiatives/>
+                                <BoardGroup label="Tasks" testid="for-me-tasks"
+                                    items=column_tasks about=about_tasks/>
+                            </Stack>
+                        </div>
+                    </section>
+                }
+            }).collect_view()}
+        </div>
     }
 }
 
@@ -338,6 +517,7 @@ pub fn ForMePage() -> impl IntoView {
             result
         }
     });
+    let me = crate::app::use_whoami();
     let ask = move || {
         let now = gate.try_update_value(|g| g.request()).unwrap_or(false);
         if now {
@@ -360,15 +540,37 @@ pub fn ForMePage() -> impl IntoView {
     let live_guard: StoredValue<Option<super::boards::live::LiveBoardGuard>, LocalStorage> =
         StoredValue::new_local(Some(guard));
     on_cleanup(move || live_guard.set_value(None));
-    // KAIROS-T-0804: the lane "Created by me" is closed when the page
-    // loads. The page holds the state, so a read of the work keeps it.
+    // KAIROS-T-0804: the items that the person created are closed when the
+    // page loads. The page holds the state, so a read of the work keeps it.
+    // KAIROS-T-0834: a link in the header opens them; they are not a block
+    // of the page.
     let created_open = RwSignal::new(false);
+    let created_count = Memo::new(move |_| {
+        my_work
+            .get()
+            .and_then(Result::ok)
+            .map_or(0, |work| work.created.len())
+    });
+    let header_right: Children = Box::new(move || {
+        view! {
+            {move || (created_count.get() > 0).then(|| view! {
+                <span data-testid="for-me-created-link">
+                    <Button
+                        variant="default"
+                        size="xs"
+                        on_click=Callback::new(move |_| created_open.update(|open| *open = !*open))
+                    >
+                        {move || format!("Created by me · {}", created_count.get())}
+                    </Button>
+                </span>
+            })}
+        }
+        .into_any()
+    });
 
     view! {
-        <PageHeader title="For me" sub="The initiatives that you own, and the tasks that you or \
-                                        your agents claim, the tasks under your initiatives, and \
-                                        the tasks that these block. Also the items that you \
-                                        created. Done items do not show."/>
+        <PageHeader title="For me" sub="Your initiatives and your tasks that are not done."
+            right=header_right/>
         <div data-testid="for-me">
             {move || match my_work.get() {
                 None => view! { <Loading/> }.into_any(),
@@ -382,28 +584,38 @@ pub fn ForMePage() -> impl IntoView {
                     view! {
                         <Stack gap="lg">
                             <NoWork/>
-                            {(!work.created.is_empty()).then(|| view! {
-                                <WorkLane title="Created by me" testid="for-me-created"
-                                    items=work.created open=created_open/>
-                            })}
+                            {move || {
+                                let created = work.created.clone();
+                                (created_open.get() && !created.is_empty()).then(|| view! {
+                                    <WorkLane title="Created by me" testid="for-me-created"
+                                        items=created/>
+                                })
+                            }}
                         </Stack>
                     }.into_any()
                 }
-                Some(Ok(work)) => view! {
-                    <Stack gap="lg">
-                        <WorkLane title="Initiatives" testid="for-me-initiatives"
-                            items=work.initiatives/>
-                        <WorkLane title="Tasks" testid="for-me-tasks" items=work.tasks/>
-                        <WorkLane title="Created by me" testid="for-me-created"
-                            items=work.created open=created_open/>
-                    </Stack>
-                }.into_any(),
+                Some(Ok(work)) => {
+                    // KAIROS-T-0830: the page is about the person, so a
+                    // card names only a different person.
+                    let me = me.get().and_then(Result::ok).map(|me| me.user.display_name);
+                    view! {
+                        <Stack gap="lg">
+                            <MyBoard initiatives=work.initiatives tasks=work.tasks about=me.clone()/>
+                            {move || {
+                                let created = work.created.clone();
+                                let me = me.clone();
+                                (created_open.get() && !created.is_empty()).then(|| view! {
+                                    <WorkLane title="Created by me" testid="for-me-created"
+                                        items=created about=me/>
+                                })
+                            }}
+                        </Stack>
+                    }.into_any()
+                }
             }}
             // KAIROS-T-0763: the items that the person watches.
             <super::watching::WatchingLane reload/>
         </div>
-        // KAIROS-T-0764: the AdHoc stand-ups, a section of its own.
-        <super::standup_groups::StandupGroupsSection/>
     }
 }
 
@@ -420,6 +632,24 @@ mod tests {
     }
 
     use super::*;
+
+    /// KAIROS-T-0838: a stand-up stop has the Active items, then the
+    /// Blocked items, and no Todo item.
+    #[test]
+    fn a_stop_has_the_active_then_the_blocked_items() {
+        let items = vec![
+            item("WEB-T-0001", "todo"),
+            item("WEB-T-0002", "blocked"),
+            item("WEB-T-0003", "active"),
+            item("WEB-T-0004", "active"),
+        ];
+        let codes: Vec<String> = stop_items(&items)
+            .into_iter()
+            .map(|item| item.short_code)
+            .collect();
+        assert_eq!(codes, vec!["WEB-T-0003", "WEB-T-0004", "WEB-T-0002"]);
+        assert!(stop_items(&[item("WEB-T-0001", "todo")]).is_empty());
+    }
 
     fn item(code: &str, state: &str) -> WorkItem {
         WorkItem {
@@ -457,19 +687,31 @@ mod tests {
     #[test]
     fn the_chip_names_the_claimant_or_the_owner() {
         let mut task = item("WEB-T-0001", "active");
-        assert_eq!(who(&task), None);
+        assert_eq!(who(&task, None), None);
         task.claim = Some(WorkClaim {
             display_name: "Robin".into(),
             agent: true,
         });
-        assert_eq!(who(&task).as_deref(), Some("Robin (agent)"));
+        assert_eq!(
+            who(&task, None),
+            Some((
+                "Robin".to_string(),
+                "Robin (agent) has the claim.".to_string()
+            ))
+        );
+        // KAIROS-T-0830: the page of Robin does not name Robin again.
+        assert_eq!(who(&task, Some("Robin")), None);
+        assert!(who(&task, Some("Sam")).is_some());
         let mut initiative = item("DEMO-I-0001", "todo");
         initiative.owner = Some(WorkOwner {
             display_name: "Sam".into(),
         });
-        assert_eq!(who(&initiative).as_deref(), Some("owner: Sam"));
-        assert_eq!(kind_label("initiative"), "Initiative");
-        assert_eq!(kind_label("task"), "Task");
+        assert_eq!(
+            who(&initiative, None),
+            Some(("Sam".to_string(), "Sam is the owner.".to_string()))
+        );
+        assert_eq!(family_of("initiative"), Family::Initiative);
+        assert_eq!(family_of("task"), Family::Task);
     }
 
     #[test]

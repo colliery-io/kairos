@@ -252,7 +252,7 @@ pub fn TeamsPanel(
                 </Stack>
             }.into_any())
         />
-        <Panel title="Teams" caption="the teams that do this work">
+        <Panel title="Teams">
             <Stack gap="sm" attr:data-testid="item-teams">
                 {move || match teams.get() {
                     None => view! { <Text size="sm" dimmed=true>"Loading…"</Text> }.into_any(),

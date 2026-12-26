@@ -128,6 +128,12 @@ theme menu.
 - Signal is a set of token overrides. The `:root` block at the top of
   `app.css` sets the text sizes (`--fs-*`), the spacing (`--space-*`),
   the control heights (`--h-*`) and the corners (`--radius-*`).
+- Since Aurora 0.7.3 the components take their padding, their gap and
+  their font size from tokens (`--pad-*`, `--gap-*`, `--fs-*`). The
+  same block sets the ones that Signal changes: the button, the input,
+  the pill, the chip, the panel, the card, the nav link, the table, the
+  tabs, the menu, the modal and the shell (KAIROS-T-0856). A token that
+  the block does not set keeps the default of Aurora.
 - Signal changes no colour. The light, the dark and the hyper theme
   keep the colours of Aurora.
 - The typeface stays IBM Plex Sans, with IBM Plex Mono for codes.

@@ -23,6 +23,7 @@ The kairos plugin's user-invoked surface. Reach for:
 - `/kairos:architecture-review` — reviewing a codebase's structure: scan, classify by altitude, an HTML report of deepening candidates, then a grilling loop on the one you pick.
 - `/kairos:diataxis-review` — reviewing a documentation tree: classify every page against the Diataxis spec, run the structural pass, optionally file findings as tech debt.
 - `/kairos:writing-great-skills` — when writing or editing a skill: the normative authoring reference (invocation split, information hierarchy, leading words, pruning).
+- `/kairos:plain` — when you want a text in full Simplified Technical English: `/kairos:plain [text | path of a file]` rewrites the text, the file or the last reply. It changes the language only: no new fact, no removed step. It checks the result with `check_text` and shows each finding that stays. It writes no file and no item.
 - `/kairos:handoff` — at the end of a session: bring the active Kairos items current, then compact the leftover conversation context into a note for the next session.
 - `/kairos:kairos` — this router.
 

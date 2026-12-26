@@ -9,7 +9,7 @@ plugin/
 │   ├── workflow/     # design-strategy, design-doc, grill-initiative, to-initiative, decompose, grill-decomposition, triage, onboard-team, implement, spike, ralph, ralph-initiative, cancel-ralph
 │   ├── engineering/  # tdd, diagnosing-bugs, prototype, research, code-review, ...
 │   ├── review/       # architecture-review, diataxis-review
-│   └── meta/         # kairos (router), kairos-vocabulary, grill-me, grilling, handoff, writing-great-skills, bootstrap
+│   └── meta/         # kairos (router), kairos-vocabulary, grill-me, grilling, handoff, writing-great-skills, bootstrap, plain
 ├── references/       # rendered review specs (see below)
 ├── hooks/            # SessionStart context injection, the Ralph loop (Stop hook), the active work after a compaction, the code index, the Kairos rules once per session, the git guard, the memory reminder, the ADRs of a file before an edit
 └── bin/              # kairos-code (the code tools over stdio), kairos-channel (the dispatch channel)
@@ -22,7 +22,9 @@ stdio). Each is described below.
 - `meta/` — `kairos` (the `/kairos` router), `grilling` and `kairos-vocabulary` (model-invoked;
   `kairos-vocabulary` names work only by short codes and Kairos words, with `ITEM-TYPES.md`
   from outside words to item types), `grill-me`,
-  `handoff`, `writing-great-skills` (the normative authoring reference), `bootstrap`
+  `handoff`, `writing-great-skills` (the normative authoring reference), `plain`
+  (user-invoked: rewrites a text, a file or the last reply in full STE, checks the result
+  with `check_text`, and shows each finding that stays), `bootstrap`
   (wires a repo to a deployment — detects the repository from the git remote, takes the
   team board from the team of the principal — and adds a `[[project]]` to `config.toml` with
   `kairos config project`).

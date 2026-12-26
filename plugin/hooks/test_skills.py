@@ -1360,5 +1360,69 @@ class ProceduralTextIsCheckedBeforeTheWrite(unittest.TestCase):
                     self.assertNotIn("KAIROS-S-0009", text)
 
 
+class PlainRewritesATextInFullSte(unittest.TestCase):
+    """KAIROS-T-0853 (COLLIERY-I-0734): `/kairos:plain` rewrites a text in
+    full STE, checks the result and shows what stays."""
+
+    SKILL = os.path.join(SKILLS, "meta", "plain", "SKILL.md")
+
+    def setUp(self):
+        self.text = read(self.SKILL)
+        self.fields = frontmatter(self.SKILL)
+
+    def test_only_the_user_starts_the_skill(self):
+        self.assertEqual(self.fields.get("name"), "plain")
+        self.assertTrue(is_user_invoked(self.fields))
+
+    def test_the_text_is_the_arguments_a_file_or_the_last_reply(self):
+        for phrase in (
+            "The arguments are: `$ARGUMENTS`",
+            "The arguments are the path of a file: read the file.",
+            "The arguments are other text: they are the text.",
+            "There are no arguments: the text is your last reply in this conversation.",
+        ):
+            self.assertIn(phrase, self.text)
+
+    def test_the_rewrite_changes_the_language_only(self):
+        for phrase in (
+            "Change the language only.",
+            "Do not add a fact.",
+            "Do not remove a fact, a number, a unit, a qualification, a condition or a step (STE-M1).",
+            "Keep code, commands, paths, names and quotes exact.",
+            "Keep each term of the project and of the dictionary.",
+        ):
+            self.assertIn(phrase, self.text)
+
+    def test_the_skill_checks_the_result_and_lists_what_stays(self):
+        link = re.search(r"\]\(([^)]*CHECK-TEXT\.md)\)", self.text)
+        self.assertIsNotNone(link)
+        target = os.path.normpath(os.path.join(os.path.dirname(self.SKILL), link.group(1)))
+        self.assertTrue(os.path.isfile(target), target)
+        for phrase in (
+            "Call the MCP tool `check_text` with the result as `text`.",
+            "Stop after 2 checks.",
+            "**Findings that stay**: each one with its rule ID and its text.",
+            "**Not checked**: say this when the check was not available.",
+        ):
+            self.assertIn(phrase, self.text)
+        self.assertLess(self.text.index("## 2. Rewrite"), self.text.index("## 3. Check"))
+        self.assertLess(self.text.index("## 3. Check"), self.text.index("## 4. Give"))
+
+    def test_the_skill_writes_no_file_and_no_item(self):
+        self.assertIn("Do not write the file. Do not change an item.", self.text)
+
+    def test_the_skill_links_to_the_reference_and_cites_no_item_code(self):
+        link = re.search(r"\]\(([^)]*simplified-technical-english\.md)\)", self.text)
+        target = os.path.normpath(os.path.join(os.path.dirname(self.SKILL), link.group(1)))
+        self.assertTrue(os.path.isfile(target), target)
+        self.assertIsNone(re.search(r"\b[A-Z][A-Z0-9]*-[A-Z]-[0-9]{4}\b", self.text))
+
+    def test_the_router_and_the_readme_name_the_skill(self):
+        router = read(os.path.join(SKILLS, "meta", "kairos", "SKILL.md"))
+        self.assertIn("`/kairos:plain`", router)
+        self.assertIn("It writes no file and no item.", router)
+        self.assertIn("`plain`", read(os.path.join(PLUGIN, "README.md")))
+
+
 if __name__ == "__main__":
     unittest.main()

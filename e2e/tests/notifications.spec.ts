@@ -14,6 +14,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard } from '../helpers/api';
+import { openNotificationGroups } from '../helpers/notifications';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -93,6 +94,9 @@ test('a hand-off to alice shows in her bell, and Mark read clears it', async ({ 
     await bell.getByRole('button', { name: 'Notifications' }).click();
     const drawer = page.locator('[data-testid="notification-drawer"]');
     await expect(drawer).toBeVisible();
+    await expect(row.first()).toBeAttached();
+    // Other hand-offs of the run can be there: then they are one group.
+    await openNotificationGroups(drawer);
     await expect(row.first()).toBeVisible();
     await expect(row.first()).toContainText(`bob gave you the claim on ${code}`);
     await expect(row.first()).toHaveAttribute('data-unread', 'true');
@@ -116,11 +120,33 @@ test('a hand-off to alice shows in her bell, and Mark read clears it', async ({ 
     expect(list.unread).toBe(before);
   });
 
-  await test.step('the Notifications page has the settings', async () => {
+  await test.step('the settings show on request', async () => {
     await page.goto('/notifications');
     const settings = page.locator('[data-testid="notification-settings"]');
+    await expect(row.first()).toBeAttached();
+    await expect(settings).toHaveCount(0);
+    const main = page.locator('.cl-appshell__main');
+    await main.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(settings).toBeVisible();
     await expect(settings).toContainText('A person hands off a task to you');
+    await main.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await expect(settings).toHaveCount(0);
+    // The drawer of the bell opens the page with its settings.
+    await bell.getByRole('button', { name: 'Notifications' }).click();
+    await page
+      .locator('[data-testid="notification-drawer"]')
+      .getByRole('link', { name: 'Settings', exact: true })
+      .click();
+    await expect(settings).toBeVisible();
+    // Also after a close on the page.
+    await main.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await expect(settings).toHaveCount(0);
+    await bell.getByRole('button', { name: 'Notifications' }).click();
+    await page
+      .locator('[data-testid="notification-drawer"]')
+      .getByRole('link', { name: 'Settings', exact: true })
+      .click();
+    await expect(settings).toBeVisible();
   });
 
   await test.step('Mark all read on the page clears the bell', async () => {
@@ -130,7 +156,7 @@ test('a hand-off to alice shows in her bell, and Mark read clears it', async ({ 
     await post(bob, `/api/tasks/${code}/hand-off`, { to: 'alice@kairos.test' });
     await expect(count).toHaveCount(1, { timeout: 15_000 });
     await page
-      .locator('.cl-panel', { hasText: 'Your notifications' })
+      .locator('.cl-appshell__main')
       .getByRole('button', { name: 'Mark all read', exact: true })
       .click();
     await expect(

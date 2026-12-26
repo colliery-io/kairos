@@ -616,6 +616,55 @@
   margin-top: var(--space-xs);
 }
 
+/* The list of notifications (KAIROS-T-0860): a row for each kind, and a
+   row for each notification. */
+.kairos-notes__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-notes__text {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.kairos-notes__toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kairos-notes__toggle:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.kairos-notes__items {
+  padding-left: var(--space-lg);
+}
+
+.kairos-notes__head {
+  margin-top: var(--space-md);
+}
+
+.kairos-notes__refused {
+  color: var(--bad);
+  font-size: var(--fs-xs);
+}
+
 /* KAIROS-T-0839: a row of the Stand-ups page: the name, then Start. */
 .kairos-standups__row {
   align-items: center;

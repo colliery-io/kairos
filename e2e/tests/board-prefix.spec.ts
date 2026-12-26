@@ -63,7 +63,8 @@ test('board prefix: the admin GUI creates a board with a prefix and refuses a ba
       window.history.pushState({}, '', '/admin/boards');
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
-    await expect(panel(page, 'Create board')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'New board', exact: true }).click({ timeout: 30_000 });
+    await expect(panel(page, 'Create board')).toBeVisible();
   });
 
   const form = panel(page, 'Create board');
@@ -90,9 +91,8 @@ test('board prefix: the admin GUI creates a board with a prefix and refuses a ba
       page.getByText(`Kairos made the board "${NAME}" with the default columns of the level initiative.`),
     ).toBeVisible({ timeout: 10_000 });
     const row = panel(page, 'All boards')
-      .locator('.cl-group', { has: page.getByRole('link', { name: NAME, exact: true }) })
-      .first();
-    await expect(row.getByTestId('board-prefix')).toHaveText(PREFIX);
+      .locator('.kairos-row', { has: page.getByText(NAME, { exact: true }) });
+    await expect(row.locator('.kairos-row__facts')).toHaveText(PREFIX);
   });
 
   const board = ((await api('GET', '/api/boards?limit=200')).items as any[]).find(

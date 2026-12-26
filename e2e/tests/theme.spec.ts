@@ -139,7 +139,7 @@ const PAGES: MainPage[] = [
     open: async (page) => {
       await page.goto('/admin/boards');
       await expect(page.locator('.cl-tabs')).toBeVisible({ timeout: 20_000 });
-      await expect(page.locator('.cl-panel').first()).toBeVisible();
+      await expect(page.locator('.kairos-row').first()).toBeVisible();
     },
   },
 ];

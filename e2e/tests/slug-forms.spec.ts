@@ -112,7 +112,8 @@ test('slug forms: each form gives the rule and shows the refusal below the field
   });
 
   await test.step('teams: the create form and the editor of a row', async () => {
-    await openAdmin(page, '/admin/teams', 'Create team');
+    await openAdmin(page, '/admin/teams', 'All teams');
+    await page.getByRole('button', { name: 'New team', exact: true }).click();
     const form = panel(page, 'Create team');
     await expect(form.getByTestId('slug-rule')).toHaveText(SLUG_RULE);
     await field(form, 'Name').locator('input').fill('Road map');
@@ -157,7 +158,8 @@ test('slug forms: each form gives the rule and shows the refusal below the field
   });
 
   await test.step('boards: the create form', async () => {
-    await openAdmin(page, '/admin/boards', 'Create board');
+    await openAdmin(page, '/admin/boards', 'All boards');
+    await page.getByRole('button', { name: 'New board', exact: true }).click();
     const form = panel(page, 'Create board');
     await expect(form.getByTestId('slug-rule')).toHaveText(SLUG_RULE);
     await field(form, 'Name').locator('input').fill('Road map');

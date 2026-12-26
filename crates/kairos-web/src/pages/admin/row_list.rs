@@ -1,7 +1,8 @@
 //! The list of an admin page (KAIROS-T-0863, KAIROS-D-0024): one line for
 //! each entry, with a filter box above the lines. A click on a line opens
 //! the entry in place, and the actions are in its "More" menu. A closed
-//! entry builds no form and reads nothing.
+//! entry builds no form and reads nothing. An entry with a page of its own
+//! is an [`AdminLinkRow`]: a click opens that page (KAIROS-T-0864).
 //!
 //! The page makes one [`RowList`] outside its loaded data, so a new read of
 //! the list (each save makes one) keeps the open entries and the filter.
@@ -114,7 +115,7 @@ pub(crate) fn AdminRow(
     let key = StoredValue::new(key);
     let open = Memo::new(move |_| key.with_value(|key| list.is_open(key)));
     let expanded = move || open.get().to_string();
-    let menu_name = format!("More for {title}");
+    let name = title.clone();
     let hidden = Memo::new(move |_| !list.shows(&texts));
     let children = StoredValue::new(children);
     view! {
@@ -131,22 +132,76 @@ pub(crate) fn AdminRow(
                     on:click=move |_| key.with_value(|key| list.toggle(key))
                 >
                     <span aria-hidden="true">{move || if open.get() { "▾" } else { "▸" }}</span>
-                    <span class="kairos-row__text">
-                        <span class="kairos-card__title">{title}</span>
-                        <span class="kairos-row__quiet">{quiet}</span>
-                    </span>
+                    <RowText title quiet/>
                 </button>
-                {attention
-                    .into_iter()
-                    .map(|text| view! { <Pill color=token::GOLD>{text}</Pill> })
-                    .collect_view()}
-                <span class="kairos-row__facts">{facts.join(" · ")}</span>
-                <Menu label="More" align="end" aria_label=menu_name children=menu/>
+                <RowEnd name facts attention menu=Some(menu)/>
             </div>
             <Show when=move || open.get()>
                 <div class="kairos-row__body">{children.with_value(|children| children())}</div>
             </Show>
         </div>
+    }
+}
+
+/// One entry that has a page of its own: a click on the line opens `href`.
+#[component]
+pub(crate) fn AdminLinkRow(
+    list: RowList,
+    #[prop(into)] href: String,
+    #[prop(into)] title: String,
+    /// The quiet line under the title.
+    #[prop(into)]
+    quiet: String,
+    /// The texts that the filter reads.
+    texts: Vec<String>,
+    /// The facts at the end of the line.
+    #[prop(optional)]
+    facts: Vec<String>,
+    /// The items of the "More" menu. `None`: the person has no action here.
+    menu: Option<ChildrenFn>,
+) -> impl IntoView {
+    let hidden = Memo::new(move |_| !list.shows(&texts));
+    let name = title.clone();
+    view! {
+        <div class="kairos-row" style:display=move || if hidden.get() { "none" } else { "" }>
+            <div class="kairos-row__line">
+                <a class="kairos-row__toggle" href=href>
+                    <RowText title quiet/>
+                </a>
+                <RowEnd name facts attention=Vec::new() menu/>
+            </div>
+        </div>
+    }
+}
+
+/// The name of an entry and the quiet words after it.
+#[component]
+fn RowText(title: String, quiet: String) -> impl IntoView {
+    view! {
+        <span class="kairos-row__text">
+            <span class="kairos-card__title">{title}</span>
+            <span class="kairos-row__quiet">{quiet}</span>
+        </span>
+    }
+}
+
+/// The end of a line: the marks, the facts and the "More" menu.
+#[component]
+fn RowEnd(
+    name: String,
+    facts: Vec<String>,
+    attention: Vec<&'static str>,
+    menu: Option<ChildrenFn>,
+) -> impl IntoView {
+    view! {
+        {attention
+            .into_iter()
+            .map(|text| view! { <Pill color=token::GOLD>{text}</Pill> })
+            .collect_view()}
+        <span class="kairos-row__facts">{facts.join(" · ")}</span>
+        {menu.map(|menu| view! {
+            <Menu label="More" align="end" aria_label=format!("More for {name}") children=menu/>
+        })}
     }
 }
 

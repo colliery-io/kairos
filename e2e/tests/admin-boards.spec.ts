@@ -3,7 +3,8 @@
 //
 // The server refuses the delete of the only delivery board of a team
 // (422 `LAST_DELIVERY_BOARD`, COLLIERY-T-0241). The list of boards at
-// /admin/boards shows that control disabled and says why.
+// /admin/boards shows that control disabled and says why, in the "More" menu
+// of the board (KAIROS-T-0864).
 //
 // The spec reads and changes nothing: the only write is a delete that the
 // server refuses.
@@ -17,6 +18,7 @@
 //      the server agree
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { rowAction } from '../helpers/admin';
 import { mintToken } from '../helpers/auth';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
@@ -25,11 +27,7 @@ const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const row = (page: Page, boardName: string): Locator =>
   page
     .locator('.cl-panel', { has: page.locator('.cl-panel__title', { hasText: 'All boards' }) })
-    .locator('.cl-group', {
-      has: page.getByRole('link', { name: boardName, exact: true }),
-    })
-    // The row contains the group of the name. The row is the first.
-    .first();
+    .locator('.kairos-row', { has: page.getByText(boardName, { exact: true }) });
 
 test('admin boards: the only delivery board of a team has no delete', async ({ page }) => {
   // The API token FIRST (see repositories.spec.ts).
@@ -66,24 +64,22 @@ test('admin boards: the only delivery board of a team has no delete', async ({ p
     await expect(row(page, platform.name)).toBeVisible({ timeout: 30_000 });
   });
 
-  await test.step('the only delivery board of a team: the delete is disabled and the row says why', async () => {
+  await test.step('the only delivery board of a team: the delete is disabled and the menu says why', async () => {
     const only = row(page, platform.name);
-    await expect(only.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+    await expect(await rowAction(only, 'Delete')).toBeDisabled();
     await expect(
       only.getByText(
         `This board is the only delivery board of the team "${team.name}". ` +
           'To remove the board, delete the team.',
       ),
     ).toBeVisible();
-    await expect(only.getByRole('link', { name: 'Open the teams' })).toHaveAttribute(
-      'href',
-      '/admin/teams',
-    );
+    await expect(await rowAction(only, 'Open the teams')).toHaveAttribute('href', '/admin/teams');
+    await page.keyboard.press('Escape');
   });
 
   await test.step('a board of the organization has a delete', async () => {
     const other = row(page, ofOrganization.name);
-    await expect(other.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();
+    await expect(await rowAction(other, 'Delete')).toBeEnabled();
     await expect(other.getByText('only delivery board')).toHaveCount(0);
   });
 

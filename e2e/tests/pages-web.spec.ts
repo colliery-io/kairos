@@ -74,9 +74,11 @@ test('pages in the web app: the switches and the links', async ({ page }) => {
       '/pages/demo/',
     );
     await page.goto('/admin/teams');
-    await expect(page.locator('[data-testid="team-site"]').first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // KAIROS-T-0864: the link is in the open team.
+    await openRow(
+      page.locator('.kairos-row', { has: page.getByText('Platform', { exact: true }) }),
+    );
+    await expect(page.locator('[data-testid="team-site"]')).toBeVisible({ timeout: 15_000 });
   });
 
   await test.step('a document opens in the site', async () => {

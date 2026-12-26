@@ -1189,3 +1189,14 @@
   display: block;
   margin-top: var(--space-xs);
 }
+
+/* KAIROS-T-0845: in a narrow column the note stays on one line. A note
+   of two lines makes an empty lane taller at the start of a drag: the
+   lanes below move from under the pointer, and the browser ends the
+   drag. The full text is the title of the note. */
+.kairos-board__column--narrow .kairos-board__refusal,
+.kairos-board__column--narrow .kairos-board__refusal > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

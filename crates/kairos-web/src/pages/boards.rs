@@ -3697,11 +3697,12 @@ fn LaneColumns(
                                         </Button>
                                     })
                                 }}
-                                {move || refusal.get().map(|note| view! {
-                                    <span class="kairos-board__refusal" data-testid="no-transition">
+                                {move || refusal.get().map(|note| { let title = note.clone(); view! {
+                                    <span class="kairos-board__refusal" data-testid="no-transition"
+                                        title=title>
                                         <Text dimmed=true size="xs">{note}</Text>
                                     </span>
-                                })}
+                                }})}
                             </header>
                             // KAIROS-T-0328: the cards of a column scroll on
                             // their own; the column head stays in view.

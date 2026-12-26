@@ -56,6 +56,7 @@ import {
   tryCreateRelationship,
   tryTransitionTask,
 } from '../helpers/api';
+import { openRow, rowAction } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 // Per-run suffix for everything the test registers (see the header).
@@ -480,6 +481,8 @@ test('repositories: team panel → board lens → cross-team filing → any repo
   await test.step('admin registers a repo and connects its webhook', async () => {
     await page.goto('/admin/repositories');
     await expect(page.locator('[data-repo="payments-api"]').first()).toBeVisible();
+    // KAIROS-T-0863: the form shows on request.
+    await page.getByRole('button', { name: 'New repository' }).click();
     const form = panel(page, 'Register repository');
     const field = (label: string) =>
       form.locator('.cl-field', {
@@ -515,7 +518,8 @@ test('repositories: team panel → board lens → cross-team filing → any repo
     await expect(row).toBeVisible({ timeout: 10_000 });
     await expect(row).toContainText('owner: web');
     await expect(field('URL').locator('.cl-field__error')).toHaveCount(0);
-    await row.getByRole('button', { name: 'Connect webhook' }).click();
+    await expect(row.locator('.kairos-row__body')).toHaveCount(0);
+    await (await rowAction(row, 'Connect webhook')).click();
     const secret = page.locator('[data-testid="webhook-secret"]');
     await expect(secret).toBeVisible({ timeout: 10_000 });
     // The delivery URL names the forge and the tenant — whichever tenant
@@ -523,13 +527,14 @@ test('repositories: team panel → board lens → cross-team filing → any repo
     await expect(secret).toContainText('/webhooks/github/');
     await secret.getByRole('button', { name: 'I have copied them' }).click();
     await expect(secret).toHaveCount(0);
-    await expect(page.locator(`[data-repo="${notifier}"]`).first()).toContainText('webhooks');
+    await expect(page.locator(`[data-repo="${notifier}"]`).first()).toContainText('0 open · webhooks');
   });
 
   // 7. Admin page: the read token of a repository (COLLIERY-T-3105) -----------
   await test.step('admin sets and removes the read token of a repository', async () => {
     const notifier = `notifier-${RUN}`;
     const row = () => page.locator(`[data-repo="${notifier}"]`).first();
+    await openRow(row());
     await expect(row().locator('[data-testid="credential-status"]')).toHaveText(
       'Read token: not set.',
     );

@@ -29,6 +29,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createRepository } from '../helpers/api';
+import { openRow } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -66,7 +67,8 @@ async function setSummaries(page: Page, slug: string, value: 'embedded' | 'hoste
   await page.goto('/admin/repositories');
   const row = page.locator(`[data-repo="${slug}"]`).first();
   await expect(row).toBeVisible({ timeout: 15_000 });
-  await row.getByRole('button', { name: 'Edit' }).click();
+  await openRow(row);
+  await row.getByRole('button', { name: 'Edit', exact: true }).click();
   await row
     .locator('.cl-field', { hasText: 'Code index summaries' })
     .locator('select')

@@ -57,6 +57,7 @@ mod member_grants;
 mod members;
 mod metadata;
 mod repositories;
+pub(crate) mod row_list;
 mod service_accounts;
 mod streams;
 mod teams;

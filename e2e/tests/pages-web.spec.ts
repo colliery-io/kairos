@@ -13,6 +13,7 @@ import { mintToken } from '../helpers/auth';
 import { createRepository } from '../helpers/api';
 import { targz } from '../helpers/targz';
 import { userMenuItem, openItemMore } from '../helpers/shell';
+import { openRow } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -36,8 +37,9 @@ test('pages in the web app: the switches and the links', async ({ page }) => {
     await page.goto('/admin/repositories');
     const row = page.locator(`[data-repo="${slug}"]`).first();
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await row.getByRole('button', { name: 'Edit' }).click();
-    await row.getByLabel('Site').selectOption('on');
+    await openRow(row);
+    await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    await row.getByLabel('Site', { exact: true }).selectOption('on');
     await row.getByRole('button', { name: 'Save' }).click();
     await expect
       .poll(async () => {

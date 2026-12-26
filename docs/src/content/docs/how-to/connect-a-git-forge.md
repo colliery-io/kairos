@@ -58,7 +58,7 @@ The response carries the `webhook_url` and the `webhook_secret`. **The secret is
 shown exactly once.** Paste it into the forge in step 2 before you lose it; if
 you do, rotate (below) rather than reconnecting.
 
-*Admin → Repositories → Connect webhook* in the GUI does the same thing and
+*Admin → Repositories*, then *More → Connect webhook* on the repository, in the GUI does the same thing and
 shows the secret under the same one-time rule.
 
 The repository's forge determines the webhook dialect. A repository registered

@@ -11,6 +11,10 @@
 //! `POST /api/forge-connections/{id}/rotate`) makes a new connection in place
 //! of the old one: a new URL and a new secret, shown once in the same way.
 //!
+//! KAIROS-T-0863: each repository is one line ([`super::row_list`]). A click
+//! opens it in place, and its actions are in a menu. A closed repository
+//! reads nothing. A form shows on request, and so do the rules of its fields.
+//!
 //! COLLIERY-T-0269: each row shows the documents and the ADRs that impact
 //! the repository (its vision, its architecture, the decisions about it),
 //! and makes a new document for the repository
@@ -27,13 +31,15 @@
 //! clears it at each send. No response has the token.
 
 use aurora_dark::components::{
-    Anchor, Button, Code, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel, Select,
-    Stack, Text, TextInput,
+    Anchor, Button, Code, Empty, ErrorState, Group, Loading, MenuDivider, MenuItem, PageHeader,
+    Panel, Select, Stack, Text, TextInput,
 };
+use aurora_dark::frame::ConfirmDialog;
 use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
+use super::row_list::{About, AdminRow, RowFilter, RowList};
 use super::{
     MutationNotice, MutationOutcome, REPOSITORY_SLUG_HINT, refusal_for, run_form_mutation,
     run_mutation,
@@ -81,10 +87,14 @@ const CODE_INDEX_SUMMARIES_HINT: &str = "Code index summaries: organization, emb
                                          leaves the host. Kairos refuses hosted when the \
                                          organization has no hosted provider.";
 
-/// The setting `code_index_build` (KAIROS-T-0318).
 /// The hint of the site switch (KAIROS-T-0408).
 const SITE_HINT: &str = "Site: on lets CI publish the built site of the repository (kairos pages publish), and Kairos serves it to anyone. Off, Kairos does not serve it, and a publish is refused.";
 
+/// The rule of the owner team.
+const OWNER_HINT: &str = "Owner team: a new owner does not change the tasks. Each task stays on \
+                          its board and keeps its link.";
+
+/// The setting `code_index_build` (KAIROS-T-0318).
 const CODE_INDEX_BUILD_HINT: &str = "Code index builder: on or off. With off, Kairos makes no \
                                      index of the repository. Use off for a template or a \
                                      static site.";
@@ -160,7 +170,33 @@ const TOKEN_HINT: &str = "Read token: the builder of the code index gives it to 
                           Contents: read on this repository. Kairos keeps it encrypted and \
                           never shows it again.";
 
-/// `/admin/repositories`.
+/// What of a repository needs a person: a part that stopped or that fails.
+/// Pure, host-tested.
+fn attention(repo: &api::Repository) -> Vec<&'static str> {
+    [
+        (repo.code_index_breaker.tripped, "index stopped"),
+        (
+            repo.credential.set && repo.credential.last_check_ok == Some(false),
+            "read token fails",
+        ),
+        (
+            repo.write_back.enabled && repo.write_back.last_write_ok == Some(false),
+            "write-back fails",
+        ),
+        (
+            repo.issue_import_interval != "off" && repo.issue_sync.last_error.is_some(),
+            "import fails",
+        ),
+        (
+            repo.site.enabled && repo.site.needs_republish,
+            "publish the site again",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(is_so, text)| is_so.then_some(text))
+    .collect()
+}
+
 /// The owner team that the create form sends (KAIROS-T-0329): the value
 /// of the select, or, with no value, the first team, which is the one that
 /// the select shows.
@@ -172,6 +208,7 @@ fn form_team(value: &str, slugs: &[String]) -> String {
     }
 }
 
+/// `/admin/repositories`.
 #[component]
 pub fn AdminRepositoriesPage() -> impl IntoView {
     let auth = use_auth();
@@ -179,6 +216,11 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
     let outcome: RwSignal<MutationOutcome> = RwSignal::new(None);
     let busy = RwSignal::new(false);
     let secret: RwSignal<Option<Secret>> = RwSignal::new(None);
+    let list = RowList::new();
+    let registering = RwSignal::new(false);
+    // The repository that "Delete" asks about.
+    let deleting = RwSignal::new(String::new());
+    let delete_open = RwSignal::new(false);
     let refused: RwSignal<Option<api::Refusal>> = RwSignal::new(None);
 
     let repos = LocalResource::new(move || {
@@ -217,6 +259,18 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
             team.set(first);
         }
     });
+
+    let on_delete = move |()| {
+        let reference = deleting.get_untracked();
+        delete_open.set(false);
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("Kairos deleted the repository \"{reference}\"."),
+            async move { api::delete_repository(auth, &reference).await.map(|_| ()) },
+        );
+    };
 
     let on_create = move |_| {
         let (f, n, u, t, s, b, d) = (
@@ -260,18 +314,16 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
     };
 
     view! {
-        <PageHeader title="Repositories" sub="The repositories that tasks link to, and \
-                                              their webhooks."/>
+        <PageHeader title="Repositories" right=Box::new(move || view! {
+            <Button variant="default" size="xs"
+                on_click=Callback::new(move |()| registering.update(|open| *open = !*open))>
+                {move || if registering.get() { "Close the form" } else { "New repository" }}
+            </Button>
+        }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
             {move || secret.get().map(|s| view! {
-                <Panel title="The webhook is connected. Copy these values now." caption="Kairos \
-                                                                                         shows \
-                                                                                         the \
-                                                                                         secret \
-                                                                                         one \
-                                                                                         time \
-                                                                                         only.">
+                <Panel title="Copy these values now. Kairos shows the secret one time only.">
                     <Stack gap="xs" attr:data-testid="webhook-secret">
                         <Text size="sm">{format!("Repository {}: put these values in the \
                                                   webhook settings of the forge.", s.slug)}</Text>
@@ -292,33 +344,8 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
                     </Stack>
                 </Panel>
             })}
-            <Panel title="All repositories" caption="Each repository has one team that \
-                                                     owns it. The count of open tasks \
-                                                     includes all boards.">
-                {move || match repos.get() {
-                    None => view! { <Loading/> }.into_any(),
-                    Some(Err(error)) => view! {
-                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
-                    }.into_any(),
-                    Some(Ok(items)) if items.is_empty() => view! {
-                        <Empty message="The organization has no repositories. Add one \
-                                        below."/>
-                    }.into_any(),
-                    Some(Ok(items)) => {
-                        let team_options = teams.get().and_then(|t| t.ok()).unwrap_or_default();
-                        items.into_iter().map(|repo| {
-                            let team_options = team_options.clone();
-                            view! { <RepositoryRow repo team_options busy outcome reload secret/> }
-                        }).collect_view().into_any()
-                    }
-                }}
-            </Panel>
-            <Panel title="Register repository" caption="An organization admin adds a \
-                                                        repository here. A member of the \
-                                                        owner team adds one with the CLI \
-                                                        (kairos repos create). An agent \
-                                                        adds one with the MCP tool \
-                                                        add_repository.">
+            <div style:display=move || if registering.get() { "" } else { "none" }>
+                <Panel title="Register repository">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
                         <Select label="Forge" value=forge
@@ -344,6 +371,7 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
                             placeholder="What an agent must know before it works in this \
                                          repository"/>
                     </Group>
+                    <About>
                     <Stack gap="xs" attr:data-testid="repository-rules">
                         <Text dimmed=true size="xs">{move || full_name_hint(&forge.get())}</Text>
                         <Text dimmed=true size="xs">{URL_HINT}</Text>
@@ -352,6 +380,7 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
                         </Text>
                         <Text dimmed=true size="xs">{REPOSITORY_SLUG_HINT}</Text>
                     </Stack>
+                    </About>
                     <Group>
                         // KAIROS-T-0329: no team to send until the list of
                         // teams has loaded, so the button waits for it.
@@ -363,14 +392,48 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
                         </Button>
                     </Group>
                 </Stack>
+                </Panel>
+            </div>
+            <Panel title="All repositories">
+                {move || match repos.get() {
+                    None => view! { <Loading/> }.into_any(),
+                    Some(Err(error)) => view! {
+                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
+                    }.into_any(),
+                    Some(Ok(items)) if items.is_empty() => view! {
+                        <Empty message="No repositories."/>
+                    }.into_any(),
+                    Some(Ok(items)) => {
+                        let team_options = teams.get().and_then(|t| t.ok()).unwrap_or_default();
+                        view! {
+                            <RowFilter list label="Find a repository by its name or its team"/>
+                            {items.into_iter().map(|repo| {
+                                let team_options = team_options.clone();
+                                view! {
+                                    <RepositoryRow repo team_options busy outcome reload secret list
+                                        deleting delete_open/>
+                                }
+                            }).collect_view()}
+                        }.into_any()
+                    }
+                }}
             </Panel>
         </Stack>
+        <ConfirmDialog
+            open=delete_open
+            title=Signal::derive(move || format!("Delete the repository {}?", deleting.get()))
+            confirm_label="Delete"
+            busy=busy
+            on_confirm=Callback::new(on_delete)
+        >
+            <Text size="sm">
+                "Kairos refuses the delete while a task links to the repository."
+            </Text>
+        </ConfirmDialog>
     }
 }
 
-/// One repository row: identity and counts, inline edit (incl. re-home),
-/// webhook connect/disconnect, delete (refused server-side while
-/// referenced — the notice says by what).
+/// One repository: its line, its menu, and its detail while it is open.
 #[component]
 fn RepositoryRow(
     repo: api::Repository,
@@ -379,6 +442,167 @@ fn RepositoryRow(
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
     secret: RwSignal<Option<Secret>>,
+    list: RowList,
+    deleting: RwSignal<String>,
+    delete_open: RwSignal<bool>,
+) -> impl IntoView {
+    let auth = use_auth();
+    let slug = StoredValue::new(repo.slug.clone());
+    let id = StoredValue::new(repo.id.clone());
+    let has_webhook = repo.has_webhook;
+    let connectable = repo.forge != "other";
+    // KAIROS-T-0483, KAIROS-T-0487: start the import of the open issues,
+    // a job of the server. The line under the row shows the job until it
+    // ends, then its counts.
+    let import_reload = RwSignal::new(0u32);
+    let on_import_issues = move |_| {
+        let reference = slug.get_value();
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        leptos::task::spawn_local(async move {
+            let result = api::import_issues(auth, &reference).await;
+            busy.set(false);
+            match result {
+                Ok(import) => {
+                    outcome.set(Some(Ok(format!(
+                        "Kairos started the import of the open issues of \"{reference}\". {}",
+                        import.summary()
+                    ))));
+                    import_reload.update(|n| *n += 1);
+                    // The open repository shows the import.
+                    id.with_value(|id| list.show(id));
+                }
+                Err(error) => outcome.set(Some(Err(error))),
+            }
+        });
+    };
+    let on_connect = move |_| {
+        let reference = slug.get_value();
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("Kairos connected the webhook of \"{reference}\"."),
+            async move {
+                let created = api::connect_webhook(auth, &reference).await?;
+                secret.set(Some(Secret {
+                    slug: reference,
+                    webhook_url: created.webhook_url,
+                    webhook_secret: created.webhook_secret,
+                }));
+                Ok(())
+            },
+        );
+    };
+    // KAIROS-T-0587: a new URL and secret in place of the old ones.
+    let on_rotate = move |_| {
+        let reference = slug.get_value();
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!(
+                "Kairos rotated the webhook of \"{reference}\". The old URL and secret stop now."
+            ),
+            async move {
+                let detail = api::repository_detail(auth, &reference).await?;
+                let Some(id) = detail.connection_id else {
+                    return Err(ApiError::Unknown(format!(
+                        "\"{reference}\" has no forge connection, so it has no webhook to \
+                         rotate."
+                    )));
+                };
+                let rotated = api::rotate_webhook(auth, &id).await?;
+                secret.set(Some(Secret {
+                    slug: reference,
+                    webhook_url: rotated.webhook_url,
+                    webhook_secret: rotated.webhook_secret,
+                }));
+                Ok(())
+            },
+        );
+    };
+    let on_disconnect = move |_| {
+        let reference = slug.get_value();
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("Kairos disconnected the webhook of \"{reference}\"."),
+            async move {
+                let detail = api::repository_detail(auth, &reference).await?;
+                // The row's `has_webhook` may be stale (another operator
+                // disconnected first): say so rather than reporting a
+                // disconnect that never happened.
+                let Some(id) = detail.connection_id else {
+                    return Err(ApiError::Unknown(format!(
+                        "\"{reference}\" has no forge connection, so it has no webhook to \
+                         disconnect."
+                    )));
+                };
+                api::disconnect_webhook(auth, &id).await?;
+                Ok(())
+            },
+        );
+    };
+
+    let menu: ChildrenFn = std::sync::Arc::new(move || {
+        view! {
+            {(connectable && !has_webhook).then(|| view! {
+                <MenuItem on_click=Callback::new(on_connect)>"Connect webhook"</MenuItem>
+            })}
+            {has_webhook.then(|| view! {
+                <MenuItem on_click=Callback::new(on_rotate)>"Rotate webhook"</MenuItem>
+                <MenuItem on_click=Callback::new(on_disconnect)>"Disconnect webhook"</MenuItem>
+            })}
+            {connectable.then(|| view! {
+                <MenuItem on_click=Callback::new(on_import_issues)>"Import open issues"</MenuItem>
+                <MenuDivider/>
+            })}
+            <MenuItem danger=true on_click=Callback::new(move |()| {
+                deleting.set(slug.get_value());
+                delete_open.set(true);
+            })>
+                "Delete"
+            </MenuItem>
+        }
+        .into_any()
+    });
+    let row_attr = repo.slug.clone();
+    let quiet = format!(
+        "{} · {} · owner: {}",
+        repo.forge, repo.repo_full_name, repo.team.slug
+    );
+    let webhook = if has_webhook {
+        "webhooks"
+    } else {
+        "no webhooks"
+    };
+    let facts = vec![format!("{} open", repo.open_tasks), webhook.to_string()];
+    let marks = attention(&repo);
+    let title = repo.slug.clone();
+    let repo = StoredValue::new(repo);
+    let team_options = StoredValue::new(team_options);
+    view! {
+        <AdminRow list key=id.get_value() title quiet facts attention=marks menu
+            attr:data-repo=row_attr>
+            <RepositoryDetail repo=repo.get_value() team_options=team_options.get_value()
+                busy outcome reload import_reload/>
+        </AdminRow>
+    }
+}
+
+/// An open repository: its state, its panels, and its forms on "Edit".
+#[component]
+fn RepositoryDetail(
+    repo: api::Repository,
+    team_options: Vec<api::Team>,
+    busy: RwSignal<bool>,
+    outcome: RwSignal<MutationOutcome>,
+    reload: RwSignal<u32>,
+    import_reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
     let slug = StoredValue::new(repo.slug.clone());
@@ -421,13 +645,8 @@ fn RepositoryRow(
     );
     let refused: RwSignal<Option<api::Refusal>> = RwSignal::new(None);
     let cadence_repo = repo.clone();
-    let has_webhook = repo.has_webhook;
     let connectable = repo.forge != "other";
     let name = format!("{} · {}", repo.forge, repo.repo_full_name);
-    let counts = format!("{} open", repo.open_tasks);
-    let row_attr = repo.slug.clone();
-    let code_slug = repo.slug.clone();
-    let owner = format!("owner: {}", repo.team.slug);
     let repo_url = repo.repo_url.clone();
     let description = repo.description.clone();
     let documents_slug = repo.slug.clone();
@@ -527,59 +746,6 @@ fn RepositoryRow(
             },
         );
     };
-    // KAIROS-T-0483, KAIROS-T-0487: start the import of the open issues,
-    // a job of the server. The line under the row shows the job until it
-    // ends, then its counts.
-    let import_reload = RwSignal::new(0u32);
-    let on_import_issues = move |_| {
-        let reference = slug.get_value();
-        if busy.get_untracked() {
-            return;
-        }
-        busy.set(true);
-        leptos::task::spawn_local(async move {
-            let result = api::import_issues(auth, &reference).await;
-            busy.set(false);
-            match result {
-                Ok(import) => {
-                    outcome.set(Some(Ok(format!(
-                        "Kairos started the import of the open issues of \"{reference}\". {}",
-                        import.summary()
-                    ))));
-                    import_reload.update(|n| *n += 1);
-                }
-                Err(error) => outcome.set(Some(Err(error))),
-            }
-        });
-    };
-    let on_delete = move |_| {
-        let reference = slug.get_value();
-        run_mutation(
-            busy,
-            outcome,
-            reload,
-            format!("Kairos deleted the repository \"{reference}\"."),
-            async move { api::delete_repository(auth, &reference).await.map(|_| ()) },
-        );
-    };
-    let on_connect = move |_| {
-        let reference = slug.get_value();
-        run_mutation(
-            busy,
-            outcome,
-            reload,
-            format!("Kairos connected the webhook of \"{reference}\"."),
-            async move {
-                let created = api::connect_webhook(auth, &reference).await?;
-                secret.set(Some(Secret {
-                    slug: reference,
-                    webhook_url: created.webhook_url,
-                    webhook_secret: created.webhook_secret,
-                }));
-                Ok(())
-            },
-        );
-    };
     let on_set_token = move |_| {
         let reference = slug.get_value();
         let token = token_input.get_untracked();
@@ -665,97 +831,16 @@ fn RepositoryRow(
             },
         );
     };
-    // KAIROS-T-0587: a new URL and secret in place of the old ones.
-    let on_rotate = move |_| {
-        let reference = slug.get_value();
-        run_mutation(
-            busy,
-            outcome,
-            reload,
-            format!(
-                "Kairos rotated the webhook of \"{reference}\". The old URL and secret stop now."
-            ),
-            async move {
-                let detail = api::repository_detail(auth, &reference).await?;
-                let Some(id) = detail.connection_id else {
-                    return Err(ApiError::Unknown(format!(
-                        "\"{reference}\" has no forge connection, so it has no webhook to \
-                         rotate."
-                    )));
-                };
-                let rotated = api::rotate_webhook(auth, &id).await?;
-                secret.set(Some(Secret {
-                    slug: reference,
-                    webhook_url: rotated.webhook_url,
-                    webhook_secret: rotated.webhook_secret,
-                }));
-                Ok(())
-            },
-        );
-    };
-    let on_disconnect = move |_| {
-        let reference = slug.get_value();
-        run_mutation(
-            busy,
-            outcome,
-            reload,
-            format!("Kairos disconnected the webhook of \"{reference}\"."),
-            async move {
-                let detail = api::repository_detail(auth, &reference).await?;
-                // The row's `has_webhook` may be stale (another operator
-                // disconnected first): say so rather than reporting a
-                // disconnect that never happened.
-                let Some(id) = detail.connection_id else {
-                    return Err(ApiError::Unknown(format!(
-                        "\"{reference}\" has no forge connection, so it has no webhook to \
-                         disconnect."
-                    )));
-                };
-                api::disconnect_webhook(auth, &id).await?;
-                Ok(())
-            },
-        );
-    };
-
     view! {
-        <Stack gap="xs" attr:data-repo=row_attr>
+        <Stack gap="xs">
             <Group justify="between" wrap=true>
-                <Group gap="sm" wrap=true>
-                    <Code>{code_slug}</Code>
-                    <Anchor href=repo_url attr:target="_blank" attr:rel="noopener noreferrer">
-                        {name}
-                    </Anchor>
-                    <Text dimmed=true size="sm">{owner}</Text>
-                    <Text dimmed=true size="xs">{counts}</Text>
-                    {has_webhook.then(|| view! { <Code>"webhooks"</Code> })}
-                </Group>
-                <Group gap="xs">
-                    {(connectable && !has_webhook).then(|| view! {
-                        <Button variant="default" size="xs" on_click=Callback::new(on_connect)>
-                            "Connect webhook"
-                        </Button>
-                    })}
-                    {has_webhook.then(|| view! {
-                        <Button variant="default" size="xs" on_click=Callback::new(on_rotate)>
-                            "Rotate"
-                        </Button>
-                        <Button variant="default" size="xs" on_click=Callback::new(on_disconnect)>
-                            "Disconnect"
-                        </Button>
-                    })}
-                    {connectable.then(|| view! {
-                        <Button variant="default" size="xs" on_click=Callback::new(on_import_issues)>
-                            "Import open issues"
-                        </Button>
-                    })}
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| editing.update(|open| *open = !*open))>
-                        {move || if editing.get() { "Close" } else { "Edit" }}
-                    </Button>
-                    <Button variant="default" size="xs" bad=true on_click=Callback::new(on_delete)>
-                        "Delete"
-                    </Button>
-                </Group>
+                <Anchor href=repo_url attr:target="_blank" attr:rel="noopener noreferrer">
+                    {name}
+                </Anchor>
+                <Button variant="default" size="xs"
+                    on_click=Callback::new(move |_| editing.update(|open| *open = !*open))>
+                    {move || if editing.get() { "Close" } else { "Edit" }}
+                </Button>
             </Group>
             {(!description.is_empty()).then(|| view! {
                 <Text dimmed=true size="sm">{description}</Text>
@@ -817,15 +902,21 @@ fn RepositoryRow(
                             options=vec!["on".to_string(), "off".to_string()]/>
                         <Button size="xs" on_click=Callback::new(on_save)>"Save"</Button>
                     </Group>
-                    <Text dimmed=true size="xs">{URL_HINT}</Text>
-                    <Text dimmed=true size="xs">{BRANCH_HINT}</Text>
-                    <Text dimmed=true size="xs">{REPOSITORY_SLUG_HINT}</Text>
-                    <Text dimmed=true size="xs">{CODE_INDEX_BUILD_HINT}</Text>
-                    <Text dimmed=true size="xs">{CODE_INDEX_SUMMARIES_HINT}</Text>
-                    <Text dimmed=true size="xs">{SITE_HINT}</Text>
-                    <Text dimmed=true size="xs" attr:style="color: var(--gold)">
-                        "A new owning team does not change the tasks. Each task stays on its board and keeps its link."
-                    </Text>
+                    <About>
+                        <Text dimmed=true size="xs">{URL_HINT}</Text>
+                        <Text dimmed=true size="xs">{BRANCH_HINT}</Text>
+                        <Text dimmed=true size="xs">{REPOSITORY_SLUG_HINT}</Text>
+                        <Text dimmed=true size="xs">{CODE_INDEX_BUILD_HINT}</Text>
+                        <Text dimmed=true size="xs">{CODE_INDEX_SUMMARIES_HINT}</Text>
+                        <Text dimmed=true size="xs">{SITE_HINT}</Text>
+                        <Text dimmed=true size="xs">{OWNER_HINT}</Text>
+                        <Text dimmed=true size="xs">{TOKEN_HINT}</Text>
+                        <Text dimmed=true size="xs">{FILTER_HINT}</Text>
+                        <Text dimmed=true size="xs">{CADENCE_HINT}</Text>
+                        {has_write_back.then(|| view! {
+                            <Text dimmed=true size="xs">{WRITE_TOKEN_HINT}</Text>
+                        })}
+                    </About>
                     <Group align="end" gap="sm" wrap=true attr:data-testid="credential-form">
                         <TextInput
                                 label=if has_token { "Replace the read token" } else { "Read token" }
@@ -848,7 +939,6 @@ fn RepositoryRow(
                             </Button>
                         })}
                     </Group>
-                    <Text dimmed=true size="xs">{TOKEN_HINT}</Text>
                     <Stack gap="xs" attr:data-testid="forge-filters-form">
                         {filter_inputs.get_value().into_iter().map(|(field, include, exclude)| {
                             let include_error = refusal_for(filter_refused, filter_field(field, true));
@@ -867,7 +957,6 @@ fn RepositoryRow(
                                 "Update forge filters"
                             </Button>
                         </Group>
-                        <Text dimmed=true size="xs">{FILTER_HINT}</Text>
                     </Stack>
                     {has_write_back.then(|| view! {
                         <Group align="end" gap="sm" wrap=true attr:data-testid="write-token-form">
@@ -889,11 +978,9 @@ fn RepositoryRow(
                                 </Button>
                             })}
                         </Group>
-                        <Text dimmed=true size="xs">{WRITE_TOKEN_HINT}</Text>
                     })}
                 </Stack>
             </Show>
-            <Divider/>
         </Stack>
     }
 }
@@ -915,7 +1002,7 @@ fn filter_field(field: &str, include: bool) -> &'static str {
 }
 
 /// What the interval of the issue import does (KAIROS-T-0670).
-const CADENCE_HINT: &str = "Kairos takes the open issues of the repository on this interval. \
+const CADENCE_HINT: &str = "Import open issues: Kairos takes the open issues of the repository on this interval. \
                             It needs a read token, and no webhook. Each run compares the open \
                             issues with the issues that Kairos took. An issue that is new \
                             becomes a support task.";
@@ -979,7 +1066,6 @@ fn IssueCadence(
                     <Text dimmed=true size="xs">{line}</Text>
                 }).collect_view()}
             </Stack>
-            <Text dimmed=true size="xs">{CADENCE_HINT}</Text>
             {move || (!admin()).then(|| view! {
                 <Text dimmed=true size="xs" attr:data-testid="issue-cadence-readonly">
                     "Only an organization admin can change the interval."
@@ -1055,6 +1141,31 @@ mod tests {
             assert_ne!(super::filter_field(field, true), "forge_filters");
             assert_ne!(super::filter_field(field, false), "forge_filters");
         }
+    }
+
+    /// KAIROS-T-0863: the line of a repository marks what stopped or fails,
+    /// and nothing else.
+    #[test]
+    fn a_repository_marks_only_what_needs_a_person() {
+        let with = |more: &str| super::attention(&repository(more));
+        assert!(with("").is_empty());
+        assert_eq!(
+            with(r#","code_index_breaker":{"tripped":true}"#),
+            vec!["index stopped"]
+        );
+        assert_eq!(
+            with(r#","credential":{"set":true,"last_check_ok":false}"#),
+            vec!["read token fails"]
+        );
+        // A token that nobody checked, and a token that is gone.
+        assert!(with(r#","credential":{"set":true}"#).is_empty());
+        assert!(with(r#","credential":{"set":false,"last_check_ok":false}"#).is_empty());
+        // The import is off: its last error is old.
+        assert!(with(r#","issue_sync":{"last_error":"x"}"#).is_empty());
+        assert_eq!(
+            with(r#","issue_import_interval":"1h","issue_sync":{"last_error":"x"}"#),
+            vec!["import fails"]
+        );
     }
 
     fn repository(json: &str) -> super::api::Repository {

@@ -333,6 +333,19 @@ fn feed_groups(items: Vec<ActivityEntry>) -> Vec<Vec<ActivityEntry>> {
     out
 }
 
+/// The entry has the id of a board: in its details, or as its thing. Pure,
+/// host-tested.
+fn names_a_board(entry: &ActivityEntry) -> bool {
+    entry.entity_type.as_deref() == Some("board")
+        || entry.action == "board_move"
+        || entry.details.starts_with("agent_triage:board:")
+}
+
+/// The entry has the id of a repository in its details. Pure, host-tested.
+fn names_a_repository(entry: &ActivityEntry) -> bool {
+    entry.action == "repository" && entry.details.starts_with("repository:")
+}
+
 /// The title of a thing that is not an item: `team` with the name gives
 /// "Team Platform", `delivery_stream` with no name gives "Delivery stream".
 /// Pure, host-tested.
@@ -495,7 +508,7 @@ fn empty_feed_message(filters: &FeedFilters) -> &'static str {
 fn team_filter_note(filters: &FeedFilters) -> Option<String> {
     (!filters.team_slug.is_empty()).then(|| {
         format!(
-            "The list shows the entries by the members of {}.",
+            "The list shows the entries by the members that {} has now.",
             filters.team_name
         )
     })
@@ -606,15 +619,13 @@ pub fn ActivityPage() -> impl IntoView {
 
     // The names of the boards and the repositories, only when an entry of
     // the page has the id of one.
-    let has = move |action: &str, start: &str| {
-        feed.get().and_then(Result::ok).is_some_and(|page| {
-            page.items
-                .iter()
-                .any(|entry| entry.action == action && entry.details.starts_with(start))
-        })
+    let any_entry = move |test: fn(&ActivityEntry) -> bool| {
+        feed.get()
+            .and_then(Result::ok)
+            .is_some_and(|page| page.items.iter().any(test))
     };
-    let needs_boards = Memo::new(move |_| has("board_move", "board:"));
-    let needs_repositories = Memo::new(move |_| has("repository", "repository:"));
+    let needs_boards = Memo::new(move |_| any_entry(names_a_board));
+    let needs_repositories = Memo::new(move |_| any_entry(names_a_repository));
     let boards = LocalResource::new(move || {
         auth.track_session();
         let needed = needs_boards.get();
@@ -863,6 +874,7 @@ fn FeedTitle(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
                 names.with(|names| {
                     let name = match label.as_str() {
                         "team" => names.teams.get(&id),
+                        "board" => names.boards.get(&id),
                         _ => None,
                     };
                     thing_title(&label, name.map(String::as_str))
@@ -879,7 +891,8 @@ fn FeedTitle(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
     }
 }
 
-/// One change: who, what and when.
+/// One change: who, what and when. The hover text has the details of the
+/// log as they are, so that the page hides nothing from an auditor.
 #[component]
 fn FeedEntry(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
     let who = {
@@ -893,8 +906,9 @@ fn FeedEntry(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
     let when = entry.occurred_at.clone();
     let action = entry.action.clone();
     let code = entry.entity_short_code.clone().unwrap_or_default();
+    let details = entry.details.clone();
     view! {
-        <li data-testid="activity-entry" data-action=action data-code=code>
+        <li data-testid="activity-entry" data-action=action data-code=code title=details>
             <span class="kairos-feed__who">{who}</span>
             " "
             {move || names.with(|names| sentence(&entry, names))}
@@ -1098,7 +1112,7 @@ mod tests {
         );
         assert_eq!(
             team_filter_note(&team).as_deref(),
-            Some("The list shows the entries by the members of Platform.")
+            Some("The list shows the entries by the members that Platform has now.")
         );
     }
 
@@ -1338,6 +1352,41 @@ mod tests {
             groups,
             vec![vec!["1", "2"], vec!["3"], vec!["4"], vec!["5"], vec!["6"]]
         );
+    }
+
+    /// The page reads the boards and the repositories only for an entry
+    /// that names one by its id.
+    #[test]
+    fn the_names_are_read_only_when_an_entry_needs_them() {
+        let of = |action: &str, entity_type: &str, details: &str| {
+            entry(serde_json::json!({
+                "id": "1", "actor_id": "u", "action": action, "entity_id": "x",
+                "entity_type": entity_type, "details": details,
+                "occurred_at": "2026-07-14T10:00:00Z"
+            }))
+        };
+        assert!(names_a_board(&of(
+            "board_move",
+            "task",
+            "board:a->b column:c->d"
+        )));
+        assert!(names_a_board(&of("update", "task", "agent_triage:board:a")));
+        assert!(names_a_board(&of(
+            "board_config",
+            "board",
+            "column_add:X@1"
+        )));
+        assert!(!names_a_board(&of("transition", "task", "column:A->B")));
+        assert!(names_a_repository(&of(
+            "repository",
+            "task",
+            "repository:none->a"
+        )));
+        assert!(!names_a_repository(&of(
+            "repository",
+            "repository",
+            "repository_created:web"
+        )));
     }
 
     #[test]

@@ -226,7 +226,7 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
 
     // The note names the team.
     await expect(page.getByTestId('activity-team-note')).toHaveText(
-      'The list shows the entries by the members of Platform.',
+      'The list shows the entries by the members that Platform has now.',
       { timeout: 15_000 },
     );
 

@@ -92,6 +92,8 @@ test('activity: the filters Item, Action, Actor and Since, alone and together', 
       const entries = list.locator('[data-testid="activity-entry"]');
       await expect(entries.first()).toContainText('alice moved it from Backlog to Todo · ');
       await expect(entries.last()).toContainText('alice created it · ');
+      // The details of the log are the hover text.
+      await expect(entries.first()).toHaveAttribute('title', 'column:Backlog->Todo');
       // The filters are on one line.
       const tops = await page
         .getByRole('group', { name: 'Filters' })

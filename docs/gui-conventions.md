@@ -416,6 +416,9 @@ Use these components. Do not make a second one for the same job.
   no card in any lane of its board is narrow. The board decides for
   each column, so the columns of the lanes stay in line. For me uses
   the same class.
+- **The list of notifications** (`pages/notifications/list.rs`). The page
+  and the drawer of the bell show the same list. A kind that repeats is one
+  row that opens.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

@@ -3094,9 +3094,9 @@ fn now_ms() -> f64 {
     }
 }
 
-/// The days from the RFC 3339 time `at` (UTC) to `now_ms`, or `None` for
-/// a time that does not parse or is after `now_ms`. Pure, host-tested.
-fn days_in_column(at: &str, now_ms: f64) -> Option<i64> {
+/// The milliseconds from 1970 of the RFC 3339 time `at` (UTC), to the
+/// second. `None` for a time that does not parse. Pure, host-tested.
+pub(crate) fn epoch_ms(at: &str) -> Option<f64> {
     let number = |range: std::ops::Range<usize>| at.get(range)?.parse::<i64>().ok();
     let (y, m, d) = (number(0..4)?, number(5..7)?, number(8..10)?);
     let (hh, mm, ss) = (number(11..13)?, number(14..16)?, number(17..19)?);
@@ -3107,7 +3107,13 @@ fn days_in_column(at: &str, now_ms: f64) -> Option<i64> {
     let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let epoch_days = era * 146_097 + doe - 719_468;
-    let at_ms = ((epoch_days * 86_400 + hh * 3_600 + mm * 60 + ss) * 1_000) as f64;
+    Some(((epoch_days * 86_400 + hh * 3_600 + mm * 60 + ss) * 1_000) as f64)
+}
+
+/// The days from the RFC 3339 time `at` (UTC) to `now_ms`, or `None` for
+/// a time that does not parse or is after `now_ms`. Pure, host-tested.
+fn days_in_column(at: &str, now_ms: f64) -> Option<i64> {
+    let at_ms = epoch_ms(at)?;
     (now_ms >= at_ms).then(|| ((now_ms - at_ms) / 86_400_000.0).floor() as i64)
 }
 

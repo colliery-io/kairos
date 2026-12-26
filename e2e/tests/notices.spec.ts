@@ -16,6 +16,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard } from '../helpers/api';
+import { openNotificationGroups } from '../helpers/notifications';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -70,6 +71,7 @@ test('a notice of an agent key shows in the bell, and alice mutes the key', asyn
         hasText: `run ${run}`,
       });
       await expect(row).toHaveCount(1, { timeout: 15_000 });
+      await openNotificationGroups(page.locator('[data-testid="notification-drawer"]'));
       await expect(row.locator('[data-testid="notice-agent-key"]')).toContainText(keyName);
       await expect(row.locator(`a[href="/items/${code}"]`)).toBeVisible();
 
@@ -83,7 +85,7 @@ test('a notice of an agent key shows in the bell, and alice mutes the key', asyn
     });
 
     await test.step('the muted key is listed, and its notice makes no notification', async () => {
-      await page.goto('/notifications');
+      await page.goto('/notifications?settings=open');
       const muted = page.locator('[data-testid="muted-key"]', { hasText: keyName });
       await expect(muted).toBeVisible({ timeout: 30_000 });
       const before = await noticesFrom(alice, key.id);

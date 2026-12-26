@@ -12,6 +12,8 @@ path = "src/main.rs"
 kairos-client = { workspace = true }
 # The notes after the content in `get` (KAIROS-T-0630).
 kairos-markdown = { workspace = true }
+# `kairos plain check` (KAIROS-T-0847): the plain-language checker.
+kairos-plain = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }

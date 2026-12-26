@@ -124,6 +124,14 @@ const NAMES: &[Name] = &[
         &["promote_note"],
         "The REST body of the promote has `kind` (KAIROS-T-0696).",
     ),
+    on(
+        "kind",
+        "the kind of a text for the plain-language check: instruction | description | error",
+        &["check_text"],
+        "The kind sets the rules of the check. `kairos plain check` has the same name, \
+         `--kind` (KAIROS-T-0847).",
+    ),
+    one("unknown_words", "also report each word that is in no list"),
     // Text and names.
     one("title", "the title"),
     one("name", "the name"),

@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::Violation;
+use crate::code::punctuation_violations;
 use crate::mapped::{Mapped, Rep};
 
 /// STE-S2: a procedural sentence is 20 words or fewer.
@@ -143,16 +144,20 @@ static LINK: LazyLock<Regex> =
 static EMPHASIS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\*\*?([^*]*)\*\*?").expect("valid regex"));
 
-/// The sentence limit of a block: fixed (the docs), or by the first word of
-/// the sentence (the texts of the code).
+/// The sentence limit of a block: fixed at 20 words (the docs, an
+/// instruction), fixed at 25 words (a description, KAIROS-T-0847), or by the
+/// first word of the sentence (the texts of the code).
 #[derive(Clone, Copy)]
 pub(crate) enum Limit {
     Fixed,
+    Description,
     ByFirstWord,
 }
 
 /// Check markdown prose with the rules of the docs: STE-S2, STE-S4,
-/// STE-G1, STE-G4 and STE-V3.
+/// STE-G1, STE-G4 and STE-V3, then for each paragraph STE-C3 to STE-C6 (a
+/// contraction, a semicolon, a dash or an arrow as punctuation, a Latin
+/// abbreviation; KAIROS-T-0846).
 ///
 /// Front matter, code fences, HTML comments, headings, tables, quotes and
 /// indented code are not prose and are not checked. Each list item is its
@@ -160,7 +165,11 @@ pub(crate) enum Limit {
 pub fn check_text(text: &str) -> Vec<Violation> {
     prose_blocks(text)
         .iter()
-        .flat_map(|block| violations_in_block(block, Limit::Fixed))
+        .flat_map(|block| {
+            let mut found = violations_in_block(block, Limit::Fixed);
+            found.extend(punctuation_violations(block));
+            found
+        })
         .collect()
 }
 
@@ -312,6 +321,7 @@ const IMPERATIVE: &[&str] = &[
 fn sentence_limit(sentence: &str, limit: Limit) -> usize {
     match limit {
         Limit::Fixed => MAX_SENTENCE_WORDS,
+        Limit::Description => MAX_DESCRIPTION_WORDS,
         Limit::ByFirstWord => {
             let first: String = sentence
                 .chars()
@@ -418,6 +428,53 @@ mod tests {
         assert_eq!(found[0].rule, "STE-V3");
         assert_eq!(found[0].message, "\"ticket\": write \"task\".");
         assert_eq!(&input[found[0].span.clone()], "ticket");
+    }
+
+    fn rules(text: &str) -> Vec<&'static str> {
+        check_text(text).into_iter().map(|v| v.rule).collect()
+    }
+
+    #[test]
+    fn each_punctuation_rule_fires_in_prose() {
+        assert_eq!(rules("The board doesn't exist."), ["STE-C3"]);
+        assert_eq!(rules("The board is gone; ask again."), ["STE-C4"]);
+        assert_eq!(rules("The board is gone — ask again."), ["STE-C5"]);
+        assert_eq!(rules("The board is gone - ask again."), ["STE-C5"]);
+        assert_eq!(rules("Move the task: Todo -> Active."), ["STE-C5"]);
+        assert_eq!(rules("Send a field, e.g. the name."), ["STE-C6"]);
+        assert_eq!(rules("Send the name via the API."), ["STE-C6"]);
+    }
+
+    #[test]
+    fn a_punctuation_message_names_the_fix_and_its_span_is_in_the_input() {
+        let input = "Read the log.\n\nThe board is gone; ask again.";
+        let found = check_text(input);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].message, "Semicolon. Write two sentences.");
+        assert_eq!(&input[found[0].span.clone()], ";");
+    }
+
+    #[test]
+    fn a_hyphen_in_a_word_or_a_list_marker_is_not_punctuation() {
+        assert!(rules("The key is read-only.").is_empty());
+        assert!(rules("Send 2-5 names.").is_empty());
+        assert!(rules("- Read the log.\n- Start the server.").is_empty());
+    }
+
+    #[test]
+    fn punctuation_in_text_that_is_not_prose_is_not_checked() {
+        let input = "# It's a title; with a dash — here\n\n\
+                     | a; b | e.g. |\n\n\
+                     > It's a quote; with a dash — here.\n\n\
+                     ```\nlet a = b; // e.g. it's -> here\n```\n\n\
+                     Run `a; b -> c`.";
+        assert!(rules(input).is_empty());
+    }
+
+    #[test]
+    fn each_paragraph_gives_its_own_punctuation_violations() {
+        let input = "One; two; three.\n\nFour; five.";
+        assert_eq!(rules(input), ["STE-C4", "STE-C4"]);
     }
 
     #[test]

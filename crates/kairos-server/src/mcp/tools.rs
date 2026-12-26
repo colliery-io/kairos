@@ -3,7 +3,7 @@
 //! (KAIROS-I-0012), `restore_item` (KAIROS-A-0020), `related_work`
 //! (KAIROS-T-0191), `propose_edge` (KAIROS-T-0192), `set_repository`
 //! (COLLIERY-T-0220), and `add_repository` and `update_repository`
-//! (COLLIERY-T-0266); later tasks added more (84 in all, in the profiles
+//! (COLLIERY-T-0266); later tasks added more (85 in all, in the profiles
 //! of `profiles.rs`, KAIROS-T-0454) — each a
 //! thin wrapper over the same `kairos-core`/`kairos-db` services the REST
 //! handlers call — through [`crate::blocking::BlockingTenantPool`], never
@@ -352,6 +352,69 @@ pub struct ListMetadataDefinitionsParams {
     /// Only the definitions that apply to this entity type: strategy |
     /// initiative | task | document | adr.
     pub entity_type: Option<String>,
+}
+
+/// Parameters for `check_text` (KAIROS-T-0848).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct CheckTextParams {
+    /// The text to check: markdown prose, or with `kind: error` the texts
+    /// of errors, one on each line.
+    pub text: String,
+    /// The kind of the text: instruction | description | error. Default:
+    /// instruction.
+    pub kind: Option<String>,
+    /// Also report each word that is in no list (default false). Without
+    /// it, the vocabulary gives only a word that the word list has a
+    /// replacement for.
+    pub unknown_words: Option<bool>,
+}
+
+/// The most bytes of the text of `check_text`: the limit of the content of
+/// a team page.
+const CHECK_TEXT_MAX_BYTES: usize = 256 * 1024;
+
+/// The answer of `check_text` (KAIROS-T-0848): the count, then one line for
+/// each finding of [`kairos_plain::report`], in the order of the text.
+fn check_text_answer(
+    kind: kairos_plain::TextKind,
+    found: &[kairos_plain::Finding],
+    terms: usize,
+    unknown_words: bool,
+) -> String {
+    let mut out = format!("# Check of the text ({})\n\n", kind.name());
+    out.push_str(&match found.len() {
+        0 => "No finding.\n".to_string(),
+        1 => "1 finding. Correct it, then call the tool again.\n".to_string(),
+        n => format!("{n} findings. Correct each one, then call the tool again.\n"),
+    });
+    for finding in found {
+        // The text on one line: a sentence or a paragraph can have a line
+        // break.
+        let text = finding
+            .text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        out.push_str(&format!(
+            "- line {}, column {}, {}: {text:?}. {}\n",
+            finding.line, finding.column, finding.rule, finding.message
+        ));
+    }
+    out.push_str(&format!(
+        "\nThe vocabulary is the word list and the {terms} {} of the dictionary of the \
+         organization.",
+        if terms == 1 { "term" } else { "terms" }
+    ));
+    if !unknown_words {
+        out.push_str(
+            " The check did not report the words that are in no list: send \
+             `unknown_words: true` to get them.",
+        );
+    }
+    out.push('\n');
+    out
 }
 
 /// Parameters for `list_templates` (KAIROS-T-0368).
@@ -1640,7 +1703,7 @@ pub struct SaveTemplateParams {
 }
 
 // ---------------------------------------------------------------------------
-// The tools (84; the list of each profile is asserted in tests/mcp.rs)
+// The tools (85; the list of each profile is asserted in tests/mcp.rs)
 // ---------------------------------------------------------------------------
 
 #[tool_router(vis = "pub(super)")]
@@ -3085,6 +3148,56 @@ impl KairosMcp {
                 out.push_str("The organization has no metadata definition for this.\n");
             }
             Ok(out)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Check a text against the plain-language rules (Simplified Technical English) before you write it to an item. The tool writes nothing. `kind` sets the rules: instruction (the default: an acceptance criterion, a step of a procedure; a sentence has 20 words or fewer), description (a reference text; a sentence has 25 words or fewer) or error (each line is the text of one error). The answer gives each finding in the order of the text: the line, the column, the rule, the text and the fix. A word that the word list gives a replacement for is a finding; `unknown_words: true` adds each word that is in no list. A term of the dictionary of the organization is not a finding. Correct each finding, then call the tool again. The CLI command kairos plain check gives the same findings for a file."
+    )]
+    pub async fn check_text(
+        &self,
+        Parameters(params): Parameters<CheckTextParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (_, tenant) = Self::caller(&context)?;
+        self.run_tool(&tenant, move |conn| {
+            let name = params.kind.as_deref().unwrap_or("instruction");
+            let Some(kind) = kairos_plain::TextKind::parse(name) else {
+                let allowed: Vec<&str> = kairos_plain::TextKind::ALL
+                    .iter()
+                    .map(|kind| kind.name())
+                    .collect();
+                return Err(ApiError::validation(format!(
+                    "The value {name:?} of kind is not a kind of text. The kinds are: {}.",
+                    allowed.join(", ")
+                ))
+                .with_details(json!({ "field": "kind", "allowed": allowed })));
+            };
+            if params.text.len() > CHECK_TEXT_MAX_BYTES {
+                return Err(ApiError::validation(format!(
+                    "The text has {} bytes. The limit is {CHECK_TEXT_MAX_BYTES} bytes. Send \
+                     the text in parts.",
+                    params.text.len()
+                ))
+                .with_details(json!({ "field": "text", "max_bytes": CHECK_TEXT_MAX_BYTES })));
+            }
+            // KAIROS-A-0079: the terms of the dictionary of the organization.
+            let terms =
+                kairos_db::section_checks::dictionary_terms(conn).map_err(ApiError::internal)?;
+            let vocabulary = kairos_plain::Vocabulary::standard(&terms);
+            let found = kairos_plain::report(
+                &params.text,
+                kind,
+                &vocabulary,
+                params.unknown_words.unwrap_or(false),
+            );
+            Ok(check_text_answer(
+                kind,
+                &found,
+                terms.len(),
+                params.unknown_words.unwrap_or(false),
+            ))
         })
         .await
     }

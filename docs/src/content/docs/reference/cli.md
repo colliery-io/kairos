@@ -46,7 +46,7 @@ Command groups, each detailed below:
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | API or validation error: not found, forbidden, conflict, invalid transition, bad input. A transport failure: the deployment or the OIDC issuer gave no answer, also during a token refresh. Also the case of several cached deployments with no `--url`. `adrs check`: a citation fails (the report is on stdout). |
+| 1 | API or validation error: not found, forbidden, conflict, invalid transition, bad input. A transport failure: the deployment or the OIDC issuer gave no answer, also during a token refresh. Also the case of several cached deployments with no `--url`. `adrs check`: a citation fails (the report is on stdout). `plain check`: the text has a finding (the report is on stdout). |
 | 2 | Authentication error: no cached credentials, expired or rejected credentials, a token refresh that the issuer refused, an expired local session, a rejected email and password, HTTP 401, a corrupted credential cache. |
 | 3 | `self-update --check`: the server is newer than the CLI. |
 | 64 | Usage error: an argument or a command that this CLI does not know, a missing argument, two options that exclude each other. The message is the one of the argument parser. An older CLI exits with this code for a new option. |
@@ -1429,6 +1429,80 @@ file. It also refuses a file larger than 512 KB. Each refusal names the
 path. Kairos finds the type from the bytes of the file. It refuses a file
 that is not an image with `IMAGE_TYPE`. See
 [Add an image to an item](../../how-to/add-an-image-to-an-item/).
+
+### `kairos plain check`
+
+```
+kairos plain check [FILE] [--kind <KIND>] [--unknown-words] [--no-dictionary] [OPTIONS]
+```
+
+| Argument / Option | Type | Default | Description |
+|---|---|---|---|
+| `[FILE]` | path | stdin | The file to check: markdown or plain text. |
+| `--kind <KIND>` | `instruction` \| `description` \| `error` | `instruction` | The kind of the text. It sets the rules. |
+| `--unknown-words` | flag | off | Also report each word that is in no list. |
+| `--no-dictionary` | flag | off | Do not read the dictionary of the organization. |
+
+Checks a text against the rules of Simplified Technical English, before
+you write the text. The command changes nothing. It prints each finding on
+2 lines, and then the count of the findings:
+
+```
+page.md:3:20: STE-C4 Semicolon. Write two sentences.
+    ;
+1 finding.
+```
+
+The first line gives the file, the line, the column, the rule and the fix.
+The second line gives the text that the finding is about. The exit code is
+0 for a clean text. It is 1 when the text has a finding.
+
+The kind sets the rules:
+
+| Kind | Use it for | The rules |
+|---|---|---|
+| `instruction` | A procedure, an acceptance criterion. | Markdown prose. A sentence has 20 words or fewer (STE-S2). |
+| `description` | A reference page. | Markdown prose. A sentence has 25 words or fewer (STE-S3). |
+| `error` | The texts of errors. | Each line is 1 text. STE-C1 to STE-C7 apply. |
+
+For markdown prose, the command does not check code, headings, tables and
+quotes. The command does not read source code: give it text.
+
+The command reports these rules:
+
+| Rule | The command reports |
+|---|---|
+| STE-S2, STE-S3 | A sentence with too many words. |
+| STE-S4 | A paragraph of more than 6 sentences. |
+| STE-G1 | A passive. |
+| STE-G4 | Two or more gerunds in 1 sentence. |
+| STE-V1 | A word that is not in the vocabulary. |
+| STE-V3 | A word that a term of Kairos replaces. |
+| STE-C3 | A contraction. |
+| STE-C4 | A semicolon. |
+| STE-C5 | A dash or an arrow as punctuation. |
+| STE-C6 | A Latin abbreviation. |
+| STE-C1, STE-C2, STE-C7 | Only for `error`: no capital at the start, no period at the end, a plural in parentheses. |
+
+The vocabulary is the word list of Kairos and the terms of the dictionary
+of the organization. STE-V1 has 2 cases:
+
+- The word list gives a replacement for the word. The command reports the
+  word and names the replacement. If the word is a term of your project,
+  add it to the dictionary.
+- The word is in no list. The command reports the word only with
+  `--unknown-words`. Such a word is usually a term that the dictionary
+  does not have.
+
+In a folder with a binding and a credential, the command reads the
+dictionary of the organization. A term of the dictionary is not a finding.
+When the dictionary does not come, the command uses the word list alone.
+It then prints 1 line on stderr with the cause. The command does not fail
+for a deployment that gives no answer.
+
+With `--json`, the command prints the envelope of a list. Each item has
+`rule`, `line`, `column`, `text` and `message`. The envelope also has
+`kind` and `dictionary` (`used`, `terms`, `note`).
 
 ### `kairos search`
 

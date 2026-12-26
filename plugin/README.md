@@ -9,7 +9,7 @@ plugin/
 │   ├── workflow/     # design-strategy, design-doc, grill-initiative, to-initiative, decompose, grill-decomposition, triage, onboard-team, implement, spike, ralph, ralph-initiative, cancel-ralph
 │   ├── engineering/  # tdd, diagnosing-bugs, prototype, research, code-review, ...
 │   ├── review/       # architecture-review, diataxis-review
-│   └── meta/         # kairos (router), kairos-vocabulary, grill-me, grilling, handoff, writing-great-skills, bootstrap
+│   └── meta/         # kairos (router), kairos-vocabulary, grill-me, grilling, handoff, writing-great-skills, bootstrap, plain
 ├── references/       # rendered review specs (see below)
 ├── hooks/            # SessionStart context injection, the Ralph loop (Stop hook), the active work after a compaction, the code index, the Kairos rules once per session, the git guard, the memory reminder, the ADRs of a file before an edit
 └── bin/              # kairos-code (the code tools over stdio), kairos-channel (the dispatch channel)
@@ -22,7 +22,9 @@ stdio). Each is described below.
 - `meta/` — `kairos` (the `/kairos` router), `grilling` and `kairos-vocabulary` (model-invoked;
   `kairos-vocabulary` names work only by short codes and Kairos words, with `ITEM-TYPES.md`
   from outside words to item types), `grill-me`,
-  `handoff`, `writing-great-skills` (the normative authoring reference), `bootstrap`
+  `handoff`, `writing-great-skills` (the normative authoring reference), `plain`
+  (user-invoked: rewrites a text, a file or the last reply in full STE, checks the result
+  with `check_text`, and shows each finding that stays), `bootstrap`
   (wires a repo to a deployment — detects the repository from the git remote, takes the
   team board from the team of the principal — and adds a `[[project]]` to `config.toml` with
   `kairos config project`).
@@ -456,14 +458,19 @@ deployment is a `[[project]]` with its own `deployment`, not a project `.mcp.jso
 
 ## `references/` are rendered artifacts
 
-Three files, each rendered from the Kairos document that is its source of truth. They were
-Metis specifications until 2026-09-26, and citations of the old code still mean the same text:
+Three files, each rendered from the Kairos document that is its source of truth. The table
+is for a maintainer with access to that deployment. A rendered file names no item code: the
+plugin is public, and a user of the plugin cannot open an item of the deployment.
 
-| Rendered | Source | Was |
-|---|---|---|
-| `references/architecture-review.md` | COLLIERY-D-0007 | KAIROS-S-0007 |
-| `references/diataxis.md` | COLLIERY-D-0008 | KAIROS-S-0008 |
-| `references/simplified-technical-english.md` | COLLIERY-D-0009 | KAIROS-S-0009 |
+| Rendered | Source |
+|---|---|
+| `references/architecture-review.md` | KAIROS-D-0007 |
+| `references/diataxis.md` | KAIROS-D-0008 |
+| `references/simplified-technical-english.md` | KAIROS-D-0025 |
+
+The first two were Metis specifications until 2026-09-26 (KAIROS-S-0007, KAIROS-S-0008).
+The STE reference is generic: it serves a session in any project. The STE terms and checks
+of this repository are in KAIROS-D-0009, which is not rendered.
 
 Never edit the rendered files directly. The script reads the documents over the REST API, so it
 needs the deployment reachable and `KAIROS_KEY` (or `KAIROS_MCP_KEY`) set. To re-render after a

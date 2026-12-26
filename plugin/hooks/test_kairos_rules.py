@@ -203,7 +203,14 @@ class TheRulesText(KairosRulesCase):
         ):
             self.assertIn(phrase, text)
         self.assertNotIn("KAIROS_MCP_KEY", text)
-        self.assertLess(len(text), 2000)
+        # The budget of the rules. The writing card has its own (below).
+        self.assertLess(len(kairos_rules.build_rules(URL)), 2000)
+
+    def test_the_codes_of_the_rules_are_links_and_the_card_has_none(self):
+        text = kairos_rules.build_context(URL)
+        rules, card = text.split("\n\n", 1)
+        self.assertIn(f"{URL}/items/COLLIERY-I-0627", rules)
+        self.assertEqual(card, kairos_rules.card())
 
     def test_linkify_is_pure(self):
         self.assertEqual(
@@ -212,6 +219,133 @@ class TheRulesText(KairosRulesCase):
         self.assertEqual(kairos_rules.linkify("see ACME-T-0042.", ""), "see ACME-T-0042.")
         already = f"{URL}/items/ACME-T-0042"
         self.assertEqual(kairos_rules.linkify(already, URL), already)
+
+
+REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+WORD_LIST = os.path.join(REPO_ROOT, "crates", "kairos-plain", "data")
+
+
+def word_list_rows(name):
+    """The rows of a file of the word list: no comment, no header."""
+    with open(os.path.join(WORD_LIST, name), encoding="utf-8") as handle:
+        lines = [line.rstrip("\n") for line in handle if not line.startswith("#")]
+    return [line.split("\t") for line in lines[1:] if line.strip()]
+
+
+def plain(cell):
+    """A "use instead" cell with no part of speech: `one (TN) more` is `one
+    more`."""
+    import re
+
+    return [
+        " ".join(re.sub(r"\([^)]*\)", " ", part).split())
+        for part in cell.split(";")
+    ]
+
+
+class TheWritingCard(KairosRulesCase):
+    """KAIROS-T-0851: the writing card comes with the Kairos rules."""
+
+    def test_the_card_comes_after_the_rules_with_and_without_a_wiring(self):
+        bare = self.context(self.run_hook(payload("mcp__plugin_kairos_kairos__get_item")))
+        self.assertIn("Writing rules (from the kairos plugin):", bare)
+        self.assertLess(bare.index("Kairos rules ("), bare.index("Writing rules ("))
+        self.wire()
+        wired = self.context(
+            self.run_hook(payload("mcp__plugin_kairos_kairos__get_item", session="session-0002"))
+        )
+        self.assertTrue(wired.endswith(kairos_rules.card()))
+
+    def test_the_card_has_the_two_levels_in_sequence(self):
+        card = kairos_rules.card()
+        relaxed = card.index("All text (the relaxed level, not checked):")
+        full = card.index("Procedural text (full STE, checked):")
+        self.assertLess(relaxed, full)
+        for phrase in (
+            "One idea in each sentence.",
+            "Keep the facts",
+            "Code, commands, paths, names and quotes stay exact.",
+        ):
+            self.assertLess(card.index(phrase), full, phrase)
+        for phrase in (
+            "an acceptance criterion, an error message, CLI help text",
+            "20 words or fewer",
+            "Simple present, past and future only.",
+            "No contraction, semicolon, dash as punctuation or Latin abbreviation.",
+        ):
+            self.assertGreater(card.index(phrase), full, phrase)
+
+    def test_the_card_names_the_check_and_the_reference_file(self):
+        card = kairos_rules.card()
+        self.assertIn("`kairos plain check <file>`", card)
+        self.assertIn("`check_text`", card)
+        self.assertIn('say "not checked"', card)
+        self.assertTrue(card.endswith(kairos_rules.REFERENCE))
+        self.assertTrue(os.path.isfile(kairos_rules.REFERENCE), kairos_rules.REFERENCE)
+        self.assertTrue(
+            kairos_rules.REFERENCE.endswith(
+                os.path.join("references", "simplified-technical-english.md")
+            )
+        )
+
+    def test_the_card_cites_no_item_and_no_deployment(self):
+        card = kairos_rules.card()
+        self.assertIsNone(kairos_rules.SHORT_CODE.search(card), card)
+        self.assertNotIn("http", card)
+        self.assertEqual(kairos_rules.linkify(card, URL), card)
+
+    def test_the_card_names_no_term_of_the_kairos_product(self):
+        import re
+
+        words = set(re.findall(r"[a-z]+", kairos_rules.card().lower()))
+        product = {
+            "organization", "tenant", "board", "column", "lane", "strategy",
+            "initiative", "task", "adr", "capability", "team", "proposal",
+            "issuer", "deployment", "backlog", "todo",
+        }
+        self.assertEqual(words & product, set())
+
+    def test_the_card_follows_its_own_word_pairs(self):
+        """The text of the card, without its list of word pairs, uses no
+        word that the list tells the reader not to write."""
+        import re
+
+        text = kairos_rules.CARD.format(words="", reference="")
+        words = set(re.findall(r"[a-z]+", text.lower()))
+        self.assertEqual(words & {word for word, _ in kairos_rules.CARD_WORDS}, set())
+
+    def test_the_card_is_short(self):
+        card = kairos_rules.card()
+        self.assertLessEqual(len(card.splitlines()), 25)
+        self.assertLess(len(card), 2100)
+
+    def test_the_card_has_each_word_pair(self):
+        card = kairos_rules.card()
+        self.assertEqual(len(kairos_rules.CARD_WORDS), 13)
+        for word, instead in kairos_rules.CARD_WORDS:
+            self.assertIn(f"not {word}", card)
+            for written in instead:
+                self.assertIn(written, card)
+        self.assertIn("can (not may, not would)", card)
+        self.assertIn("each or all (not every)", card)
+
+    def test_each_word_pair_is_in_the_word_list(self):
+        """A word of the card is not approved, and each word to write is a
+        replacement that the word list gives for it."""
+        not_approved = {}
+        for row in word_list_rows("not-approved-words.tsv"):
+            not_approved.setdefault(row[0].lower(), []).extend(plain(row[2]))
+        approved = {row[0].lower() for row in word_list_rows("approved-words.tsv")}
+        for word, instead in kairos_rules.CARD_WORDS:
+            self.assertIn(word, not_approved, f"{word!r} is not in the not-approved list")
+            self.assertNotIn(word, approved, f"{word!r} is in the approved list")
+            for written in instead:
+                self.assertIn(
+                    written,
+                    not_approved[word],
+                    f"the word list does not give {written!r} for {word!r}: "
+                    f"{not_approved[word]}",
+                )
 
 
 class Registered(unittest.TestCase):

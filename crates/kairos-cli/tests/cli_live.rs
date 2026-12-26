@@ -1078,4 +1078,158 @@ async fn project_config_and_mcp_proxy(base_url: &str, key: &str) {
     let (code, _, stderr) = run(&["images", "upload", "shot.png", "--nam", "x"]).await;
     assert_eq!(code, 64, "{stderr}");
     assert!(stderr.contains("--nam"), "{stderr}");
+
+    // --- KAIROS-T-0847: `kairos plain check` in a bound folder -------------
+    // The check reads the dictionary of the organization. A term of the
+    // dictionary is not a finding.
+    std::fs::write(
+        project.join("page.md"),
+        "Read the record.\n\nUtilize the webhook; then stop.\n",
+    )
+    .expect("write page.md");
+    let json = |stdout: &str| -> serde_json::Value {
+        serde_json::from_str(stdout).unwrap_or_else(|err| panic!("JSON ({err}): {stdout}"))
+    };
+    let rules = |report: &serde_json::Value| -> Vec<(String, String)> {
+        report["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|item| {
+                (
+                    item["rule"].as_str().unwrap_or_default().to_string(),
+                    item["text"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect()
+    };
+    let pair = |rule: &str, text: &str| (rule.to_string(), text.to_string());
+    // No dictionary yet: the deployment answers, with no term. The word
+    // with a replacement and the semicolon are findings; the word in no list
+    // is a finding only with --unknown-words.
+    let (code, stdout, stderr) = run(&["plain", "check", "page.md", "--json"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    let report = json(&stdout);
+    assert_eq!(report["dictionary"]["used"], true, "{report}");
+    assert_eq!(report["dictionary"]["terms"], 0, "{report}");
+    assert_eq!(
+        rules(&report),
+        [pair("STE-V1", "Utilize"), pair("STE-C4", ";")],
+        "{report}"
+    );
+    assert_eq!(report["total"], 2, "{report}");
+    assert!(report["next_offset"].is_null(), "{report}");
+    let (code, stdout, stderr) =
+        run(&["plain", "check", "page.md", "--unknown-words", "--json"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        rules(&json(&stdout)).contains(&pair("STE-V1", "webhook")),
+        "{stdout}"
+    );
+    // The dictionary of the organization gets the two words as terms.
+    let (code, stdout, stderr) = run(&["boards", "list", "--all", "--json"]).await;
+    assert_eq!(code, 0, "{stderr}");
+    let boards = json(&stdout);
+    let strategy = boards["items"]
+        .as_array()
+        .expect("boards")
+        .iter()
+        .find(|board| board["board_level"] == "strategy")
+        .unwrap_or_else(|| panic!("no strategy board: {boards}"))["slug"]
+        .as_str()
+        .expect("slug")
+        .to_string();
+    let (code, stdout, stderr) = run(&[
+        "documents",
+        "create",
+        "--board",
+        &strategy,
+        "--template",
+        "dictionary",
+        "--title",
+        "Dictionary",
+        "--json",
+    ])
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    let dictionary = json(&stdout)["short_code"]
+        .as_str()
+        .expect("short_code")
+        .to_string();
+    std::fs::write(
+        project.join("dictionary.md"),
+        "| Word | Part of speech | Meaning |\n|---|---|---|\n\
+         | utilize | verb | To use a unit for its task. |\n\
+         | webhook | noun | A call that a server sends. |\n",
+    )
+    .expect("write dictionary.md");
+    let (code, _, stderr) = run(&[
+        "documents",
+        "edit",
+        &dictionary,
+        "--content-file",
+        "dictionary.md",
+    ])
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    // The two terms are not findings now, also with --unknown-words.
+    let (code, stdout, stderr) =
+        run(&["plain", "check", "page.md", "--unknown-words", "--json"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    let report = json(&stdout);
+    assert_eq!(report["dictionary"]["used"], true, "{report}");
+    assert_eq!(report["dictionary"]["terms"], 2, "{report}");
+    assert_eq!(rules(&report), [pair("STE-C4", ";")], "{report}");
+    // The text output: the place, the rule and the fix, then the text.
+    let (code, stdout, stderr) = run(&["plain", "check", "page.md"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(
+        stdout,
+        "page.md:3:20: STE-C4 Semicolon. Write two sentences.\n    ;\n1 finding.\n"
+    );
+    // --no-dictionary: the word list alone. Nothing on stderr.
+    let (code, stdout, stderr) =
+        run(&["plain", "check", "page.md", "--no-dictionary", "--json"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    let report = json(&stdout);
+    assert_eq!(report["dictionary"]["used"], false, "{report}");
+    assert!(stderr.is_empty(), "{stderr}");
+    assert!(
+        rules(&report).contains(&pair("STE-V1", "Utilize")),
+        "{report}"
+    );
+    // A deployment that does not answer: the word list alone, and one line
+    // on stderr says so. The check does not fail.
+    let (code, stdout, stderr) = run(&[
+        "plain",
+        "check",
+        "page.md",
+        "--url",
+        "http://127.0.0.1:9",
+        "--json",
+    ])
+    .await;
+    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(json(&stdout)["dictionary"]["used"], false, "{stdout}");
+    assert!(
+        stderr.contains("The check uses the word list alone."),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    // A clean text exits 0. An unknown kind is a usage error that names the
+    // kinds.
+    std::fs::write(project.join("clean.md"), "Read the record.\n").expect("write clean.md");
+    let (code, stdout, stderr) = run(&["plain", "check", "clean.md"]).await;
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "No finding.\n");
+    let (code, _, stderr) = run(&["plain", "check", "clean.md", "--kind", "essay"]).await;
+    assert_eq!(code, 64, "{stderr}");
+    assert!(
+        stderr.contains("instruction, description, error"),
+        "{stderr}"
+    );
+    // A file that does not exist is refused with its path.
+    let (code, _, stderr) = run(&["plain", "check", "no-such.md"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("no-such.md"), "{stderr}");
 }

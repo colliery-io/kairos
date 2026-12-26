@@ -110,8 +110,14 @@ impl Vocabulary {
             if word.contains(char::is_whitespace) || vocabulary.words.contains(&word) {
                 continue;
             }
-            let instead = vocabulary.instead.entry(word).or_default();
+            let instead = vocabulary.instead.entry(word.clone()).or_default();
             for replacement in row.replacements() {
+                // The list allows some words as a technical name
+                // ("list (TN)"): the word is not a replacement of itself
+                // (KAIROS-T-0847).
+                if normalize(replacement) == word {
+                    continue;
+                }
                 if !instead.iter().any(|known| known == replacement) {
                     instead.push(replacement.to_owned());
                 }
@@ -179,7 +185,35 @@ impl Vocabulary {
         self.check_block(&code_prose(text))
     }
 
+    /// STE-V1 for one cleaned block, for a report (KAIROS-T-0847): each word
+    /// that is not approved and that the word list gives a replacement for,
+    /// and with `unknown_words` also each word that is in no list. The
+    /// message of a word with a replacement names the two fixes: the
+    /// replacement, or the dictionary when the word is a term.
+    pub(crate) fn words_of_block(&self, block: &Mapped, unknown_words: bool) -> Vec<Violation> {
+        self.words_not_known(block)
+            .into_iter()
+            .filter_map(|(mut violation, written, replaced)| {
+                if replaced {
+                    violation.message.push_str(&format!(
+                        " If \"{written}\" is a term of your project, add it to the dictionary."
+                    ));
+                }
+                (replaced || unknown_words).then_some(violation)
+            })
+            .collect()
+    }
+
     fn check_block(&self, block: &Mapped) -> Vec<Violation> {
+        self.words_not_known(block)
+            .into_iter()
+            .map(|(violation, _, _)| violation)
+            .collect()
+    }
+
+    /// Each word of the block that is in no list: the violation, the word as
+    /// written, and whether the word list gives a replacement for it.
+    fn words_not_known(&self, block: &Mapped) -> Vec<(Violation, String, bool)> {
         let tokens = tokens(block);
         let mut found = Vec::new();
         let mut i = 0;
@@ -194,14 +228,19 @@ impl Vocabulary {
             }
             if !self.knows(word) {
                 let written = &block.text[tokens[i].at.clone()];
-                let fix = match self.instead_of(word) {
+                let instead = self.instead_of(word);
+                let fix = match instead {
                     Some(instead) => format!("Write {}, not \"{written}\".", quoted_list(instead)),
                     None => "Use a word of the word list or a term of the dictionary.".to_owned(),
                 };
-                found.push(Violation::new(
-                    "STE-V1",
-                    tokens[i].span.clone(),
-                    format!("\"{written}\" is not in the vocabulary. {fix}"),
+                found.push((
+                    Violation::new(
+                        "STE-V1",
+                        tokens[i].span.clone(),
+                        format!("\"{written}\" is not in the vocabulary. {fix}"),
+                    ),
+                    written.to_owned(),
+                    instead.is_some(),
                 ));
             }
             i += 1;

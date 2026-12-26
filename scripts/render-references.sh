@@ -2,19 +2,26 @@
 # render-references.sh — render plugin/references/*.md from their Kairos documents.
 #
 # The source of truth (KAIROS-A-0014) is three documents in the Kairos deployment this
-# repository is wired to. They were Metis specifications until 2026-09-26, and the rendered
-# marker names both codes so an older citation still resolves:
+# repository is wired to:
 #
-#   COLLIERY-D-0007  (was KAIROS-S-0007)  ->  plugin/references/architecture-review.md
-#   COLLIERY-D-0008  (was KAIROS-S-0008)  ->  plugin/references/diataxis.md
-#   COLLIERY-D-0009  (was KAIROS-S-0009)  ->  plugin/references/simplified-technical-english.md
+#   KAIROS-D-0007  ->  plugin/references/architecture-review.md
+#   KAIROS-D-0008  ->  plugin/references/diataxis.md
+#   KAIROS-D-0025  ->  plugin/references/simplified-technical-english.md
+#
+# The first two were Metis specifications until 2026-09-26 (KAIROS-S-0007, KAIROS-S-0008).
+# KAIROS-D-0025 is the generic STE reference (KAIROS-T-0850). KAIROS-D-0009, the STE spec
+# of this repository, is not a source of a plugin file now.
 #
 # Rendering:
 #   1. fetches the document's markdown over the REST API,
 #   2. strips the migration footer the Metis import appended,
 #   3. keeps the "# <Title>" H1 and everything after,
-#   4. replaces the sentence naming the source of truth with a
-#      "Rendered from <CODE> ... do not edit here." marker.
+#   4. replaces the sentence naming the source of truth with the marker
+#      "Rendered from its source document: do not edit here."
+#
+# The marker and the rendered text name no item code of Kairos (KAIROS-T-0850): the plugin
+# is public, and only a member of this deployment can open an item. A source document
+# must have the sentence of step 4, or the render fails.
 #
 # Reproducible: output depends only on the documents. Needs the deployment reachable and a
 # bearer that can read them:
@@ -54,15 +61,15 @@ fi
 export KAIROS_URL KAIROS_KEY
 
 render() {
-  local code="$1" dst="$2" was="$3"
-  python3 - "$code" "$dst" "$was" <<'PY'
+  local code="$1" dst="$2"
+  python3 - "$code" "$dst" <<'PY'
 import json
 import os
 import re
 import sys
 import urllib.request
 
-code, dst, was = sys.argv[1:4]
+code, dst = sys.argv[1:3]
 req = urllib.request.Request(
     os.environ["KAIROS_URL"].rstrip("/") + "/api/documents/" + code,
     headers={"authorization": "Bearer " + os.environ["KAIROS_KEY"], "accept": "application/json"},
@@ -77,13 +84,18 @@ text = re.sub(r"\n---\n\n\*Migrated from Metis `[^`]+`.*\Z", "\n", text, flags=r
 text = text.lstrip("\n").rstrip("\n") + "\n"
 
 # 4. Replace the source-of-truth sentence with the rendered-artifact marker.
-text = re.sub(
+text, replaced = re.subn(
     r"It renders into the skills plugin as .*?source of truth\.",
-    f"Rendered from {code} (source of truth; was Metis {was}) — do not edit here.",
+    "Rendered from its source document: do not edit here.",
     text,
     count=1,
     flags=re.DOTALL,
 )
+if replaced != 1:
+    sys.exit(
+        f"render-references: {code} has no sentence that starts "
+        '"It renders into the skills plugin as" and ends "source of truth."'
+    )
 
 with open(dst, "w", encoding="utf-8") as f:
     f.write(text)
@@ -93,6 +105,6 @@ PY
 
 mkdir -p "$REPO_ROOT/plugin/references"
 
-render "COLLIERY-D-0007" "$REPO_ROOT/plugin/references/architecture-review.md" "KAIROS-S-0007"
-render "COLLIERY-D-0008" "$REPO_ROOT/plugin/references/diataxis.md" "KAIROS-S-0008"
-render "COLLIERY-D-0009" "$REPO_ROOT/plugin/references/simplified-technical-english.md" "KAIROS-S-0009"
+render "KAIROS-D-0007" "$REPO_ROOT/plugin/references/architecture-review.md"
+render "KAIROS-D-0008" "$REPO_ROOT/plugin/references/diataxis.md"
+render "KAIROS-D-0025" "$REPO_ROOT/plugin/references/simplified-technical-english.md"

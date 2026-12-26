@@ -84,8 +84,8 @@ const TENANT: &str = "acme";
 
 /// How many tools `tools/list` returns, and the word the reference pages
 /// use for that number (COLLIERY-T-0220, COLLIERY-T-0266).
-const TOOL_COUNT: usize = 84;
-const TOOL_COUNT_WORD: &str = "eighty-four";
+const TOOL_COUNT: usize = 85;
+const TOOL_COUNT_WORD: &str = "eighty-five";
 
 /// Every request carries a real `Host` header and the tenant resolves from
 /// its subdomain against the configured base domain — the S-0006 REQ-1.2
@@ -707,6 +707,8 @@ async fn mcp_endpoint_against_live_stack() {
         // KAIROS-T-0368: the scales and the templates, for triage.
         "list_metadata_definitions",
         "list_templates",
+        // KAIROS-T-0848: the plain-language check of a text.
+        "check_text",
         // KAIROS-T-0372: the flow metrics of a board.
         "board_flow",
         // KAIROS-T-0382: the notifications of the person of the key.
@@ -842,6 +844,7 @@ async fn mcp_endpoint_against_live_stack() {
             "send_notice",
             "list_metadata_definitions",
             "list_templates",
+            "check_text",
             "archive_completed",
             "team_pages",
             "my_work",
@@ -5084,6 +5087,105 @@ async fn triage_tools_against_live_stack() {
         .call_err("list_templates", json!({"slug": "nope"}))
         .await;
     assert!(text.contains("NOT_FOUND"), "{text}");
+
+    // KAIROS-T-0848: `check_text` gives the findings of the plain-language
+    // check for a text, and writes nothing.
+    let text = session
+        .call_ok(
+            "check_text",
+            json!({"text": "Read the record.\n\nUtilize the record; then stop."}),
+        )
+        .await;
+    assert!(
+        text.starts_with("# Check of the text (instruction)\n\n2 findings."),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "- line 3, column 1, STE-V1: \"Utilize\". \"Utilize\" is not in the vocabulary. \
+             Write \"use\", not \"Utilize\". If \"Utilize\" is a term of your project, add it \
+             to the dictionary."
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("- line 3, column 19, STE-C4: \";\". Semicolon. Write two sentences."),
+        "{text}"
+    );
+    assert!(text.contains("send `unknown_words: true`"), "{text}");
+    // The tool gives the findings of `kairos_plain::report`, which
+    // `kairos plain check` prints: the same rules at the same places.
+    let vocabulary = kairos_plain::Vocabulary::standard(Vec::<&str>::new());
+    let twenty_two = "Open the door and read each record that the unit gives when it starts \
+                      and then stops again and then starts.";
+    for (kind, sample, unknown_words) in [
+        (kairos_plain::TextKind::Instruction, twenty_two, false),
+        (kairos_plain::TextKind::Description, twenty_two, false),
+        (
+            kairos_plain::TextKind::Error,
+            "the door is closed; open it\nThe unit does not start.",
+            false,
+        ),
+        (
+            kairos_plain::TextKind::Instruction,
+            "Start the webhook.",
+            true,
+        ),
+    ] {
+        let text = session
+            .call_ok(
+                "check_text",
+                json!({"text": sample, "kind": kind.name(), "unknown_words": unknown_words}),
+            )
+            .await;
+        let expected: Vec<String> = kairos_plain::report(sample, kind, &vocabulary, unknown_words)
+            .iter()
+            .map(|f| format!("- line {}, column {}, {}: ", f.line, f.column, f.rule))
+            .collect();
+        let listed: Vec<String> = text
+            .lines()
+            .filter(|line| line.starts_with("- line "))
+            .map(|line| {
+                let end = line.find(": ").expect("a finding line") + 2;
+                line[..end].to_string()
+            })
+            .collect();
+        assert_eq!(listed, expected, "{kind:?}: {text}");
+    }
+    // 22 words: a finding for an instruction, none for a description.
+    let text = session
+        .call_ok("check_text", json!({"text": twenty_two}))
+        .await;
+    assert!(text.contains("STE-S2"), "{text}");
+    let text = session
+        .call_ok(
+            "check_text",
+            json!({"text": twenty_two, "kind": "description"}),
+        )
+        .await;
+    assert!(text.contains("No finding."), "{text}");
+    // A word in no list: only with `unknown_words`.
+    let text = session
+        .call_ok("check_text", json!({"text": "Start the webhook."}))
+        .await;
+    assert!(text.contains("No finding."), "{text}");
+    // An unknown kind and an unknown argument are refused and named.
+    let text = session
+        .call_err("check_text", json!({"text": "x", "kind": "essay"}))
+        .await;
+    assert!(text.contains("VALIDATION"), "{text}");
+    assert!(text.contains("instruction, description, error"), "{text}");
+    let text = session
+        .call_err("check_text", json!({"text": "x", "file": "page.md"}))
+        .await;
+    assert!(text.contains("the argument \"file\""), "{text}");
+    let text = session
+        .call_err("check_text", json!({"text": "x".repeat(256 * 1024 + 1)}))
+        .await;
+    assert!(
+        text.contains("VALIDATION") && text.contains("262144"),
+        "{text}"
+    );
 
     drop(session);
     drop(pool);

@@ -54,6 +54,7 @@ pub const TOOLS: &[(&str, ToolKind)] = &[
     ("list_watches", ToolKind::Read),
     ("list_metadata_definitions", ToolKind::Read),
     ("list_templates", ToolKind::Read),
+    ("check_text", ToolKind::Read),
     ("team_pages", ToolKind::Read),
     ("board_flow", ToolKind::Read),
     ("list_dispatch_rules", ToolKind::Read),
@@ -191,10 +192,10 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_20_reads_and_15_keyed_writes() {
+    fn the_table_has_21_reads_and_15_keyed_writes() {
         let reads = TOOLS.iter().filter(|(_, k)| *k == ToolKind::Read).count();
         let keyed = TOOLS.iter().filter(|(_, k)| *k == KEYED).count();
-        assert_eq!((reads, keyed), (20, 15));
+        assert_eq!((reads, keyed), (21, 15));
         assert!(is_read("get_item") && !is_read("create_item") && !is_read("no_such_tool"));
         assert!(takes_request_key("create_item") && !takes_request_key("set_state"));
         let idempotent = TOOLS

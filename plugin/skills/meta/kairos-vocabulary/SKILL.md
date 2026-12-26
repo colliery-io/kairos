@@ -71,7 +71,7 @@ The numbered user stories of a PRD are correct: the PRD template numbers them. T
 
 The user can say "epic", "ticket", "sprint" or "sub-task". Translate the word to the Kairos word. Use the Kairos word in the reply, so that the user sees the mapping. Do not create an item of a type that does not exist. [ITEM-TYPES.md](ITEM-TYPES.md) gives the table from the user's words to the Kairos item types, and when to use each relationship.
 
-For the words of procedural text, use the Technical Names in section 4 of [the STE reference](../../../references/simplified-technical-english.md).
+For the words of procedural text, use the terms of the dictionary of the organization and of the project: section 4 of [the STE reference](../../../references/simplified-technical-english.md).
 
 ## Repair a made-up name
 

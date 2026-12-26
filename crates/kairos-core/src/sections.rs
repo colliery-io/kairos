@@ -436,6 +436,29 @@ mod tests {
         assert!(v1.fix.contains("not in the vocabulary"), "{}", v1.fix);
     }
 
+    /// KAIROS-T-0846: a contraction, a semicolon, a dash and a Latin
+    /// abbreviation fail a `plain` section, each with its rule.
+    #[test]
+    fn a_plain_section_names_each_punctuation_rule() {
+        let vocabulary = kairos_plain::Vocabulary::standard(Vec::<&str>::new());
+        for (text, rule, part) in [
+            ("It doesn't stop.", "STE-C3", "doesn't"),
+            ("Stop the work; then start it again.", "STE-C4", ";"),
+            ("Stop the work — then start it again.", "STE-C5", "—"),
+            ("Send the data, e.g. the name.", "STE-C6", "e.g."),
+        ] {
+            let content = format!("## Goal\n{text}\n\n## Notes\nfree text\n");
+            let failures = check_sections(&content, &typed(), &vocabulary);
+            assert_eq!(failures.len(), 1, "{text}: {failures:?}");
+            let SectionProblem::Violations(violations) = &failures[0].problem else {
+                panic!("expected violations, got {:?}", failures[0].problem);
+            };
+            let found = violations.iter().find(|v| v.rule == rule);
+            let found = found.unwrap_or_else(|| panic!("{text}: no {rule} in {violations:?}"));
+            assert_eq!(found.text, part, "{text}");
+        }
+    }
+
     #[test]
     fn a_free_section_gets_no_language_check() {
         let content =

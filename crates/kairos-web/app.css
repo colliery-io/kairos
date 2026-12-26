@@ -273,7 +273,7 @@
   gap: var(--space-sm);
 }
 
-.kairos-search__query .cl-field {
+.kairos-search__text {
   flex: 1 1 auto;
   max-width: 640px;
 }
@@ -336,6 +336,18 @@
   flex-direction: column;
   gap: var(--space-sm);
   padding: var(--space-xs) 0 var(--space-md);
+}
+
+/* A metadata filter: the key above the value, and the remove button. */
+.kairos-filter__meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-xs);
+}
+
+.kairos-filter__meta > :nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
 }
 
 .kairos-hits {

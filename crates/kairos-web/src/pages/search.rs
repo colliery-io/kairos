@@ -148,7 +148,7 @@ fn chosen(labels: &[&str], flags: &[RwSignal<bool>]) -> Vec<String> {
     labels
         .iter()
         .zip(flags)
-        .filter(|(_, flag)| flag.get_untracked())
+        .filter(|(_, flag)| flag.get())
         .map(|(name, _)| (*name).to_string())
         .collect()
 }
@@ -214,9 +214,8 @@ pub fn SearchPage() -> impl IntoView {
         }
     };
 
-    // URL → form: on the first load, on Back, and after a Search.
-    Effect::new(move |_| {
-        let state = parsed.get().state;
+    // State → form.
+    let fill_form = move |state: &url::SearchState| {
         q.set(state.q.clone());
         set_chips(&ENTITY_TYPES, &entity_flags, &state.entity_type);
         set_chips(&TASK_TYPES, &task_flags, &state.task_type);
@@ -260,71 +259,75 @@ pub fn SearchPage() -> impl IntoView {
         );
         page_size.set(state.limit.unwrap_or(DEFAULT_PAGE_SIZE).to_string());
         form_error.set(None);
-    });
+    };
+    // URL → form: on the first load, on Back, and after a Search.
+    Effect::new(move |_| fill_form(&parsed.get().state));
 
-    // Form → state, for the Search button.
-    let read_form = move || -> url::SearchState {
-        // A start item turns the traversal on.
-        let from = t_from.get_untracked().trim().to_string();
-        let traverse = (!from.is_empty()).then(|| url::TraverseState {
-            from,
+    // Form → state, for Search, Clear and the counts of the rail.
+    let form = Memo::new(move |_| {
+        // A start item turns the traversal on. A relationship, a direction
+        // or a depth with no start item stays in the state, so the request
+        // refuses it and says what is missing.
+        let traverse = url::TraverseState {
+            from: t_from.get().trim().to_string(),
             relationships: chosen(&RELATIONSHIPS, &t_rel_flags),
-            direction: t_direction.get_untracked(),
-            depth: (t_depth.get_untracked() as u32).clamp(1, 10),
-        });
+            direction: t_direction.get(),
+            depth: (t_depth.get() as u32).clamp(1, 10),
+        };
+        let traverse = (traverse != url::TraverseState::default()).then_some(traverse);
         url::SearchState {
-            q: q.get_untracked().trim().to_string(),
+            q: q.get().trim().to_string(),
             entity_type: chosen(&ENTITY_TYPES, &entity_flags),
             task_type: chosen(&TASK_TYPES, &task_flags),
             work_class: chosen(&WORK_CLASSES, &work_flags),
-            board: board_sel.get_untracked(),
-            column: column_sel.get_untracked(),
-            team: team_sel.get_untracked(),
-            repository: repo_sel.get_untracked(),
-            claimed_by: claimed_sel.get_untracked(),
-            owned_by: owned_sel.get_untracked(),
-            created_by: creator_sel.get_untracked(),
-            is_bucket: match bucket_sel.get_untracked().as_str() {
+            board: board_sel.get(),
+            column: column_sel.get(),
+            team: team_sel.get(),
+            repository: repo_sel.get(),
+            claimed_by: claimed_sel.get(),
+            owned_by: owned_sel.get(),
+            created_by: creator_sel.get(),
+            is_bucket: match bucket_sel.get().as_str() {
                 "true" => Some(true),
                 "false" => Some(false),
                 _ => None,
             },
             metadata: meta_rows
-                .get_untracked()
+                .get()
                 .iter()
                 .map(|row| {
                     (
-                        row.key.get_untracked().trim().to_string(),
-                        row.value.get_untracked().trim().to_string(),
+                        row.key.try_get().unwrap_or_default().trim().to_string(),
+                        row.value.try_get().unwrap_or_default().trim().to_string(),
                     )
                 })
                 .filter(|(key, value)| !key.is_empty() && !value.is_empty())
                 .collect(),
             metadata_missing: missing_input
-                .get_untracked()
+                .get()
                 .split(',')
                 .map(str::trim)
                 .filter(|slug| !slug.is_empty())
                 .map(str::to_string)
                 .collect(),
-            created_after: created_after.get_untracked().trim().to_string(),
-            created_before: created_before.get_untracked().trim().to_string(),
-            updated_after: updated_after.get_untracked().trim().to_string(),
-            updated_before: updated_before.get_untracked().trim().to_string(),
-            include_deleted: include_put_away.get_untracked(),
+            created_after: created_after.get().trim().to_string(),
+            created_before: created_before.get().trim().to_string(),
+            updated_after: updated_after.get().trim().to_string(),
+            updated_before: updated_before.get().trim().to_string(),
+            include_deleted: include_put_away.get(),
             traverse,
             sort: sort_sel
-                .get_untracked()
+                .get()
                 .split_once(':')
                 .map(|(field, order)| (field.to_string(), order.to_string())),
             limit: page_size
-                .get_untracked()
+                .get()
                 .parse::<i64>()
                 .ok()
                 .filter(|size| *size != DEFAULT_PAGE_SIZE),
             offset: 0,
         }
-    };
+    });
 
     let go_to_state = {
         let navigate = navigate.clone();
@@ -425,7 +428,7 @@ pub fn SearchPage() -> impl IntoView {
     let submit = {
         let go_to_state = go_to_state.clone();
         move || {
-            let state = read_form();
+            let state = form.get_untracked();
             match state.to_request() {
                 Err(message) => form_error.set(Some(message)),
                 // The same URL does not change the query, so Search runs
@@ -478,10 +481,18 @@ pub fn SearchPage() -> impl IntoView {
         }
     };
 
-    let state = Signal::derive(move || parsed.get().state);
+    let applied = Memo::new(move |_| parsed.get().state);
+    // "Clear" keeps what the person typed in the query, and runs the search
+    // with no filter. The same URL does not fill the form, so it does so.
     let clear = {
         let go_to_state = go_to_state.clone();
-        Callback::new(move |()| go_to_state(&filters::without_filters(&state.get_untracked())))
+        Callback::new(move |()| {
+            let state = filters::without_filters(&form.get_untracked());
+            fill_form(&state);
+            if state != applied.get_untracked() {
+                go_to_state(&state);
+            }
+        })
     };
 
     let page_go = Callback::new(move |(to, _): (usize, usize)| {
@@ -506,45 +517,47 @@ pub fn SearchPage() -> impl IntoView {
                     submit();
                 }
             >
-                <TextInput
-                    label="Text query"
-                    placeholder="e.g. sign-up, \"magic link\", auth OR billing"
-                    value=q
-                />
+                <div class="kairos-search__text">
+                    <TextInput
+                        label="Text query"
+                        placeholder="e.g. sign-up, \"magic link\", auth OR billing"
+                        value=q
+                    />
+                </div>
                 <Button button_type="submit">"Search"</Button>
             </form>
-                    {move || {
-                        let problems = parsed.get().problems;
-                        (!problems.is_empty()).then(|| view! {
-                            <Alert title="The page cannot use a part of the link" color=token::GOLD>
-                                <Stack gap="xs">
-                                    {problems
-                                        .into_iter()
-                                        .map(|problem| view! { <Text size="sm">{problem}</Text> })
-                                        .collect_view()}
-                                </Stack>
-                            </Alert>
-                        })
-                    }}
-                    {move || {
-                        let message = form_error.get().or_else(|| match request.get() {
-                            Some(Err(message)) => Some(message),
-                            _ => None,
-                        });
-                        message.map(|message| view! {
-                            <Alert title="Nothing to search" color=token::GOLD>
-                                <Text size="sm">{message}</Text>
-                            </Alert>
-                        })
-                    }}
+            {move || {
+                let problems = parsed.get().problems;
+                (!problems.is_empty()).then(|| view! {
+                    <Alert title="The page cannot use a part of the link" color=token::GOLD>
+                        <Stack gap="xs">
+                            {problems
+                                .into_iter()
+                                .map(|problem| view! { <Text size="sm">{problem}</Text> })
+                                .collect_view()}
+                        </Stack>
+                    </Alert>
+                })
+            }}
+            {move || {
+                let message = form_error.get().or_else(|| match request.get() {
+                    Some(Err(message)) => Some(message),
+                    _ => None,
+                });
+                message.map(|message| view! {
+                    <Alert title="Nothing to search" color=token::GOLD>
+                        <Text size="sm">{message}</Text>
+                    </Alert>
+                })
+            }}
             <div class="kairos-search">
                 <aside class="kairos-search__rail" aria-label="Filters">
-                    {move || state.with(filters::has_filters).then(|| view! {
+                    {move || form.with(filters::has_filters).then(|| view! {
                         <div data-testid="clear-filters">
                             <Button variant="default" size="xs" on_click=clear>"Clear"</Button>
                         </div>
                     })}
-                    <FilterSection group=FilterGroup::Type state>
+                    <FilterSection group=FilterGroup::Type applied form>
                         <Stack gap="xs">
                             <Text dimmed=true size="xs">"Entity types"</Text>
                             <Group gap="xs" wrap=true>{entity_chips}</Group>
@@ -567,7 +580,7 @@ pub fn SearchPage() -> impl IntoView {
                             value=bucket_sel
                         />
                     </FilterSection>
-                    <FilterSection group=FilterGroup::Place state>
+                    <FilterSection group=FilterGroup::Place applied form>
                         {move || {
                             let rest = match boards.get() {
                                 Some(Ok(list)) => list
@@ -622,60 +635,60 @@ pub fn SearchPage() -> impl IntoView {
                             view! { <Select label="Repository" option_pairs=options value=repo_sel/> }
                         }}
                     </FilterSection>
-                    <FilterSection group=FilterGroup::People state>
+                    <FilterSection group=FilterGroup::People applied form>
                         {person_select("Claimed by", claimed_sel)}
                         {person_select("Owned by", owned_sel)}
                         {person_select("Created by", creator_sel)}
                     </FilterSection>
-                    <FilterSection group=FilterGroup::Dates state>
+                    <FilterSection group=FilterGroup::Dates applied form>
                         <TextInput label="Created after" input_type="date" value=created_after/>
                         <TextInput label="Created before" input_type="date" value=created_before/>
                         <TextInput label="Changed after" input_type="date" value=updated_after/>
                         <TextInput label="Changed before" input_type="date" value=updated_before/>
                     </FilterSection>
-                    <FilterSection group=FilterGroup::Metadata state>
-                    <Stack gap="xs">
-                        <Group gap="sm">
-                            <Text dimmed=true size="xs">"Metadata values"</Text>
-                            <Button
-                                variant="default"
-                                size="xs"
-                                on_click=Callback::new(move |_| {
-                                    let row = new_meta_row(String::new(), String::new());
-                                    meta_rows.update(|rows| rows.push(row));
-                                })
-                            >
-                                "+ add"
-                            </Button>
-                        </Group>
-                        <For
-                            each=move || meta_rows.get()
-                            key=|row| row.id
-                            children=move |row| view! {
-                                <Group gap="sm">
-                                    <TextInput placeholder="key (definition slug)" value=row.key/>
-                                    <TextInput placeholder="value (trailing * glob)" value=row.value/>
-                                    <ActionIcon
-                                        title="Remove this metadata filter"
-                                        on_click=Callback::new(move |_| {
-                                            meta_rows.update(|rows| rows.retain(|r| r.id != row.id));
-                                        })
-                                    >
-                                        "×"
-                                    </ActionIcon>
-                                </Group>
-                            }
-                        />
-                        <TextInput
-                            label="Metadata with no value"
-                            placeholder="e.g. priority, estimate"
-                            value=missing_input
-                        />
-                    </Stack>
+                    <FilterSection group=FilterGroup::Metadata applied form>
+                        <Stack gap="xs">
+                            <Group gap="sm">
+                                <Text dimmed=true size="xs">"Metadata values"</Text>
+                                <Button
+                                    variant="default"
+                                    size="xs"
+                                    on_click=Callback::new(move |_| {
+                                        let row = new_meta_row(String::new(), String::new());
+                                        meta_rows.update(|rows| rows.push(row));
+                                    })
+                                >
+                                    "+ add"
+                                </Button>
+                            </Group>
+                            <For
+                                each=move || meta_rows.get()
+                                key=|row| row.id
+                                children=move |row| view! {
+                                    <div class="kairos-filter__meta">
+                                        <TextInput placeholder="key (definition slug)" value=row.key/>
+                                        <TextInput placeholder="value (trailing * glob)" value=row.value/>
+                                        <ActionIcon
+                                            title="Remove this metadata filter"
+                                            on_click=Callback::new(move |_| {
+                                                meta_rows.update(|rows| rows.retain(|r| r.id != row.id));
+                                            })
+                                        >
+                                            "×"
+                                        </ActionIcon>
+                                    </div>
+                                }
+                            />
+                            <TextInput
+                                label="Metadata with no value"
+                                placeholder="e.g. priority, estimate"
+                                value=missing_input
+                            />
+                        </Stack>
                     </FilterSection>
                     // KAIROS-T-0090: this is result SCOPING, not the graph
                     // story — the graph view lives on each item.
-                    <FilterSection group=FilterGroup::Reach state>
+                    <FilterSection group=FilterGroup::Reach applied form>
                         <TextInput
                             label="From (short code)"
                             placeholder="DEMO-S-0001"
@@ -698,7 +711,7 @@ pub fn SearchPage() -> impl IntoView {
                         </Stack>
                         <NumberInput label="Depth (1–10)" value=t_depth/>
                     </FilterSection>
-                    <FilterSection group=FilterGroup::Order state>
+                    <FilterSection group=FilterGroup::Order applied form>
                         <Select label="Sort" option_pairs=sort_options value=sort_sel/>
                         <Select label="Page size" options=page_sizes value=page_size/>
                     </FilterSection>
@@ -722,52 +735,52 @@ pub fn SearchPage() -> impl IntoView {
                     </div>
                 </aside>
                 <div class="kairos-search__results">
-            {move || match results.get() {
-                None => view! { <Loading label="Searching…"/> }.into_any(),
-                Some(Err(error)) => view! {
-                    <ErrorState
-                        error=error
-                        on_retry=Callback::new(move |_| results.refetch())
-                    />
-                }.into_any(),
-                Some(Ok(None)) => view! {
-                    <Empty message="Search the strategies, initiatives, tasks, documents and ADRs. Type a text query or set a filter. Then click Search."/>
-                }.into_any(),
-                Some(Ok(Some(response))) if response.total == 0 => view! {
-                    <Empty message="No matches. Remove a filter or change the query."/>
-                }.into_any(),
-                Some(Ok(Some(response))) => {
-                    let (total, limit, offset) =
-                        (response.total, response.limit.max(1), response.offset);
-                    // COLLIERY-T-0258: the results have no bound, so the
-                    // page shows a part of them and says which part.
-                    let groups = response.results;
-                    // COLLIERY-T-1836: the Aurora `Pagination`. A change of
-                    // page writes the new offset into the URL.
-                    let page_offset = RwSignal::new(usize::try_from(offset).unwrap_or(0));
-                    let page_limit = RwSignal::new(usize::try_from(limit).unwrap_or(1));
-                    let page_total = usize::try_from(total).unwrap_or(0);
-                    view! {
-                        <Stack gap="xs">
-                            // KAIROS-T-0326: the pager says the range.
-                            <Pagination
-                                offset=page_offset
-                                limit=page_limit
-                                total=page_total
-                                on_change=page_go
-                                range_label=Callback::new(|range| {
-                                    crate::api::page_range_text(&range)
-                                })
+                    {move || match results.get() {
+                        None => view! { <Loading label="Searching…"/> }.into_any(),
+                        Some(Err(error)) => view! {
+                            <ErrorState
+                                error=error
+                                on_retry=Callback::new(move |_| results.refetch())
                             />
-                        </Stack>
-                        <ResultGroup title="Strategies" hits=groups.strategies board_names column_names/>
-                        <ResultGroup title="Initiatives" hits=groups.initiatives board_names column_names/>
-                        <ResultGroup title="Tasks" hits=groups.tasks board_names column_names/>
-                        <ResultGroup title="Documents" hits=groups.documents board_names column_names/>
-                        <ResultGroup title="ADRs" hits=groups.adrs board_names column_names/>
-                    }.into_any()
-                }
-            }}
+                        }.into_any(),
+                        Some(Ok(None)) => view! {
+                            <Empty message="Search the strategies, initiatives, tasks, documents and ADRs. Type a text query or set a filter. Then click Search."/>
+                        }.into_any(),
+                        Some(Ok(Some(response))) if response.total == 0 => view! {
+                            <Empty message="No matches. Remove a filter or change the query."/>
+                        }.into_any(),
+                        Some(Ok(Some(response))) => {
+                            let (total, limit, offset) =
+                                (response.total, response.limit.max(1), response.offset);
+                            // COLLIERY-T-0258: the results have no bound, so the
+                            // page shows a part of them and says which part.
+                            let groups = response.results;
+                            // COLLIERY-T-1836: the Aurora `Pagination`. A change of
+                            // page writes the new offset into the URL.
+                            let page_offset = RwSignal::new(usize::try_from(offset).unwrap_or(0));
+                            let page_limit = RwSignal::new(usize::try_from(limit).unwrap_or(1));
+                            let page_total = usize::try_from(total).unwrap_or(0);
+                            view! {
+                                <Stack gap="xs">
+                                    // KAIROS-T-0326: the pager says the range.
+                                    <Pagination
+                                        offset=page_offset
+                                        limit=page_limit
+                                        total=page_total
+                                        on_change=page_go
+                                        range_label=Callback::new(|range| {
+                                            crate::api::page_range_text(&range)
+                                        })
+                                    />
+                                </Stack>
+                                <ResultGroup title="Strategies" hits=groups.strategies board_names column_names/>
+                                <ResultGroup title="Initiatives" hits=groups.initiatives board_names column_names/>
+                                <ResultGroup title="Tasks" hits=groups.tasks board_names column_names/>
+                                <ResultGroup title="Documents" hits=groups.documents board_names column_names/>
+                                <ResultGroup title="ADRs" hits=groups.adrs board_names column_names/>
+                            }.into_any()
+                        }
+                    }}
                 </div>
             </div>
         </Stack>

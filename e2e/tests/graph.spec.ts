@@ -220,7 +220,7 @@ test('graph: badges → canvas → deterministic reload → expand → refocus/b
     });
   });
 
-  // 8. Traverse switch reads as scoping --------------------------------------
+  // 8. The traversal is a filter group ----------------------------------------
   await test.step('the search page has a filter group for what an item reaches', async () => {
     // KAIROS-T-0831: the search box of the top bar opens the search page.
     await openSearchPage(page);

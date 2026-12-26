@@ -118,6 +118,8 @@ test('search keeps its state in the URL, and the top bar opens it', async ({ pag
     await page.waitForURL(new RegExp(`/search\\?q=${probe}$`));
     await expect(field(page, 'Board', 'select')).toHaveValue('');
     await expect(field(page, 'Sort', 'select')).toHaveValue('');
+    // The groups that this spec opened are closed: the search has no filter.
+    await expect(page.locator('[data-filter][data-open="true"]')).toHaveCount(0);
   });
 
   await test.step('a shared link fills each field of the form', async () => {
@@ -168,6 +170,22 @@ test('search keeps its state in the URL, and the top bar opens it', async ({ pag
     await field(page, 'Text query').fill(`${probe}none`);
     await field(page, 'Text query').press('Enter');
     await expect(page.getByText('No matches')).toBeVisible();
+    // Clear keeps a query that is typed and not searched yet, and it
+    // removes a filter that is set and not searched yet.
+    await field(page, 'Text query').fill(probe);
+    await openFilter(page, 'place');
+    await field(page, 'Board', 'select').selectOption(BOARD_SLUG);
+    await page.locator('[data-testid="clear-filters"]').getByRole('button').click();
+    await expect(field(page, 'Text query')).toHaveValue(probe);
+    await expect(field(page, 'Board', 'select')).toHaveValue('');
+    await expect(searchHits(page, task.short_code)).toBeVisible({ timeout: 20_000 });
+  });
+
+  await test.step('a relationship with no start item says what is missing', async () => {
+    await openFilter(page, 'reach');
+    await filterGroup(page, 'reach').locator('.cl-chip', { hasText: /^blocks$/ }).click();
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByText('Type the short code of the start item')).toBeVisible();
   });
 
   await test.step('a link with an unknown parameter names it', async () => {

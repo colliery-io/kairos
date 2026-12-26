@@ -106,26 +106,40 @@ pub(super) fn has_filters(state: &SearchState) -> bool {
             .any(|group| *group != FilterGroup::Order && group.values(state) > 0)
 }
 
+/// True when a search that changes the values of a group from `before` to
+/// `now` ends what the person chose for it. Pure, host-tested.
+fn ends_choice(before: usize, now: usize, chosen: Option<bool>) -> bool {
+    match chosen {
+        Some(true) => before > 0 && now == 0,
+        Some(false) => now > before,
+        None => false,
+    }
+}
+
 /// One group: a line with its title and the count of its values, and its
 /// fields below the line while it is open. The group is open when the search
 /// has a value in it, until the person opens or closes it.
 #[component]
 pub(super) fn FilterSection(
     group: FilterGroup,
-    /// The state of the URL.
+    /// The search that the URL holds: it opens and closes the group.
     #[prop(into)]
-    state: Signal<SearchState>,
+    applied: Signal<SearchState>,
+    /// The form, also before Search: the count.
+    #[prop(into)]
+    form: Signal<SearchState>,
     children: Children,
 ) -> impl IntoView {
-    let values = Memo::new(move |_| state.with(|state| group.values(state)));
+    let values = Memo::new(move |_| applied.with(|state| group.values(state)));
+    let count = Memo::new(move |_| form.with(|state| group.values(state)));
     // What the person chose; `None` until the first click.
     let chosen = RwSignal::new(None::<bool>);
     let open = Memo::new(move |_| chosen.get().unwrap_or(values.get() > 0));
-    // A new value opens a group that the person closed: a filter that
-    // works must not be out of sight.
+    // A filter that works is in sight, and a group that lost its last value
+    // is closed again.
     Effect::new(move |before: Option<usize>| {
         let now = values.get();
-        if before.is_some_and(|before| now > before) && chosen.get_untracked() == Some(false) {
+        if before.is_some_and(|before| ends_choice(before, now, chosen.get_untracked())) {
             chosen.set(None);
         }
         now
@@ -140,8 +154,8 @@ pub(super) fn FilterSection(
                 on:click=move |_| chosen.set(Some(!open.get_untracked()))
             >
                 <span>{group.title()}</span>
-                {move || (values.get() > 0).then(|| view! {
-                    <span class="kairos-filter__count">{values.get()}</span>
+                {move || (count.get() > 0).then(|| view! {
+                    <span class="kairos-filter__count">{count.get()}</span>
                 })}
                 <span class="kairos-filter__arrow" aria-hidden="true">
                     {move || if open.get() { "▾" } else { "▸" }}
@@ -203,6 +217,19 @@ mod tests {
             .map(|group| group.values(&full()))
             .collect();
         assert_eq!(counts, vec![3, 2, 1, 1, 2, 1, 2]);
+    }
+
+    /// "Clear", Back and "Any" close a group that the person opened. A new
+    /// value opens one that the person closed.
+    #[test]
+    fn a_search_ends_the_choice_of_the_person() {
+        assert!(ends_choice(1, 0, Some(true)));
+        assert!(ends_choice(0, 1, Some(false)));
+        // An empty group that the person opened stays open over a search.
+        assert!(!ends_choice(0, 0, Some(true)));
+        // A group with a value that the person closed stays closed.
+        assert!(!ends_choice(1, 1, Some(false)));
+        assert!(!ends_choice(1, 0, None));
     }
 
     #[test]

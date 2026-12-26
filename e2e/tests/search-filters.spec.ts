@@ -119,17 +119,21 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
         [...expected].sort(),
       );
     };
+    // A search that takes the last value of a group closes the group.
     const select = async (label: string, value: string, expected: string[]) => {
+      await openFilter(page, / by$/.test(label) ? 'people' : 'place');
       await field(page, label, 'select').selectOption(value);
       await search(expected, `${label} = ${value}`);
       await field(page, label, 'select').selectOption('');
     };
     const chipOnly = async (row: string, label: string, expected: string[]) => {
+      await openFilter(page, 'type');
       await chip(page, row, label).click();
       await search(expected, `${row}: ${label}`);
       await chip(page, row, label).click();
     };
     const date = async (label: string, value: string, expected: string[]) => {
+      await openFilter(page, 'dates');
       await field(page, label).fill(value);
       await search(expected, `${label} ${value}`);
       await field(page, label).fill('');
@@ -152,6 +156,7 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
 
     await test.step('Board, then Board and Column', async () => {
       await select('Board', 'web-delivery', [b]);
+      await openFilter(page, 'place');
       await field(page, 'Board', 'select').selectOption('platform-delivery');
       await search([a, c, d], 'Board = platform-delivery');
       await field(page, 'Column', 'select').selectOption('Active');
@@ -180,6 +185,7 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
     });
 
     await test.step('a metadata value, and Metadata with no value', async () => {
+      await openFilter(page, 'metadata');
       await page.getByRole('button', { name: '+ add', exact: true }).click();
       await page.locator('input[placeholder="key (definition slug)"]').fill('priority');
       await page.locator('input[placeholder="value (trailing * glob)"]').fill('high');
@@ -200,6 +206,7 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
 
     await test.step('Initiative buckets, with no query', async () => {
       await field(page, 'Text query').fill('');
+      await openFilter(page, 'type');
       await page
         .locator('.cl-chip', { hasText: /^initiative$/ })
         .first()

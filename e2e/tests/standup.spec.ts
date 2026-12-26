@@ -178,10 +178,10 @@ test('the stand-up of a team with no work shows the empty stops', async ({ page 
     );
 
     // The activity feed has the new team: an entry that is not about an
-    // item has no link, and says why.
+    // item has no link, and names the team.
     await page.goto('/activity');
     await expect(
-      page.locator('[data-testid="activity-no-link"]', { hasText: 'This entry is not about an item.' }).first(),
+      page.locator('[data-testid="activity-no-link"][title="This entry is not about an item."]', { hasText: 'Team' }).first(),
     ).toBeVisible({ timeout: 30_000 });
   } finally {
     await fetch(`${GUI}/api/teams/${team.id}`, {

@@ -433,6 +433,10 @@ Use these components. Do not make a second one for the same job.
   starts it.
 - **The tree of a team** (`pages/teams/tree.rs`). The documents and the ADRs
   that nobody placed are in closed groups at the end of the root.
+- **The sentence of a change** (`pages/activity/sentence.rs`). The activity
+  page shows who, what and when, and not the raw `details` of the log. When
+  the server writes a new form of `details`, add its sentence and a line to
+  the test of the module.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

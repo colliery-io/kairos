@@ -319,6 +319,8 @@ pub async fn members(auth: Auth) -> Result<Vec<Member>, ApiError> {
 /// mirror of: `kairos_client::types_repositories::Repository` (partial).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Repository {
+    #[serde(default)]
+    pub id: String,
     pub slug: String,
 }
 

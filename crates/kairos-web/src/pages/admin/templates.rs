@@ -274,8 +274,8 @@ fn TemplateRow(
 }
 
 /// An open template: it reads the content and the fields, which the list
-/// does not have, then shows the form. It reads them one time, so nothing
-/// replaces the text while a person writes.
+/// does not have, then shows the form. A change of any template reads the
+/// list again, and then each open form starts from the server again.
 #[component]
 fn TemplateDetail(
     id: String,

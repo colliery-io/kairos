@@ -328,7 +328,7 @@ fn TeamDetail(
                 </Stack>
             </Show>
             <Text dimmed=true size="xs">"Members"</Text>
-            <TeamMembersPanel team_id=team_id.get_value() busy outcome reload/>
+            <TeamMembersPanel team_id=team_id.get_value() busy outcome/>
         </Stack>
     }
 }
@@ -339,9 +339,11 @@ fn TeamMembersPanel(
     team_id: String,
     busy: RwSignal<bool>,
     outcome: RwSignal<MutationOutcome>,
-    reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
+    // A change of the members reads only the members again. A new read of
+    // the teams would close the form above, with what a person typed in it.
+    let reload = RwSignal::new(0u32);
     let team = StoredValue::new(team_id);
     let members = LocalResource::new(move || {
         auth.track_session();
@@ -377,7 +379,11 @@ fn TeamMembersPanel(
             outcome,
             reload,
             format!("Kairos added {email} to the team."),
-            async move { api::add_team_member(auth, &id, &user_id).await.map(|_| ()) },
+            async move {
+                api::add_team_member(auth, &id, &user_id).await?;
+                add_email.try_set(String::new());
+                Ok(())
+            },
         );
     };
 

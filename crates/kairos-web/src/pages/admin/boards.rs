@@ -288,7 +288,12 @@ pub fn AdminBoardsPage() -> impl IntoView {
                         <Empty message="The organization has no boards."/>
                     }.into_any(),
                     Some(Ok(items)) => {
-                        let live_teams = teams.get().and_then(|result| result.ok()).unwrap_or_default();
+                        // The rows wait for the teams too: a second build
+                        // of the rows would close an open menu.
+                        let Some(live_teams) = teams.get() else {
+                            return view! { <Loading/> }.into_any();
+                        };
+                        let live_teams = live_teams.unwrap_or_default();
                         let admin = is_admin();
                         let texts = items.iter().map(|board| filter_texts(board, &live_teams)).collect();
                         let rows = items.iter().map(|board| {

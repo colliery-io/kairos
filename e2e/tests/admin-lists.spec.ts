@@ -6,7 +6,7 @@
 //   2. boards: a click opens the page of the board, the filter finds a board
 //      by its team, and Delete asks;
 //   3. templates: the filter, and a closed line reads nothing;
-//   4. no list makes the page scroll to the side at 390 px.
+//   4. no list, and no open entry, scrolls the page to the side at 390 px.
 //
 // The spec makes its own team, and deletes it in the page.
 
@@ -75,10 +75,19 @@ test('admin lists: teams, boards and templates are lines with a menu', async ({ 
         `/admin/boards/${team.delivery_board_id}`,
       );
       await line.getByRole('button', { name: 'Edit', exact: true }).click();
-      await line.getByLabel('Name', { exact: true }).fill(`${name} B`);
+      await line.getByLabel('Name', { exact: true }).fill(`${name} Crew`);
       await line.getByRole('button', { name: 'Save', exact: true }).click();
-      const renamed = row(`${name} B`);
+      const renamed = row(`${name} Crew`);
       await expect(renamed.locator('.kairos-row__body')).toBeVisible();
+
+      // A new member keeps the form and what is in it.
+      await renamed.getByRole('button', { name: 'Edit', exact: true }).click();
+      await renamed.getByLabel('Name', { exact: true }).fill('Not saved');
+      await renamed.getByLabel('Add member').selectOption('alice@kairos.test');
+      await renamed.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(renamed.getByRole('button', { name: 'Remove', exact: true })).toBeVisible();
+      await expect(renamed.getByLabel('Name', { exact: true })).toHaveValue('Not saved');
+      await noScroll(page);
 
       const filter = page.getByLabel('Find a team by its name or its type');
       await filter.fill(`enabling ${slug}`);
@@ -93,7 +102,8 @@ test('admin lists: teams, boards and templates are lines with a menu', async ({ 
       const filter = page.getByLabel('Find a board by its name, its level or its team');
       await expect(filter).toBeVisible({ timeout: 30_000 });
       await noScroll(page);
-      await filter.fill(`${name} B delivery`);
+      // Only the team has the word Crew: the board kept its first name.
+      await filter.fill(`crew ${RUN}`);
       await expect(page.locator('.kairos-row:visible')).toHaveCount(1);
       await page.locator('.kairos-row:visible .kairos-row__toggle').click();
       await expect(page).toHaveURL(new RegExp(`/admin/boards/${team.delivery_board_id}$`));
@@ -125,6 +135,9 @@ test('admin lists: teams, boards and templates are lines with a menu', async ({ 
       await expect(lines.first()).toBeVisible({ timeout: 30_000 });
       await noScroll(page);
       expect(reads).toEqual([]);
+      await openRow(lines.first());
+      await expect(lines.first().getByLabel('Content (markdown)')).toBeVisible();
+      await noScroll(page);
       await page.getByLabel('Find a template by its name').fill('no such template');
       await expect(lines).toHaveCount(0);
       await expect(page.getByText('Nothing agrees with the filter.')).toBeVisible();
@@ -132,15 +145,15 @@ test('admin lists: teams, boards and templates are lines with a menu', async ({ 
 
     await test.step('teams: Delete asks, then the team is gone', async () => {
       await page.goto('/admin/teams');
-      const line = row(`${name} B`);
+      const line = row(`${name} Crew`);
       await (await rowAction(line, 'Delete')).click();
-      const dialog = page.getByRole('dialog', { name: `Delete the team ${name} B?` });
+      const dialog = page.getByRole('dialog', { name: `Delete the team ${name} Crew?` });
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(line).toBeVisible();
       await (await rowAction(line, 'Delete')).click();
       await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-      await expect(page.getByText(`Kairos deleted the team "${name} B".`)).toBeVisible();
+      await expect(page.getByText(`Kairos deleted the team "${name} Crew".`)).toBeVisible();
       await expect(line).toHaveCount(0);
     });
   } finally {

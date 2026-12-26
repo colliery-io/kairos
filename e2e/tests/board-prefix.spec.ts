@@ -111,6 +111,9 @@ test('board prefix: the admin GUI creates a board with a prefix and refuses a ba
     await api('DELETE', `/api/initiatives/${initiative.short_code}`);
   });
 
+  // The board of an initiative level comes with a team of its own. The spec
+  // removes it too: the home page has a tile for each team.
   await api('DELETE', `/api/boards/${board.id}`);
+  if (board.team_id) await api('DELETE', `/api/teams/${board.team_id}`);
   expect(await boardSlugs()).toEqual(before);
 });

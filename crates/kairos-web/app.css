@@ -750,6 +750,19 @@
   cursor: pointer;
 }
 
+/* An entry with a page of its own is a link. */
+a.kairos-row__toggle {
+  text-decoration: none;
+}
+
+/* Why the menu does not offer an action. */
+.kairos-row__menu-note {
+  max-width: 260px;
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--faint);
+  font-size: var(--fs-xs);
+}
+
 .kairos-row__toggle:focus-visible {
   outline: 2px solid var(--ice);
   outline-offset: 1px;

@@ -8,8 +8,8 @@
 //! message plus the `code:` line — components never inspect statuses.
 
 use aurora_dark::components::{
-    Anchor, Button, Code, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill,
-    Select, Stack, Text, TextInput,
+    Anchor, Button, Code, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, MenuItem,
+    PageHeader, Panel, Pill, Select, Stack, Text, TextInput,
 };
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
@@ -18,6 +18,7 @@ use leptos_router::hooks::use_params_map;
 use super::api;
 use super::capabilities::{CapabilityEditor, CapabilityPills, EditorState};
 use super::gating;
+use super::row_list::{About, AdminLinkRow, NoMatch, RowFilter, RowList};
 use super::{
     BOARD_FORM_FIELDS, MutationNotice, MutationOutcome, PREFIX_HINT, SLUG_HINT, refusal_for,
     run_form_mutation, run_mutation,
@@ -163,6 +164,22 @@ pub fn AdminBoardsPage() -> impl IntoView {
     // COLLIERY-T-0265: the refusal of the create form that is about a
     // field. It shows below the field.
     let refused: RwSignal<Option<api::Refusal>> = RwSignal::new(None);
+    let list = RowList::new();
+    let creating = RwSignal::new(false);
+    // The board that "Delete" asks about: its id and its name.
+    let deleting = RwSignal::new((String::new(), String::new()));
+    let delete_open = RwSignal::new(false);
+    let on_delete = move |()| {
+        let (id, name) = deleting.get_untracked();
+        delete_open.set(false);
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("Kairos deleted the board \"{name}\"."),
+            async move { api::delete_board(auth, &id).await.map(|_| ()) },
+        );
+    };
 
     let on_create = move |_| {
         let team_id = teams
@@ -205,93 +222,21 @@ pub fn AdminBoardsPage() -> impl IntoView {
     };
 
     view! {
-        <PageHeader title="Boards" sub="Make, delete, and configure the boards."/>
+        <PageHeader title="Boards" sub="Click a board to configure it." right=Box::new(move || view! {
+            <Show when=move || is_admin()>
+                <Button variant="default" size="xs"
+                    on_click=Callback::new(move |()| creating.update(|open| *open = !*open))>
+                    {move || if creating.get() { "Close the form" } else { "New board" }}
+                </Button>
+            </Show>
+        }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <Panel title="All boards" caption="Click a board to configure it.">
-                {move || match boards.get() {
-                    None => view! { <Loading/> }.into_any(),
-                    Some(Err(error)) => view! {
-                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
-                    }.into_any(),
-                    Some(Ok(items)) if items.is_empty() => view! {
-                        <Empty message="The organization has no boards. Make one below."/>
-                    }.into_any(),
-                    Some(Ok(items)) => {
-                        let live_teams = teams.get().and_then(|result| result.ok()).unwrap_or_default();
-                        let all = items.clone();
-                        // COLLIERY-T-1836: a gap between the rows.
-                        let rows = items.into_iter().map(move |board| {
-                        let config_href = format!("/admin/boards/{}", board.id);
-                        // COLLIERY-T-0251: the server refuses the delete of
-                        // the only delivery board of a team. The page says
-                        // so, and does not offer the delete.
-                        let refused_for = StoredValue::new(
-                            only_delivery_board_of(&board, &all, &live_teams),
-                        );
-                        // StoredValue keeps the delete handler Copy so the
-                        // admin-gated `Show` child (a `Fn`) can rebuild it.
-                        let board_id = StoredValue::new(board.id.clone());
-                        let board_name = StoredValue::new(board.name.clone());
-                        view! {
-                            <Group justify="between" wrap=true>
-                                <Group gap="sm">
-                                    <Anchor href=config_href>{board.name.clone()}</Anchor>
-                                    <Code>{board.slug.clone()}</Code>
-                                    <Pill color=token::TEAL>{board.board_level.clone()}</Pill>
-                                    // COLLIERY-T-3099: the prefix of the codes.
-                                    <Code attr:data-testid="board-prefix">
-                                        {board.code_prefix.clone()}
-                                    </Code>
-                                </Group>
-                                // Delete is org-admin-only (KAIROS-T-0052).
-                                <Show when=move || is_admin()>
-                                    {
-                                        let on_delete = move |_| {
-                                            let board_id = board_id.get_value();
-                                            let board_name = board_name.get_value();
-                                            run_mutation(
-                                                busy, outcome, reload,
-                                                format!("Kairos deleted the board \
-                                                         \"{board_name}\"."),
-                                                async move {
-                                                    api::delete_board(auth, &board_id).await.map(|_| ())
-                                                },
-                                            );
-                                        };
-                                        match refused_for.get_value() {
-                                            Some(team_name) => view! {
-                                                <Group gap="sm" wrap=true>
-                                                    <Text size="xs" dimmed=true>
-                                                        {only_delivery_board_note(&team_name)}
-                                                    </Text>
-                                                    <Anchor href="/admin/teams">"Open the teams"</Anchor>
-                                                    <Button variant="default" size="xs" bad=true
-                                                        disabled=true>
-                                                        "Delete"
-                                                    </Button>
-                                                </Group>
-                                            }.into_any(),
-                                            None => view! {
-                                                <Button variant="default" size="xs" bad=true
-                                                    on_click=Callback::new(on_delete)>
-                                                    "Delete"
-                                                </Button>
-                                            }.into_any(),
-                                        }
-                                    }
-                                </Show>
-                            </Group>
-                        }
-                    }).collect_view();
-                        view! { <Stack gap="sm">{rows}</Stack> }.into_any()
-                    }
-                }}
-            </Panel>
             // Board creation is org-admin-only (tenant-level, A-0006);
             // capability holders configure existing boards but do not create
             // them (KAIROS-T-0052).
             <Show when=move || is_admin()>
+                <div style:display=move || if creating.get() { "" } else { "none" }>
                 <Panel title="Create board" caption="A new board has the default columns \
                                                      and transitions of its level.">
                     <Stack gap="sm">
@@ -305,8 +250,10 @@ pub fn AdminBoardsPage() -> impl IntoView {
                                     error=refusal_for(refused, "code_prefix")/>
                             <Select label="Level" options={LEVELS.iter().map(|l| l.to_string()).collect::<Vec<_>>()} value=level/>
                         </Group>
-                        <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
-                        <Text dimmed=true size="xs" attr:data-testid="prefix-rule">{PREFIX_HINT}</Text>
+                        <About>
+                            <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                            <Text dimmed=true size="xs" attr:data-testid="prefix-rule">{PREFIX_HINT}</Text>
+                        </About>
                         <Show when=move || matches!(level.get().as_str(), DELIVERY | ADR)>
                             {move || {
                                 let options = match teams.get() {
@@ -328,9 +275,113 @@ pub fn AdminBoardsPage() -> impl IntoView {
                         </Group>
                     </Stack>
                 </Panel>
+                </div>
             </Show>
+            <Panel title="All boards">
+                <RowFilter list label="Find a board by its name, its level or its team"/>
+                {move || match boards.get() {
+                    None => view! { <Loading/> }.into_any(),
+                    Some(Err(error)) => view! {
+                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
+                    }.into_any(),
+                    Some(Ok(items)) if items.is_empty() => view! {
+                        <Empty message="The organization has no boards."/>
+                    }.into_any(),
+                    Some(Ok(items)) => {
+                        // The rows wait for the teams too: a second build
+                        // of the rows would close an open menu.
+                        let Some(live_teams) = teams.get() else {
+                            return view! { <Loading/> }.into_any();
+                        };
+                        let live_teams = live_teams.unwrap_or_default();
+                        let admin = is_admin();
+                        let texts = items.iter().map(|board| filter_texts(board, &live_teams)).collect();
+                        let rows = items.iter().map(|board| {
+                            // COLLIERY-T-0251: the server refuses the delete
+                            // of the only delivery board of a team. The menu
+                            // says so, and does not offer the delete.
+                            let only_board_of = only_delivery_board_of(board, &items, &live_teams);
+                            let menu = admin.then(|| {
+                                board_menu(board, only_board_of, deleting, delete_open)
+                            });
+                            let mut quiet = format!("{} · {}", board.slug, board.board_level);
+                            if let Some(team) = team_of(board, &live_teams) {
+                                quiet.push_str(&format!(" · owner: {}", team.slug));
+                            }
+                            view! {
+                                <AdminLinkRow list href=format!("/admin/boards/{}", board.id)
+                                    title=board.name.clone() quiet
+                                    texts=filter_texts(board, &live_teams)
+                                    // COLLIERY-T-3099: the prefix of the codes.
+                                    facts=vec![board.code_prefix.clone()] menu/>
+                            }
+                        }).collect_view();
+                        view! { <NoMatch list texts/> {rows} }.into_any()
+                    }
+                }}
+            </Panel>
         </Stack>
+        <ConfirmDialog
+            open=delete_open
+            title=Signal::derive(move || format!("Delete the board {}?", deleting.get().1))
+            confirm_label="Delete"
+            busy=busy
+            on_confirm=Callback::new(on_delete)
+        >
+            <Text size="sm">
+                "Kairos refuses the delete while the board has a live item or a document."
+            </Text>
+        </ConfirmDialog>
     }
+}
+
+/// The team that owns a board, from the list that the page has. Pure.
+fn team_of<'a>(board: &api::Board, teams: &'a [api::Team]) -> Option<&'a api::Team> {
+    let team_id = board.team_id.as_deref()?;
+    teams.iter().find(|team| team.id == team_id)
+}
+
+/// The texts that the filter reads: the board, its level and its team. Pure.
+fn filter_texts(board: &api::Board, teams: &[api::Team]) -> Vec<String> {
+    let mut texts = vec![
+        board.name.clone(),
+        board.slug.clone(),
+        board.code_prefix.clone(),
+        board.board_level.clone(),
+    ];
+    if let Some(team) = team_of(board, teams) {
+        texts.extend([team.name.clone(), team.slug.clone()]);
+    }
+    texts
+}
+
+/// The menu of a board for an organization admin (KAIROS-T-0052).
+/// `only_board_of`: the team that has no other delivery board.
+fn board_menu(
+    board: &api::Board,
+    only_board_of: Option<String>,
+    deleting: RwSignal<(String, String)>,
+    delete_open: RwSignal<bool>,
+) -> ChildrenFn {
+    let entry = StoredValue::new((board.id.clone(), board.name.clone()));
+    let refused = only_board_of.is_some();
+    std::sync::Arc::new(move || {
+        view! {
+            {only_board_of.as_deref().map(|team_name| view! {
+                <div class="kairos-row__menu-note" role="presentation">
+                    {only_delivery_board_note(team_name)}
+                </div>
+                <MenuItem href="/admin/teams">"Open the teams"</MenuItem>
+            })}
+            <MenuItem danger=true disabled=refused on_click=Callback::new(move |()| {
+                deleting.set(entry.get_value());
+                delete_open.set(true);
+            })>
+                "Delete"
+            </MenuItem>
+        }
+        .into_any()
+    })
 }
 
 /// `/admin/boards/:board` — one board's configuration: columns (add /

@@ -4,14 +4,16 @@
 //   1. Create template: a name, a slug, the starter content and a metadata
 //      field (the seeded definition `priority`, default `high`); the page
 //      lists it, and the server has each part;
-//   2. Edit: the form loads the content and the field; a new content and
-//      Remove field, then Save template; the server has the change;
-//   3. Delete: the page and the server lose the template.
+//   2. a click on the line opens the form with the content and the field; a
+//      refused save keeps the text; a new content and Remove field, then
+//      Save template; the server has the change;
+//   3. Delete asks; then the page and the server lose the template.
 //
 // The slug is new for each run. The spec deletes the template at the end
 // if a step fails.
 
 import { test, expect, type Page } from '@playwright/test';
+import { openRow, rowAction } from '../helpers/admin';
 import { mintToken } from '../helpers/auth';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
@@ -51,13 +53,13 @@ test('admin templates: create with a metadata field, edit, delete', async ({ pag
   const slug = `e2e-review-${RUN}`;
   const notice = page.locator('.cl-alert', { hasText: 'Done' });
   const row = page
-    .locator('.cl-stack', { has: page.locator('code', { hasText: new RegExp(`^${slug}$`) }) })
-    .last();
+    .locator('.kairos-row', { has: page.getByText(slug, { exact: true }) });
 
   try {
     await test.step('login, open Templates, create the template', async () => {
       await login(page);
       await page.goto('/admin/templates');
+      await page.getByRole('button', { name: 'New template', exact: true }).click();
       const form = panel(page, 'Create template');
       await expect(form).toBeVisible({ timeout: 30_000 });
       await form.getByLabel('Name').fill(name);
@@ -78,12 +80,22 @@ test('admin templates: create with a metadata field, edit, delete', async ({ pag
       ).toEqual(['priority=high']);
     });
 
-    await test.step('Edit loads the template; a new content, no field, Save', async () => {
-      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    await test.step('the open line has the form; a refusal keeps the text; Save', async () => {
+      await openRow(row);
       const content = row.getByLabel('Content (markdown)');
       await expect(content).toHaveValue('## Goal\n\n## Risks\n');
       await expect(row.getByLabel('Definition')).toHaveValue('priority');
       await content.fill('## Goal\n\n## Risks\n\n## Rollback\n');
+      const slugInput = row.getByLabel('Slug');
+      // The seeded template of the ADRs has this slug.
+      await slugInput.fill('adr');
+      const refused = page.waitForResponse(
+        (res) => res.url().includes('/api/templates/') && res.request().method() !== 'GET',
+      );
+      await row.getByRole('button', { name: 'Save template', exact: true }).click();
+      expect((await refused).ok(), 'the server refuses a slug that is taken').toBe(false);
+      await expect(content).toHaveValue('## Goal\n\n## Risks\n\n## Rollback\n');
+      await slugInput.fill(slug);
       await row.getByRole('button', { name: 'Remove field', exact: true }).click();
       await row.getByRole('button', { name: 'Save template', exact: true }).click();
       await expect(notice).toContainText(`Kairos changed the template "${name}".`);
@@ -93,7 +105,13 @@ test('admin templates: create with a metadata field, edit, delete', async ({ pag
     });
 
     await test.step('Delete: the template is gone', async () => {
-      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await (await rowAction(row, 'Delete')).click();
+      const dialog = page.getByRole('dialog', { name: `Delete the template ${name}?` });
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      expect(await templateOf(token, slug), 'Cancel deletes nothing').toBeTruthy();
+      await (await rowAction(row, 'Delete')).click();
+      await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(notice).toContainText(`Kairos deleted the template "${name}".`);
       await expect(row).toHaveCount(0);
       expect(await templateOf(token, slug)).toBeUndefined();

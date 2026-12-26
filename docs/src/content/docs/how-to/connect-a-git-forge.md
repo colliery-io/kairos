@@ -58,8 +58,8 @@ The response carries the `webhook_url` and the `webhook_secret`. **The secret is
 shown exactly once.** Paste it into the forge in step 2 before you lose it; if
 you do, rotate (below) rather than reconnecting.
 
-*Admin → Repositories*, then *More → Connect webhook* on the repository, in the
-GUI does the same thing and shows the secret under the same one-time rule.
+The page *Admin → Repositories* in the GUI does the same thing: push *More →
+Connect webhook* on the repository. It shows the secret one time too.
 
 The repository's forge determines the webhook dialect. A repository registered
 with forge `other` can own tasks but cannot be connected.
@@ -125,10 +125,10 @@ Example: record only the branches that start with `feature/` or `fix/`.
 kairos repos update payments-api --include 'branch_name=^(feature|fix)/'
 ```
 
-You can also set the filters on the page *Admin → Repositories*: open the
-repository, push Edit, then *Update forge filters*. The MCP tool `update_repository` sets them with
-the argument `forge_filters`. `kairos repos show payments-api` shows the
-filters.
+You can also set the filters on the page *Admin → Repositories*. Open the
+repository and push Edit, then *Update forge filters*. The MCP tool
+`update_repository` sets them with the argument `forge_filters`.
+`kairos repos show payments-api` shows the filters.
 
 ## 4. Use it
 
@@ -182,10 +182,9 @@ events. To take the older open issues, import them one time:
 kairos repos import-issues payments-api --wait
 ```
 
-Or push *More → Import open issues* on the repository, on the page
-*Admin → Repositories*. An
-organization admin does this. The import uses the read token of the
-repository (see [Read a private repository](../read-a-private-repository/)).
+Or use the page *Admin → Repositories*. Push *More → Import open issues* on
+the repository. An organization admin does this. The import uses the read
+token of the repository (see [Read a private repository](../read-a-private-repository/)).
 It needs no webhook connection. The token must have these permissions:
 
 - GitHub: **Issues: read** on the repository.

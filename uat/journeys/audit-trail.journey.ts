@@ -115,7 +115,9 @@ journey(
     await step(alice, 'opens the history and sees every version, hers and bob\'s', async () => {
       const page = await alice.gui();
       await openItem(page, code);
-      await page.getByRole('link', { name: 'History', exact: true }).click();
+      // KAIROS-T-0835: History is in the More menu of the item.
+      await page.locator('[data-testid="item-more"]').locator('button[aria-haspopup="menu"]').click();
+      await page.locator('[data-testid="item-more"]').getByRole('menuitem', { name: 'History', exact: true }).click();
       await page.waitForURL(/\/activity\/history\//);
       const rows = page.locator('tbody tr');
       await expect(rows.first()).toBeVisible();

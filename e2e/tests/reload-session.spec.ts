@@ -12,6 +12,7 @@
 // /api/config names for Google (no `offline_access`), so Dex gives none, as Google.
 
 import { test, expect, type Page } from '@playwright/test';
+import { logOut } from '../helpers/shell';
 
 async function signInWithDex(page: Page) {
   await page.goto('/boards');
@@ -19,13 +20,13 @@ async function signInWithDex(page: Page) {
   await page.fill('#login', 'alice@kairos.test');
   await page.fill('#password', 'alice-password');
   await page.click('#submit-login');
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeVisible({
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeVisible({
     timeout: 30_000,
   });
 }
 
 async function reloadOnABoardAndFindAlice(page: Page) {
-  await page.getByRole('link', { name: 'Boards', exact: true }).click();
+  await page.getByRole('link', { name: 'All teams', exact: true }).click();
   await page.getByRole('link', { name: /Platform Delivery/ }).first().click();
   await expect(page.locator('section.kairos-board__column').first()).toBeVisible();
   await page.reload();
@@ -75,7 +76,7 @@ test('OIDC login with no refresh token: a reload keeps the person signed in', as
     const loggedOut = page.waitForResponse(
       (r) => r.url().endsWith('/api/logout') && r.request().method() === 'POST',
     );
-    await page.locator('.cl-appshell__header').getByRole('button', { name: 'Log out' }).click();
+    await logOut(page);
     expect((await loggedOut).status()).toBe(204);
     await expect(page).toHaveURL(/\/login$/);
     expect((await context.cookies()).find((c) => c.name === 'kairos_session')).toBeUndefined();

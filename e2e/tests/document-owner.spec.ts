@@ -34,6 +34,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createItem } from '../helpers/api';
+import { itemMoreItem } from '../helpers/shell';
 
 const SERVER = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 // Per-run suffix: a retry makes documents with new titles.
@@ -298,7 +299,7 @@ test('each document has an owner board, and the last supports edge can go', asyn
 
   await test.step('the New document dialog of an item names the owner board', async () => {
     await page.goto(`/items/${task.short_code}`);
-    await page.getByRole('button', { name: 'New document', exact: true }).click();
+    await (await itemMoreItem(page, 'New document')).click();
     const owner = page.locator('[data-testid="create-document-board"] select');
     // The picker starts with no board (COLLIERY-T-3109, 2026-10-04), and
     // the create button is disabled until the user selects a board.

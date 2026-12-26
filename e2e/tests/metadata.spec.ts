@@ -39,7 +39,7 @@ test('metadata: add a field via the picker, save, edit stamped', async ({
   await page.waitForURL(/\/boards\/platform-delivery/);
   await page
     .locator('article.kairos-card', { hasText: 'PLATFORM-T-0002' })
-    .locator('a.kairos-card__code')
+    .locator('a.kairos-card__title')
     .click();
   await page.waitForURL(/\/items\/PLATFORM-T-0002/);
 

@@ -370,6 +370,15 @@ pub struct BoardColumnInfo {
     /// (KAIROS-T-0359): the Active column of a delivery board.
     #[serde(default)]
     pub claims: bool,
+    /// A task keeps its claim in this column, and gets none here
+    /// (KAIROS-A-0034): the Blocked column of a delivery board. It is a
+    /// place to wait, not the next step of the work (KAIROS-T-0835).
+    #[serde(default)]
+    pub keeps_claims: bool,
+    /// The place of the column on the board, from the left. The header of
+    /// the item page reads it for the next column (KAIROS-T-0835).
+    #[serde(default)]
+    pub position: i32,
     /// Set when the column has been REMOVED from the board
     /// (KAIROS-T-0161) — only ever present because [`fetch_board`] asks
     /// for removed columns; see its docs.

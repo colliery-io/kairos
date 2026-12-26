@@ -167,7 +167,7 @@ pub fn WatchPanel(
         });
     };
     view! {
-        <Panel title="Watch" caption="notifications of changes">
+        <Panel title="Watch">
             <div class="kairos-item__watch" data-testid="watch-panel">
                 <Stack gap="sm">
                     {move || match state.get() {

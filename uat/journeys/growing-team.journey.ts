@@ -98,7 +98,7 @@ journey(
       await modal.locator('input.cl-input').first().fill(title);
       await modal.getByRole('button', { name: 'Create' }).click();
       await expect(modal).toBeHidden();
-      work = (await card(page, title).locator('a.kairos-card__code').innerText()).trim();
+      work = ((await card(page, title).locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
       await ledgerTask(work);
       await dragCard(page, work, 'Todo');
       await dragCard(page, work, 'Active');

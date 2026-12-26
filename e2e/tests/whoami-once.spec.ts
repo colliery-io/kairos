@@ -15,6 +15,7 @@
 // restore, the one that has the probe.
 
 import { test, expect, type Page } from '@playwright/test';
+import { userMenuItem } from '../helpers/shell';
 
 const EMAIL = process.env.E2E_LOCAL_EMAIL ?? 'alice@kairos.test';
 const PASSWORD = process.env.E2E_LOCAL_PASSWORD ?? 'alice-local-password';
@@ -40,7 +41,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Email').fill(EMAIL);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByLabel('Password').press('Enter');
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeVisible();
 }
 
 test('whoami: a reload asks once, and the admin pages ask no more', async ({ page }) => {
@@ -48,7 +49,7 @@ test('whoami: a reload asks once, and the admin pages ask no more', async ({ pag
   const whoami = watchWhoami(page);
 
   await test.step('a reload of a board asks whoami once', async () => {
-    await page.getByRole('link', { name: 'Boards', exact: true }).click();
+    await page.getByRole('link', { name: 'All teams', exact: true }).click();
     await page.getByRole('link', { name: /Platform Delivery/ }).first().click();
     await expect(page.locator('section.kairos-board__column').first()).toBeVisible();
     whoami.start();
@@ -57,15 +58,16 @@ test('whoami: a reload asks once, and the admin pages ask no more', async ({ pag
       timeout: 15_000,
     });
     // The header and the Admin nav entry both need whoami.
-    await expect(page.locator('.cl-appshell__header').getByText('alice')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
+    // KAIROS-T-0831: the name of the person and Admin are in the user menu.
+    await expect(await userMenuItem(page, 'Admin')).toBeVisible();
+    await expect(page.locator('[data-testid="whoami"]')).toContainText('alice');
     await page.waitForLoadState('networkidle');
     expect(whoami.count(), 'the session probe only').toBe(1);
   });
 
   await test.step('the admin pages read the same whoami', async () => {
     whoami.start();
-    await page.getByRole('link', { name: 'Admin', exact: true }).click();
+    await (await userMenuItem(page, 'Admin')).click();
     await expect(page.getByRole('tab', { name: 'Members' })).toBeVisible();
     await page.getByRole('tab', { name: 'Boards' }).click();
     await expect(page).toHaveURL(/\/admin\/boards$/);
@@ -84,31 +86,23 @@ test('whoami: a reload asks once, and the admin pages ask no more', async ({ pag
   });
 });
 
-test('teams: the members of every team are asked for together', async ({ page }) => {
+// KAIROS-T-0832: the directory "All teams" has the boards and the teams.
+// It asks for no members: the About tab of a team has its roster.
+test('the directory asks for the members of no team', async ({ page }) => {
   await signIn(page);
 
-  // The order of the events: each members request, and each answer.
-  const events: ('request' | 'answer')[] = [];
+  let members = 0;
   const isMembers = (url: string) => /^\/api\/teams\/[^/]+\/members$/.test(new URL(url).pathname);
   page.on('request', (request) => {
-    if (request.method() === 'GET' && isMembers(request.url())) events.push('request');
-  });
-  page.on('requestfinished', (request) => {
-    if (request.method() === 'GET' && isMembers(request.url())) events.push('answer');
+    if (request.method() === 'GET' && isMembers(request.url())) members += 1;
   });
 
   await page.waitForLoadState('networkidle');
-  events.length = 0;
-  await page.getByRole('link', { name: 'Teams', exact: true }).click();
+  members = 0;
+  await page.getByRole('link', { name: 'All teams', exact: true }).click();
   await expect(page.locator('.kairos-board-tile').first()).toBeVisible();
   const tiles = await page.locator('.kairos-board-tile').count();
   expect(tiles, 'the seed has more than one team').toBeGreaterThan(1);
   await page.waitForLoadState('networkidle');
-
-  const requests = events.filter((e) => e === 'request').length;
-  expect(requests, 'one members request for each team').toBe(tiles);
-  // Every request went before the first answer came.
-  expect(events.slice(0, requests)).toEqual(Array(requests).fill('request'));
-  // Each tile still shows its count.
-  await expect(page.locator('.kairos-board-tile').first()).toContainText(/\d+ members?/);
+  expect(members, 'no members request').toBe(0);
 });

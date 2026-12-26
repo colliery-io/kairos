@@ -24,6 +24,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { loadPlatformDelivery, transitionTask } from '../helpers/api';
+import { openSearchPage } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -221,10 +222,8 @@ test('graph: badges → canvas → deterministic reload → expand → refocus/b
 
   // 8. Traverse switch reads as scoping --------------------------------------
   await test.step('search traverse switch is labeled as result scoping', async () => {
-    await page
-      .locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Search', exact: true })
-      .click();
+    // KAIROS-T-0831: the search box of the top bar opens the search page.
+    await openSearchPage(page);
     await page.waitForURL(/\/search$/);
     await expect(
       page.getByText('Limit results to items reachable from…'),

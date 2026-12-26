@@ -23,6 +23,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dragTo } from '../helpers/drag';
 import { mintToken } from '../helpers/auth';
+import { logOut, userMenuItem, openUserMenu, closeUserMenu, openTeamTab, boardMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -49,7 +50,10 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     await page.goto('/boards');
     const header = page.locator('.cl-appshell__header');
     await expect(header.getByText('bob', { exact: true })).toBeVisible();
-    await expect(header.locator('.cl-pill', { hasText: 'member' })).toBeVisible();
+    // KAIROS-T-0831: the role is in the user menu.
+    await openUserMenu(page);
+    await expect(header.locator('[data-testid="whoami"]')).toContainText('member');
+    await closeUserMenu(page);
   });
 
   // 1b. Reload survives (KAIROS-T-0071): the stored refresh token restores
@@ -74,12 +78,14 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     const delivery = bands.filter({
       has: page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }),
     });
+    // KAIROS-T-0832: in the band of the teams, a tile is a team: its name,
+    // then the name of its board. It opens the board of the team.
+    await expect(delivery.locator('.kairos-board-tile', { hasText: 'Platform Delivery' })).toContainText(
+      'Platform',
+    );
     await expect(
-      delivery.getByRole('link', { name: 'Platform', exact: true }),
-    ).toBeVisible();
-    await expect(
-      delivery.getByRole('link', { name: 'Web', exact: true }),
-    ).toBeVisible();
+      delivery.locator('.kairos-board-tile', { hasText: 'Web Delivery' }).getByRole('link'),
+    ).toHaveAttribute('href', '/boards/web-delivery');
     // All five seeded boards are still reachable as tiles.
     await expect(page.locator('.kairos-board-tile')).toHaveCount(5);
   });
@@ -96,7 +102,10 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
       section.getByRole('link', { name: 'Web', exact: true }),
     ).toHaveCount(0);
     await section.getByRole('link', { name: 'Platform', exact: true }).click();
-    await page.waitForURL(/\/teams\/platform/);
+    // KAIROS-T-0833: the name of a team opens its Board tab.
+    await page.waitForURL(/\/boards\/platform-delivery$/);
+    await openTeamTab(page, 'About');
+    await page.waitForURL(/\/teams\/platform$/);
   });
 
   // 4. Team detail: roster, board, stream — as a plain member --------------
@@ -107,17 +116,16 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     // KAIROS-T-0665: each member shows with the user name.
     await expect(members.getByText(/^alice @\S+$/)).toBeVisible();
     await expect(members.getByText(/^bob @\S+$/)).toBeVisible();
+    // The board of the team is the Board tab of the same page.
     await expect(
-      page.getByRole('link', { name: 'Platform Delivery', exact: true }),
+      page.locator('[data-testid="team-tabs"]').getByRole('tab', { name: 'Board', exact: true }),
     ).toBeVisible();
     await expect(page.getByText('Customer Portal')).toBeVisible();
   });
 
   // 5. The delivery board link lands on the board --------------------------
   await test.step('delivery board link opens the board', async () => {
-    await page
-      .getByRole('link', { name: 'Platform Delivery', exact: true })
-      .click();
+    await openTeamTab(page, 'Board');
     await page.waitForURL(/\/boards\/platform-delivery/);
     await expect(
       page.locator('section.kairos-board__column').first(),
@@ -158,8 +166,8 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
   //     affordances (drag disabled, no create) — and the item detail's
   //     move control (the T-0075 keyboard path) is gated the same way.
   await test.step('web-delivery offers bob no mutating affordances', async () => {
-    await navbar(page).getByRole('link', { name: 'Boards', exact: true }).click();
-    await page.waitForURL(/\/boards$/);
+    await navbar(page).getByRole('link', { name: 'All teams', exact: true }).click();
+    await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Web Delivery' }).click();
     await page.waitForURL(/\/boards\/web-delivery/);
     const firstCard = page.locator('article.kairos-card').first();
@@ -168,14 +176,13 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     await expect(
       page.getByRole('button', { name: 'New task', exact: true }),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'New document', exact: true }),
-    ).toHaveCount(0);
+    await expect(await boardMoreItem(page, 'New document')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     // The keyboard fallback is capability-gated exactly like the drag:
     // a web-delivery item's detail page offers bob no "Move to" control.
     // (Navigation via the short code — KAIROS-T-0076.)
-    await firstCard.locator('a.kairos-card__code').click();
+    await firstCard.locator('a.kairos-card__title').click();
     await page.waitForURL(/\/items\//);
     const boardPanel = page.locator('.cl-panel', {
       has: page.locator('.cl-panel__title', { hasText: 'Board' }),
@@ -188,23 +195,24 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
   // 6. /teams directory lists both seeded teams ----------------------------
   await test.step('teams directory lists both teams', async () => {
     await navbar(page)
-      .getByRole('link', { name: 'Teams', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
     await page.waitForURL(/\/teams$/);
     const tiles = page.locator('.kairos-board-tile');
-    await expect(tiles.filter({ hasText: 'Platform' })).toBeVisible();
-    await expect(tiles.filter({ hasText: 'Web' })).toBeVisible();
-    // KAIROS-T-0440: the strategy and the initiative board have their own
-    // teams too; other specs may add teams, so the count is not fixed.
-    await expect(tiles.filter({ hasText: 'initiative-initiatives' })).toBeVisible();
-    await expect(tiles.filter({ hasText: 'strategy-strategy' })).toBeVisible();
+    await expect(tiles.filter({ hasText: 'Platform Delivery' })).toBeVisible();
+    await expect(tiles.filter({ hasText: 'Web Delivery' })).toBeVisible();
+    // KAIROS-T-0832: the directory has the strategy and the initiative
+    // boards, and no entry for the team of each of them.
+    await expect(tiles.filter({ hasText: 'Initiatives' }).first()).toBeVisible();
+    await expect(tiles.filter({ hasText: 'Strategy' }).first()).toBeVisible();
+    await expect(tiles.filter({ hasText: 'initiative-initiatives' })).toHaveCount(0);
+    await expect(tiles.filter({ hasText: 'strategy-strategy' })).toHaveCount(0);
   });
 
   // 7. Activity: the server filters by the members of the team ------------
   await test.step('the activity filter by team is a filter of the server', async () => {
-    await navbar(page)
-      .getByRole('link', { name: 'Activity', exact: true })
-      .click();
+    // KAIROS-T-0831: Activity is in the user menu.
+    await (await userMenuItem(page, 'Activity')).click();
     await page.waitForURL(/\/activity$/);
 
     // The page gives the meaning of the filter before the person uses it.
@@ -278,9 +286,7 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
   // 8. Logout then reload must NOT silently sign back in (KAIROS-T-0071:
   //    logout removes the stored refresh token) ----------------------------
   await test.step('logout, then reload stays logged out', async () => {
-    await page.locator('.cl-appshell__header')
-      .getByRole('button', { name: 'Log out' })
-      .click();
+    await logOut(page);
     await page.waitForURL(/\/login/);
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
 

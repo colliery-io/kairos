@@ -88,7 +88,7 @@ test('item teams: pills, the team filter, and the picker', async ({ page, browse
   await expect(card(watcher, title)).toBeVisible();
 
   await test.step('the picker sets a team by hand, and the card changes live', async () => {
-    await card(page, title).locator('a.kairos-card__code').click();
+    await card(page, title).locator('a.kairos-card__title').click();
     await page.waitForURL(/\/items\//);
     const panel = page.getByTestId('item-teams');
     await expect(panel).toContainText('No team');

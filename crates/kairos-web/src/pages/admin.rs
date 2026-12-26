@@ -131,21 +131,10 @@ fn NotAdminGate(role: String) -> impl IntoView {
     }
 }
 
-/// The left-nav "Admin" entry, rendered only when whoami says the caller
-/// is an org admin (route-level gating is [`AdminPage`]'s gate panel).
-/// Markup matches `app.rs`'s `NavLink` so styling/active state stay uniform.
-#[component]
-pub fn AdminNavLink() -> impl IntoView {
-    let whoami = crate::app::use_whoami();
-    view! {
-        {move || match whoami.get() {
-            Some(Ok(me)) if gating::can_access(&me) => view! {
-                <crate::app::NavLink href="/admin" label="Admin"/>
-            }.into_any(),
-            // Loading, error, or no admin access: no admin nav entry.
-            _ => ().into_any(),
-        }}
-    }
+/// True when the person can open the admin area: the user menu shows
+/// "Admin" only then (route-level gating is [`AdminPage`]'s gate panel).
+pub(crate) fn can_access_admin(me: &crate::api::Whoami) -> bool {
+    gating::can_access(me)
 }
 
 /// The section tabs of the admin area: Aurora route `Tabs`

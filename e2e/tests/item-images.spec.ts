@@ -21,6 +21,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, readEachPage } from '../helpers/api';
+import { editItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -128,7 +129,8 @@ test('the editor of a task takes a pasted or dropped image', async ({ page }) =>
   await login(page);
   await page.goto(`/items/${code}`);
   const editor = page.locator('.kairos-editor');
-  await editor.getByRole('button', { name: 'Edit', exact: true }).click();
+  // KAIROS-T-0836: the content reads as a page until Edit of the header.
+  await editItem(page);
   await expect(textarea(page)).toHaveValue('Before  after');
 
   await test.step('the editor says that it takes an image', async () => {
@@ -238,6 +240,8 @@ test('the editor of a task takes a pasted or dropped image', async ({ page }) =>
 
   await test.step('the editor of a note takes no image', async () => {
     const before = uploads;
+    // KAIROS-T-0836: the note field opens from the header.
+    await page.locator('[data-testid="note-open"] button').click();
     const taken = await send(page, '#kairos-note-text', {
       kind: 'paste',
       file: { name: 'shot.png', type: 'image/png', base64: PNG },
@@ -254,7 +258,7 @@ test('the editor of a task takes a pasted or dropped image', async ({ page }) =>
     };
     const openEditor = async (itemCode: string) => {
       await page.goto(`/items/${itemCode}`);
-      await page.locator('.kairos-editor').getByRole('button', { name: 'Edit', exact: true }).click();
+      await editItem(page);
       await expect(textarea(page)).toBeVisible();
     };
 

@@ -2,11 +2,12 @@
 // (COLLIERY-I-0663):
 //
 //   1. `?person=<user name>` opens the stop of alice: her claimed task is in
-//      the Active column of the Tasks lane;
-//   2. the round has a stop for each person of the team and ends with
-//      Unclaimed; `?stop=unclaimed` shows a Todo task that no one claims,
-//      and Next is off at the last stop;
+//      the list of her tasks;
+//   2. KAIROS-T-0838 (KAIROS-A-0093): the round has a stop for each person
+//      of the team and no Unclaimed stop; a stop shows the Active and the
+//      Blocked work only, with no columns; Next is off at the last stop;
 //   3. Previous goes back to a person; Reshuffle goes to the first person;
+//      an old link to the Unclaimed stop opens the first person;
 //   4. KAIROS-T-0724: the team page and the delivery board have a
 //      "Stand-up" button that opens the stand-up of the team;
 //   5. KAIROS-T-0725: a link with the team id goes to the slug and keeps
@@ -18,6 +19,7 @@
 import { test, expect } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, readEachPage } from '../helpers/api';
+import { openTeamTab } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -40,7 +42,7 @@ async function task(token: string, boardId: string, title: string, path: string[
   return code;
 }
 
-test('the stand-up goes around the team and ends with the unclaimed tasks', async ({ page }) => {
+test('the stand-up goes around the team, one person at a time', async ({ page }) => {
   const alice = await mintToken();
   const bob = await mintToken({ email: 'bob@kairos.test', password: 'bob-password' });
   const board = await loadBoard(GUI, alice, (b) => b.slug === 'platform-delivery');
@@ -74,32 +76,39 @@ test('the stand-up goes around the team and ends with the unclaimed tasks', asyn
       { timeout: 30_000 },
     );
     await expect(
-      page.locator(`[data-testid="standup-tasks"] [data-column="active"] [data-code="${mine}"]`),
+      page.locator(`[data-testid="standup-tasks"] [data-code="${mine}"]`),
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="standup-current"]')).toContainText(me.display_name);
     await page.screenshot({ path: 'test-results/standup-person.png', fullPage: true });
   });
 
-  await test.step('the round ends with Unclaimed', async () => {
+  // KAIROS-T-0838 (KAIROS-A-0093): the round has each person and no
+  // Unclaimed stop, and a stop shows the Active and the Blocked work only.
+  await test.step('the round has each person, and no Unclaimed stop', async () => {
     const stops = page.locator('[data-testid="standup-stop"]');
-    await expect(stops).toHaveCount(standup.people.length + 1);
-    await expect(stops.last()).toContainText('Unclaimed');
+    await expect(stops).toHaveCount(standup.people.length);
+    await expect(stops.filter({ hasText: 'Unclaimed' })).toHaveCount(0);
+    // A stop has no columns, and no Todo item: the task that bob left in
+    // Todo with no claim is on no stop.
+    await expect(page.locator('[data-testid="standup-work"] [data-column]')).toHaveCount(0);
+    await expect(page.locator(`[data-testid="standup"] [data-code="${open}"]`)).toHaveCount(0);
     await stops.last().click();
-    await expect(page).toHaveURL(/stop=unclaimed/);
-    await expect(
-      page.locator(`[data-testid="standup-unclaimed-tasks"] [data-column="todo"] [data-code="${open}"]`),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(`[data-testid="standup-unclaimed"] [data-code="${mine}"]`)).toHaveCount(0);
+    await expect(page).toHaveURL(/person=/);
+    await expect(page.locator('[data-testid="standup-person"]')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
-    await page.screenshot({ path: 'test-results/standup-unclaimed.png', fullPage: true });
+    await expect(page.locator(`[data-testid="standup"] [data-code="${open}"]`)).toHaveCount(0);
   });
 
   await test.step('Previous and Reshuffle go to a person', async () => {
-    await page.getByRole('link', { name: 'Previous' }).click();
-    await expect(page).toHaveURL(/person=/);
-    await expect(page.locator('[data-testid="standup-person"]')).toBeVisible({ timeout: 30_000 });
+    if (standup.people.length > 1) {
+      await page.getByRole('link', { name: 'Previous', exact: true }).click();
+      await expect(page).toHaveURL(/person=/);
+      await expect(page.locator('[data-testid="standup-person"]')).toBeVisible({ timeout: 30_000 });
+    }
+    // An old link to the Unclaimed stop opens the first person.
     await page.goto(`/teams/${team.slug}/standup?stop=unclaimed`);
-    await expect(page.locator('[data-testid="standup-unclaimed"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-testid="standup-person"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-testid="standup-unclaimed"]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Reshuffle' }).click();
     await expect(page).toHaveURL(/person=/);
     await expect(page.locator('[data-testid="standup-current"]')).not.toContainText('Unclaimed');
@@ -107,11 +116,11 @@ test('the stand-up goes around the team and ends with the unclaimed tasks', asyn
 
   await test.step('the team page and the delivery board open the stand-up', async () => {
     await page.goto(`/teams/${team.slug}`);
-    await page.getByRole('link', { name: 'Stand-up' }).click();
+    await openTeamTab(page, 'Stand-up');
     await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup`));
     await expect(page.locator('[data-testid="standup"]')).toBeVisible({ timeout: 30_000 });
     await page.goto(`/boards/${board.slug ?? 'platform-delivery'}`);
-    await page.getByRole('link', { name: 'Stand-up' }).click();
+    await openTeamTab(page, 'Stand-up');
     // KAIROS-T-0725: the board has only the team id; the page goes to the slug.
     await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup$`), { timeout: 30_000 });
     await expect(page.locator('[data-testid="standup-current"]')).toBeVisible({ timeout: 30_000 });
@@ -128,16 +137,20 @@ test('the stand-up goes around the team and ends with the unclaimed tasks', asyn
   });
 
   await test.step('a link with the team id keeps the stop and goes to the slug', async () => {
-    await page.goto(`/teams/${team.id}/standup?stop=unclaimed`);
-    await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup\\?stop=unclaimed$`), {
+    const person = encodeURIComponent(me.user_name);
+    await page.goto(`/teams/${team.id}/standup?person=${person}`);
+    await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/standup\\?person=`), {
       timeout: 30_000,
     });
-    await expect(page.locator('[data-testid="standup-unclaimed"]')).toBeVisible();
+    await expect(page.locator('[data-testid="standup-person"]')).toHaveAttribute(
+      'data-person',
+      me.user_name,
+    );
   });
 });
 
-// KAIROS-T-0744: a new team with alice and no task. Her stop says that she
-// has no work in the team, and the Unclaimed stop says that no task waits.
+// KAIROS-T-0744: a new team with alice and no task. Her stop says that
+// nothing is Active. KAIROS-T-0838: the round has her stop only.
 test('the stand-up of a team with no work shows the empty stops', async ({ page }) => {
   const alice = await mintToken();
   const run = Date.now().toString(36);
@@ -159,15 +172,9 @@ test('the stand-up of a team with no work shows the empty stops', async ({ page 
 
     const round = page.locator('[data-testid="standup-round"]');
     await expect(round).toBeVisible({ timeout: 30_000 });
-    await expect(round.locator('[data-testid="standup-stop"]')).toHaveCount(2);
+    await expect(round.locator('[data-testid="standup-stop"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="standup-person-empty"]')).toContainText(
-      'has no work in this team now.',
-    );
-
-    await page.goto(`/teams/${team.slug}/standup?stop=unclaimed`);
-    await expect(page.locator('[data-testid="standup-unclaimed-empty"]')).toContainText(
-      'Each Todo and Blocked task of this team has a claim.',
-      { timeout: 30_000 },
+      'Nothing Active.',
     );
 
     // The activity feed has the new team: an entry that is not about an

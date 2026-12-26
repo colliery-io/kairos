@@ -99,7 +99,7 @@ pub fn MetadataPanel(
     }
 
     view! {
-        <Panel title="Metadata" caption="typed fields">
+        <Panel title="Metadata">
             {move || match data.get() {
                 None => view! { <Loading label="Loading metadata…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),

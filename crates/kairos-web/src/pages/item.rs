@@ -50,6 +50,7 @@ mod metadata;
 mod notes;
 mod owner;
 mod picker;
+pub(crate) mod rail;
 mod relations;
 mod sections;
 mod state;
@@ -57,8 +58,8 @@ mod teams;
 mod watch;
 
 use aurora_dark::components::{
-    Alert, Anchor, Button, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Select,
-    Stack, Switch, Text,
+    Alert, Anchor, Button, Empty, ErrorState, Group, Loading, Menu, MenuDivider, MenuItem,
+    PageHeader, Panel, Pill, Select, Stack, Switch, Text,
 };
 use aurora_dark::data::{RelativeTime, Segment, SegmentedBar};
 use aurora_dark::frame::{TabItem, Tabs, use_toaster};
@@ -87,6 +88,7 @@ use metadata::MetadataPanel;
 use notes::NotesPanel;
 use owner::{ImpactsPanel, OwnerBoardPanel};
 use picker::{Picker, load_on_open, picker_state};
+use rail::{FactList, FactSource, RailSection};
 use state::StatePanel;
 use teams::TeamsPanel;
 use watch::WatchPanel;
@@ -260,6 +262,10 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
     // Page-level transient notice (COLLIERY-T-1836: an Aurora toast).
     let toaster = use_toaster();
     let create_open = RwSignal::new(false);
+    // KAIROS-T-0835: the header has the Edit and the "Add note" buttons.
+    // The page holds the two states, and the editor and the notes read them.
+    let editing = RwSignal::new(false);
+    let note_open = RwSignal::new(false);
     let delete_open = RwSignal::new(false);
     let cancel_open = RwSignal::new(false);
     let purge_open = RwSignal::new(false);
@@ -575,6 +581,45 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
     let may_link = link_power(may_edit);
     let edit_reason = Signal::derive(move || edit.with(access::EditAccess::reason));
 
+    // KAIROS-T-0837: the facts of the rail, from what the page knows.
+    rail::provide_rail();
+    let created_by_rail = StoredValue::new(created_by.clone());
+    // The State section shows for a task that has a state.
+    let has_state = Memo::new(move |_| state.with(Option::is_some));
+    let item_facts = Signal::derive(move || {
+        let place = match board.get() {
+            Some(Ok(Some(board))) => {
+                let column = column_id.with(|id| {
+                    id.as_ref().and_then(|id| {
+                        board
+                            .columns
+                            .iter()
+                            .find(|column| &column.id == id)
+                            .map(|column| column.name.clone())
+                    })
+                });
+                Some(match column {
+                    Some(column) => format!("{} / {column}", board.name),
+                    None => board.name,
+                })
+            }
+            _ => None,
+        };
+        rail::facts(
+            family,
+            &FactSource {
+                place,
+                claim: claim.get(),
+                state: state.get(),
+                repository: repository.get(),
+                work_class: work_class.get(),
+                owner: owner.get(),
+                complexity: complexity.get(),
+                lifecycle: lifecycle.get(),
+            },
+        )
+    });
+
     view! {
         {move || view! { <PageHeader title=title.get() sub=family.label()/> }}
         {move || cancellation.get().map(|mark| view! { <CancelledBanner mark/> })}
@@ -598,6 +643,8 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 // The short code renders as its own element with a
                 // copy-link button (KAIROS-T-0076), not folded into the
                 // subtitle string.
+                // KAIROS-T-0829: the flight level of the item.
+                <super::level_mark::LevelMark family/>
                 <Text mono=true dimmed=true size="sm">{code.get_value()}</Text>
                 <copy_link::CopyLinkButton code=code.get_value()/>
                 <Pill color=token::ICE>{move || format!("v{}", version.get())}</Pill>
@@ -619,72 +666,101 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 {move || view! { <sections::SectionsBadge check=section_check.get()/> }}
                 {move || view! { <TypeFacts item=current.get()/> }}
             </Group>
+            // KAIROS-T-0835 (KAIROS-D-0024): one primary action, the move
+            // forward. Edit and "Add note" are beside it. The rare and the
+            // dangerous actions are in the More menu.
             <Group gap="sm">
-                {move || site_href.get_value().filter(|_| !archived.get()).map(|href| view! {
-                    <Anchor href=href attr:rel="external" attr:data-testid="open-in-site">
-                        "Open in site"
-                    </Anchor>
-                })}
-                <Anchor href=history_href>"History"</Anchor>
                 // Archived work is read-only server-side (every write path
-                // resolves live-only), so the write affordances are
-                // DISABLED with the reason next to them rather than
-                // removed — a missing button reads as a broken page, and a
-                // live one that 404s reads as a bug.
+                // resolves live-only): the page says why the write actions
+                // are off.
                 {move || archived.get().then(|| view! {
                     <Text size="xs" dimmed=true>"read-only while put away"</Text>
                 })}
-                {family.is_workflow().then(|| view! {
-                    <Button variant="default" size="xs" disabled=archived
-                        on_click=Callback::new(move |_| create_open.set(true))>
-                        "New document"
-                    </Button>
+                <PrimaryMove family code=code.get_value() board column_id archived on_moved/>
+                {move || (!edit_read_only.get() && !editing.get()).then(|| view! {
+                    <span data-testid="item-edit">
+                        <Button variant="default" size="xs"
+                            on_click=Callback::new(move |_| editing.set(true))>
+                            "Edit"
+                        </Button>
+                    </span>
                 })}
-                // KAIROS-T-0362: a task can be cancelled (not when it is
-                // done) and deleted for good. KAIROS-T-0570: the delete is
-                // for an archived task, and needs `purge` on the board.
-                {move || (task_powers.get().cancel && !archived.get() && !cancelled.get()).then(|| view! {
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| cancel_open.set(true))>
-                        "Cancel task"
-                    </Button>
+                {move || (!edit_read_only.get() && !note_open.get()).then(|| view! {
+                    <span data-testid="note-open">
+                        <Button variant="default" size="xs"
+                            on_click=Callback::new(move |_| {
+                                note_open.set(true);
+                                // The field is under the content: bring it
+                                // into view when it is on the page.
+                                request_animation_frame(move || {
+                                    if let Some(field) = document().get_element_by_id("kairos-note-text") {
+                                        field.scroll_into_view();
+                                    }
+                                });
+                            })>
+                            "Add note"
+                        </Button>
+                    </span>
                 })}
-                // KAIROS-T-0774: a task goes back one column after a false
-                // start: its claimant, or a board manager.
-                {move || (task_powers.get().back.is_some() && !archived.get()).then(|| view! {
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| back_open.set(true))>
-                        {format!("Move back to {}", back_to.get().unwrap_or_default())}
-                    </Button>
-                })}
-                // KAIROS-T-0775: an initiative goes back one column; its
-                // Todo and Active tasks go to Backlog (a modal warns first).
-                {move || (initiative_back_to.get().is_some() && !archived.get()).then(|| view! {
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| initiative_back_open.set(true))>
-                        {format!("Move back to {}", initiative_back_to.get().unwrap_or_default())}
-                    </Button>
-                })}
-                // KAIROS-T-0648: a done task (completed or cancelled) can
-                // be reopened.
-                {move || (task_powers.get().reopen && !archived.get()).then(|| view! {
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| reopen_open.set(true))>
-                        "Reopen"
-                    </Button>
-                })}
-                {move || can_archive.get().then(|| view! {
-                    <Button variant="default" size="xs" disabled=archived
-                        on_click=Callback::new(move |_| delete_open.set(true))>
-                        "Archive"
-                    </Button>
-                })}
-                {move || (task_powers.get().purge && archived.get()).then(|| view! {
-                    <Button variant="default" size="xs" bad=true
-                        on_click=Callback::new(move |_| purge_open.set(true))>
-                        "Delete"
-                    </Button>
-                })}
+                <span data-testid="item-more">
+                    <Menu label="More" align="end">
+                        <MenuItem href=history_href.clone()>"History"</MenuItem>
+                        {move || site_href.get_value().filter(|_| !archived.get()).map(|href| view! {
+                            <MenuItem href=href attr:rel="external" attr:data-testid="open-in-site">
+                                "Open in site"
+                            </MenuItem>
+                        })}
+                        {family.is_workflow().then(|| view! {
+                            <MenuItem disabled=archived
+                                on_click=Callback::new(move |_| create_open.set(true))>
+                                "New document"
+                            </MenuItem>
+                        })}
+                        // KAIROS-T-0774: a task goes back one column after a
+                        // false start: its claimant, or a board manager.
+                        {move || (task_powers.get().back.is_some() && !archived.get()).then(|| view! {
+                            <MenuItem on_click=Callback::new(move |_| back_open.set(true))>
+                                {format!("Move back to {}", back_to.get().unwrap_or_default())}
+                            </MenuItem>
+                        })}
+                        // KAIROS-T-0775: an initiative goes back one column;
+                        // its Todo and Active tasks go to Backlog (a modal
+                        // warns first).
+                        {move || (initiative_back_to.get().is_some() && !archived.get()).then(|| view! {
+                            <MenuItem on_click=Callback::new(move |_| initiative_back_open.set(true))>
+                                {format!("Move back to {}", initiative_back_to.get().unwrap_or_default())}
+                            </MenuItem>
+                        })}
+                        // KAIROS-T-0648: a done task (completed or cancelled)
+                        // can be reopened.
+                        {move || (task_powers.get().reopen && !archived.get()).then(|| view! {
+                            <MenuItem on_click=Callback::new(move |_| reopen_open.set(true))>
+                                "Reopen"
+                            </MenuItem>
+                        })}
+                        <MenuDivider/>
+                        // KAIROS-T-0362: a task can be cancelled (not when it
+                        // is done) and deleted for good. KAIROS-T-0570: the
+                        // delete is for an archived task, and needs `purge`
+                        // on the board.
+                        {move || (task_powers.get().cancel && !archived.get() && !cancelled.get()).then(|| view! {
+                            <MenuItem danger=true on_click=Callback::new(move |_| cancel_open.set(true))>
+                                "Cancel task"
+                            </MenuItem>
+                        })}
+                        {move || can_archive.get().then(|| view! {
+                            <MenuItem danger=true disabled=archived
+                                on_click=Callback::new(move |_| delete_open.set(true))>
+                                "Archive"
+                            </MenuItem>
+                        })}
+                        {move || (task_powers.get().purge && archived.get()).then(|| view! {
+                            <MenuItem danger=true on_click=Callback::new(move |_| purge_open.set(true))>
+                                "Delete"
+                            </MenuItem>
+                        })}
+                    </Menu>
+                </span>
             </Group>
         </Group>
         // KAIROS-T-0578: a change on the server that the page does not
@@ -720,6 +796,7 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                     server
                     on_saved
                     terms
+                    editing
                 />
                 // KAIROS-T-0630: the notes are not part of the content.
                 // KAIROS-T-0579: add a note, its anchor, promote it.
@@ -731,65 +808,102 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                     read_only_reason=edit_reason
                     on_changed=refresh
                     terms
+                    note_open
                 />
             </Stack>
-            <Stack gap="sm">
+            // KAIROS-T-0837 (KAIROS-D-0024): the rail is a list of the facts
+            // of the item, then one closed section for each thing that the
+            // person can change. A click on a fact opens its section.
+            <div class="kairos-rail" data-testid="item-rail">
+                <FactList facts=item_facts/>
                 // COLLIERY-T-0269: the board of a document is its owner,
                 // and not a placement. The document has no column, no
-                // lane and no transition, so it gets a panel of its own.
+                // lane and no transition, so it gets a section of its own.
                 {if family == Family::Document {
                     view! {
-                        <OwnerBoardPanel code=code.get_value() board archived on_moved/>
+                        <RailSection key="board" title="Owner board">
+                            <OwnerBoardPanel code=code.get_value() board archived on_moved/>
+                        </RailSection>
                     }.into_any()
                 } else {
                     view! {
-                        <BoardPanel family code=code.get_value() board column_id work_class
-                            repository complexity edit_read_only created_by=created_by.clone()
-                            archived on_moved/>
+                        <RailSection key="board" title="Board">
+                            <BoardPanel family code=code.get_value() board column_id work_class
+                                repository complexity edit_read_only created_by=created_by_rail.get_value()
+                                archived on_moved/>
+                        </RailSection>
                     }.into_any()
                 }}
                 // KAIROS-T-0369: the claim of a task, with Hand off and
                 // Release.
                 {(family == Family::Task).then(|| view! {
-                    <ClaimPanel code=code.get_value() claim board column_id archived on_moved/>
+                    <RailSection key="claim" title="Claim">
+                        <ClaimPanel code=code.get_value() claim board column_id archived on_moved/>
+                    </RailSection>
                 })}
-                // KAIROS-T-0506: the live state of a task.
-                {move || (family == Family::Task).then(|| view! {
-                    <StatePanel state=state.get()/>
+                // KAIROS-T-0506: the live state of a task. Its fields are
+                // facts of the list; the section has who wrote them.
+                {move || (family == Family::Task && has_state.get()).then(|| view! {
+                    <RailSection key="state" title="State">
+                        {move || view! { <StatePanel state=state.get()/> }}
+                    </RailSection>
                 })}
                 // KAIROS-T-0736: the watch of the signed-in person.
-                <WatchPanel code=code.get_value() archived/>
+                <RailSection key="watch" title="Watch">
+                    <WatchPanel code=code.get_value() archived/>
+                </RailSection>
                 {matches!(family, Family::Document | Family::Adr).then(|| view! {
-                    <ImpactsPanel family code=code.get_value() impacts board
-                        created_by=created_by.clone() archived on_moved/>
+                    <RailSection key="impacts" title="Impacts">
+                        <ImpactsPanel family code=code.get_value() impacts board
+                            created_by=created_by_rail.get_value() archived on_moved/>
+                    </RailSection>
                 })}
                 // KAIROS-T-0411: the owner of a strategy or an initiative,
                 // with Claim, Hand off and Clear.
                 {matches!(family, Family::Strategy | Family::Initiative).then(|| view! {
-                    <OwnerPanel family code=code.get_value() owner board archived on_moved/>
+                    <RailSection key="owner" title="Owner">
+                        <OwnerPanel family code=code.get_value() owner board archived on_moved/>
+                    </RailSection>
                 })}
                 // KAIROS-T-0322: the teams of an initiative or a strategy.
                 {matches!(family, Family::Strategy | Family::Initiative).then(|| view! {
-                    <TeamsPanel family code=code.get_value() board
-                        created_by=created_by.clone() archived/>
+                    <RailSection key="teams" title="Teams">
+                        <TeamsPanel family code=code.get_value() board
+                            created_by=created_by_rail.get_value() archived/>
+                    </RailSection>
                 })}
-                {move || lifecycle.get().map(|current| view! {
-                    <LifecyclePanel code=code.get_value() current archived=archived.get()
-                        on_moved/>
+                {(family == Family::Document).then(|| view! {
+                    <RailSection key="lifecycle" title="Lifecycle">
+                        {move || lifecycle.get().map(|current| view! {
+                            <LifecyclePanel code=code.get_value() current archived=archived.get()
+                                on_moved/>
+                        })}
+                    </RailSection>
                 })}
-                <MetadataPanel family code=code.get_value() read_only=edit_read_only
-                    read_only_reason=edit_reason reload=metadata_reload seen=metadata_seen/>
-                // KAIROS-T-0508: the URIs that the item names, with a label.
-                <ExternalRefsPanel family code=code.get_value() board
-                    created_by=created_by.clone() archived/>
+                // The work in a forge and the links that an agent proposes
+                // show only when there is something: they are not closed.
                 <DevelopmentPanel family code=code.get_value() reload=links_reload/>
                 <EdgeProposalsPanel code=code.get_value()/>
                 // KAIROS-T-0195: below the agent-made suggestions, because this
                 // is the same idea from the other direction — one you were
                 // handed, one you asked for.
-                <RelatedWorkPanel code=code.get_value()/>
-                <RelationshipsPanel family code=code.get_value() may_link archived/>
-            </Stack>
+                <RailSection key="related" title="Find related work">
+                    <RelatedWorkPanel code=code.get_value()/>
+                </RailSection>
+                // The things to add: one line, while they are closed.
+                <RailSection key="relationships" title="Relationships" inline=true>
+                    <RelationshipsPanel family code=code.get_value() may_link archived/>
+                </RailSection>
+                <RailSection key="metadata" title="Metadata" inline=true>
+                    <MetadataPanel family code=code.get_value() read_only=edit_read_only
+                        read_only_reason=edit_reason reload=metadata_reload seen=metadata_seen/>
+                </RailSection>
+                // KAIROS-T-0508: the URIs that the item names, with a label.
+                <RailSection key="references" title="References" inline=true>
+                    <ExternalRefsPanel family code=code.get_value() board
+                        created_by=created_by_rail.get_value() archived/>
+                </RailSection>
+            </div>
         </div>
         <CreateDocumentDialog parent_code=code.get_value() open=create_open/>
         // The dialogs name the title: they mount again when it changes.
@@ -1330,7 +1444,7 @@ fn LifecyclePanel(
         });
     });
     view! {
-        <Panel title="Lifecycle" caption="editorial state — not board status">
+        <Panel title="Lifecycle">
             <Stack gap="sm">
                 <Group align="end" gap="sm">
                     <Select label="State" value=value
@@ -1503,7 +1617,7 @@ fn BoardPanel(
     let code = StoredValue::new(code);
     let created_by = StoredValue::new(created_by);
     view! {
-        <Panel title="Board" caption="placement">
+        <Panel title="Board">
             {move || match board.get() {
                 None => view! { <Loading label="Loading board…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
@@ -2042,6 +2156,160 @@ fn MoveBoardControl(
     }
 }
 
+/// The moves from a column, for the header of the page (KAIROS-T-0835):
+/// the next column first, then the other columns that the board allows,
+/// each as `(column id, name)`. The next column is the nearest column
+/// after `from` in the order of the board that is not a place to wait (a
+/// column that keeps claims, such as Blocked); with none, the nearest
+/// column after `from`. A column that was removed is not a target. Pure,
+/// host-tested.
+type ColumnMove = (String, String);
+fn moves_from(board: &api::BoardInfo, from: &str) -> (Option<ColumnMove>, Vec<ColumnMove>) {
+    // The order of the board: by position, and by the order of the answer
+    // for columns with the same position.
+    let mut columns: Vec<&api::BoardColumnInfo> = board.columns.iter().collect();
+    columns.sort_by_key(|column| column.position);
+    let index_of = |id: &str| columns.iter().position(|column| column.id == id);
+    let Some(from_index) = index_of(from) else {
+        return (None, Vec::new());
+    };
+    let mut targets: Vec<(usize, ColumnMove)> = board
+        .transitions
+        .iter()
+        .filter(|transition| transition.from_column_id == from)
+        .filter_map(|transition| {
+            let index = index_of(&transition.to_column_id)?;
+            let column = columns[index];
+            column
+                .removed_at
+                .is_none()
+                .then(|| (index, (column.id.clone(), column.name.clone())))
+        })
+        .collect();
+    targets.sort_by_key(|(index, _)| *index);
+    targets.dedup_by(|a, b| a.0 == b.0);
+    let waits = |index: usize| columns[index].keeps_claims;
+    let next = targets
+        .iter()
+        .position(|(index, _)| *index > from_index && !waits(*index))
+        .or_else(|| targets.iter().position(|(index, _)| *index > from_index))
+        .map(|at| targets.remove(at).1);
+    (
+        next,
+        targets.into_iter().map(|(_, target)| target).collect(),
+    )
+}
+
+/// The primary action of the page (KAIROS-T-0835, KAIROS-D-0024): one
+/// filled button moves the item to its next column, and a menu beside it
+/// holds the other moves. It shows for a person who can move items on the
+/// board, as the drag on the board does. A document has no column, and an
+/// archived item does not move.
+#[component]
+fn PrimaryMove(
+    family: Family,
+    #[prop(into)] code: String,
+    board: LocalResource<Result<Option<api::BoardInfo>, ApiError>>,
+    #[prop(into)] column_id: Signal<Option<String>>,
+    #[prop(into)] archived: Signal<bool>,
+    on_moved: Callback<String>,
+) -> impl IntoView {
+    let code = StoredValue::new(code);
+    move || {
+        let board = board.get().and_then(Result::ok).flatten()?;
+        let from = column_id.get()?;
+        if archived.get() {
+            return None;
+        }
+        Some(view! {
+            <PrimaryMoveButtons family code=code.get_value() board from on_moved/>
+        })
+    }
+}
+
+#[component]
+fn PrimaryMoveButtons(
+    family: Family,
+    code: String,
+    board: api::BoardInfo,
+    from: String,
+    on_moved: Callback<String>,
+) -> impl IntoView {
+    let auth = use_auth();
+    let toaster = use_toaster();
+    let kind = match family {
+        Family::Strategy => Some(boards::data::EntityKind::Strategy),
+        Family::Initiative => Some(boards::data::EntityKind::Initiative),
+        Family::Task => Some(boards::data::EntityKind::Task),
+        Family::Adr => Some(boards::data::EntityKind::Adr),
+        Family::Document => None,
+    };
+    let (next, others) = moves_from(&board, &from);
+    let (Some(kind), true) = (kind, next.is_some() || !others.is_empty()) else {
+        return ().into_any();
+    };
+    let can_move = board_power(board.slug.clone(), board.team_id.clone(), None, |powers| {
+        powers.transition
+    });
+    let code = StoredValue::new(code);
+    let busy = RwSignal::new(false);
+    let go = Callback::new(move |(to_column_id, column_name): ColumnMove| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        leptos::task::spawn_local(async move {
+            match boards::data::transition(auth, kind, &code.get_value(), &to_column_id).await {
+                // Success reads the item. The column changes, so these
+                // buttons mount again: no busy reset.
+                Ok(()) => on_moved.run(format!("Moved to {column_name}.")),
+                Err(e) => {
+                    toaster.error(format!(
+                        "Kairos did not move the item. {}",
+                        api::error_text(&e)
+                    ));
+                    let _ = busy.try_set(false);
+                }
+            }
+        });
+    });
+    let has_next = next.is_some();
+    let others = StoredValue::new(others);
+    view! {
+        {move || can_move.get().then(|| {
+            let next = next.clone();
+            view! {
+                <span class="kairos-item__primary" data-testid="item-primary-move">
+                    <Group gap="xs">
+                        {next.map(|target| {
+                            let label = format!("Move to {}", target.1);
+                            view! {
+                                <Button size="xs" loading=busy loading_label="Moving…"
+                                    on_click=Callback::new(move |_| go.run(target.clone()))>
+                                    {label}
+                                </Button>
+                            }
+                        })}
+                        {others.with_value(|others| !others.is_empty()).then(|| view! {
+                            <Menu label=if has_next { "Other moves" } else { "Move to" } align="end">
+                                {others.get_value().into_iter().map(|target| {
+                                    let label = target.1.clone();
+                                    view! {
+                                        <MenuItem on_click=Callback::new(move |_| go.run(target.clone()))>
+                                            {label}
+                                        </MenuItem>
+                                    }
+                                }).collect_view()}
+                            </Menu>
+                        })}
+                    </Group>
+                </span>
+            }
+        })}
+    }
+    .into_any()
+}
+
 /// The keyboard-accessible transition path (KAIROS-T-0075) plus the lane
 /// control (KAIROS-T-0077): cards are drag-only, so moving an item — or
 /// switching a task's Planned/Support lane — without a pointer happens
@@ -2354,7 +2622,7 @@ fn RelatedWorkPanel(#[prop(into)] code: String) -> impl IntoView {
     });
 
     view! {
-        <Panel title="Possibly related" caption="ask what else touches this work">
+        <Panel title="Possibly related">
             <Stack gap="sm">
                 <Show
                     when=move || asked.get()
@@ -2481,7 +2749,7 @@ fn RelationshipsPanel(
     let writes = move || may_link.get() && !archived.get();
 
     view! {
-        <Panel title="Relationships" caption="summary">
+        <Panel title="Relationships">
             {move || match relationships.get() {
                 None => view! { <Loading label="Loading relationships…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
@@ -2759,6 +3027,68 @@ fn RelationshipGroupView(
 
 #[cfg(test)]
 mod tests {
+    /// KAIROS-T-0835: the primary move is the nearest column after the
+    /// column of the item; the other moves are in the order of the board;
+    /// a removed column is not a target.
+    #[test]
+    fn the_next_column_is_the_primary_move() {
+        let board: super::api::BoardInfo = serde_json::from_value(serde_json::json!({
+            "name": "Web", "slug": "web",
+            "columns": [
+                {"id": "backlog", "name": "Backlog"},
+                {"id": "todo", "name": "Todo"},
+                {"id": "blocked", "name": "Blocked", "keeps_claims": true},
+                {"id": "active", "name": "Active"},
+                {"id": "old", "name": "Old", "removed_at": "2026-09-23T11:00:00Z"},
+                {"id": "done", "name": "Completed"}
+            ],
+            "transitions": [
+                {"from_column_id": "todo", "to_column_id": "active"},
+                {"from_column_id": "todo", "to_column_id": "backlog"},
+                {"from_column_id": "todo", "to_column_id": "blocked"},
+                {"from_column_id": "todo", "to_column_id": "old"},
+                {"from_column_id": "backlog", "to_column_id": "blocked"},
+                {"from_column_id": "done", "to_column_id": "active"}
+            ]
+        }))
+        .expect("the board mirror decodes");
+        let name = |target: &(String, String)| target.1.clone();
+        let (next, others) = super::moves_from(&board, "todo");
+        // Blocked is a place to wait: Active is the next step.
+        assert_eq!(next.as_ref().map(name).as_deref(), Some("Active"));
+        assert_eq!(
+            others.iter().map(name).collect::<Vec<_>>(),
+            vec!["Backlog", "Blocked"]
+        );
+        // With only a place to wait after the column, it is the next move.
+        let (next, others) = super::moves_from(&board, "backlog");
+        assert_eq!(next.as_ref().map(name).as_deref(), Some("Blocked"));
+        assert!(others.is_empty());
+        // A done column has only a move back: no primary move.
+        let (next, others) = super::moves_from(&board, "done");
+        assert_eq!(next, None);
+        assert_eq!(others.iter().map(name).collect::<Vec<_>>(), vec!["Active"]);
+        assert_eq!(super::moves_from(&board, "nowhere"), (None, Vec::new()));
+
+        // The position gives the order, not the order of the answer.
+        let shuffled: super::api::BoardInfo = serde_json::from_value(serde_json::json!({
+            "name": "Web", "slug": "web",
+            "columns": [
+                {"id": "done", "name": "Completed", "position": 2},
+                {"id": "todo", "name": "Todo", "position": 0},
+                {"id": "active", "name": "Active", "position": 1}
+            ],
+            "transitions": [
+                {"from_column_id": "active", "to_column_id": "done"},
+                {"from_column_id": "active", "to_column_id": "todo"}
+            ]
+        }))
+        .expect("the board mirror decodes");
+        let (next, others) = super::moves_from(&shuffled, "active");
+        assert_eq!(next.as_ref().map(name).as_deref(), Some("Completed"));
+        assert_eq!(others.iter().map(name).collect::<Vec<_>>(), vec!["Todo"]);
+    }
+
     /// KAIROS-T-0482: the Development panel names an issue and its author.
     #[test]
     fn development_link_labels() {

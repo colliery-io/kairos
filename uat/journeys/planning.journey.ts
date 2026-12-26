@@ -18,9 +18,9 @@ async function createFromHeader(page: Page, kind: string, title: string): Promis
   await modal.getByRole('button', { name: 'Create' }).click();
   const created = card(page, title);
   await expect(created).toBeVisible();
-  const codeLink = created.locator('a.kairos-card__code');
-  await expect(codeLink).toHaveText(/[A-Z0-9]+-[A-Z]-\d{4}/);
-  return (await codeLink.innerText()).trim();
+  const codeLink = created.locator('.kairos-card__code');
+  await expect(codeLink).toHaveAttribute('data-copy', /[A-Z0-9]+-[A-Z]-\d{4}/);
+  return ((await codeLink.getAttribute('data-copy')) ?? '').trim();
 }
 
 /**
@@ -61,7 +61,7 @@ journey(
       ledger.add({ kind: 'initiative', label: initiative, delete: async () => { await api.delete(`/api/initiatives/${initiative}`); } });
       // The create modal has no parent picker; the Graph tab's "Manage
       // links" panel is where a person attaches it to the strategy.
-      await card(page, initiativeTitle).locator('a.kairos-card__code').click();
+      await card(page, initiativeTitle).locator('a.kairos-card__title').click();
       await page.waitForURL(new RegExp(`/items/${initiative}`));
       await expect(page.getByText(initiative, { exact: true }).first()).toBeVisible();
       // The tab anchors are built from the resolved code, never an empty one.

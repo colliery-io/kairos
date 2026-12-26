@@ -26,6 +26,7 @@
 // <page>-<theme>.png, for the visual review of the migration.
 
 import { test, expect, type Page } from '@playwright/test';
+import { openUserMenu } from '../helpers/shell';
 
 const REVIEW_DIR = process.env.AURORA_REVIEW_DIR;
 
@@ -69,6 +70,7 @@ async function rawColours(page: Page): Promise<string[]> {
 const toggle = (page: Page) => page.locator('.cl-appshell__header .cl-theme-toggle');
 
 async function choose(page: Page, theme: 'Light' | 'Dark' | 'Hyper' | 'System') {
+  await openUserMenu(page);
   const button = toggle(page).getByRole('button', { name: theme, exact: true });
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -170,6 +172,7 @@ test('theme: follows the OS, the toggle switches and persists, pages use tokens 
     await page.fill('#password', 'alice-password');
     await page.click('#submit-login');
     await page.waitForURL((url) => url.pathname === '/' || url.pathname.startsWith('/boards'), { timeout: 30_000 });
+    await openUserMenu(page);
     await expect(toggle(page)).toBeVisible();
     // No choice yet: System is pressed, and the page has no data-theme.
     await expect(toggle(page).getByRole('button', { name: 'System', exact: true })).toHaveAttribute(
@@ -202,6 +205,7 @@ test('theme: follows the OS, the toggle switches and persists, pages use tokens 
     await page.reload();
     // The init script runs before the WASM: the attribute is there at once.
     expect(await themeAttr(page)).toBe('dark');
+    await openUserMenu(page);
     await expect(toggle(page)).toBeVisible({ timeout: 20_000 });
     await expect(toggle(page).getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -231,6 +235,7 @@ test('theme: follows the OS, the toggle switches and persists, pages use tokens 
     expect(await themeAttr(page)).toBe('hyper');
     expect(await hyperLinks(page)).toBe(1);
     expect(await bodyBackground(page)).toBe(hyperBackground);
+    await openUserMenu(page);
     await expect(toggle(page)).toBeVisible({ timeout: 20_000 });
     await expect(toggle(page).getByRole('button', { name: 'Hyper', exact: true })).toHaveAttribute(
       'aria-pressed',

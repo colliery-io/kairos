@@ -161,7 +161,10 @@ journey(
       // opens it; "Set repository" is in the picker.
       await repository.getByRole('button', { name: 'Change repository' }).click();
       await expect(repository.getByRole('button', { name: 'Set repository' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeEnabled();
+      // KAIROS-T-0835: the actions of an item are in its More menu.
+      await page.locator('[data-testid="item-more"]').locator('button[aria-haspopup="menu"]').click();
+      await expect(page.locator('[data-testid="item-more"]').getByRole('menuitem', { name: 'Archive', exact: true })).toBeEnabled();
+      await page.keyboard.press('Escape');
       // The repository control needs whoami, so whoami has resolved: the
       // move controls are absent because she may not move, not because the
       // page is still loading.
@@ -293,7 +296,8 @@ journey(
       await openItem(page, filed);
       // KAIROS-T-0564: bob took it to Completed, and a done task does not
       // move to another board. She reopens it first (KAIROS-T-0648).
-      await page.getByRole('button', { name: 'Reopen', exact: true }).click();
+      await page.locator('[data-testid="item-more"]').locator('button[aria-haspopup="menu"]').click();
+      await page.locator('[data-testid="item-more"]').getByRole('menuitem', { name: 'Reopen', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: `Reopen ${filed}?` });
       await dialog.getByRole('button', { name: 'Reopen', exact: true }).click();
       await expect(page.locator('.cl-toast', { hasText: `Kairos reopened ${filed}.` })).toBeVisible();

@@ -260,12 +260,124 @@
    has to read apart from live work — someone scanning results should not
    have to notice a badge to notice a retired ticket. The row sits back on
    the inset surface with a gold edge; the badge above carries the words. */
-.kairos-search__hit--put-away td {
+.kairos-search__hit--put-away {
   background: var(--inset);
+  box-shadow: inset 2px 0 0 var(--gold);
 }
 
-.kairos-search__hit--put-away td:first-child {
-  box-shadow: inset 2px 0 0 var(--gold);
+/* The search page (KAIROS-T-0859): the query on top, then the filter rail
+   beside the results. */
+.kairos-search__query {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+}
+
+.kairos-search__text {
+  flex: 1 1 auto;
+  max-width: 640px;
+}
+
+.kairos-search {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-lg);
+}
+
+.kairos-search__rail,
+.kairos-search__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.kairos-filter {
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-filter__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  padding: var(--space-xs) 0;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kairos-filter__head:hover {
+  color: var(--fg-bright);
+}
+
+.kairos-filter__head:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+.kairos-filter__count {
+  color: var(--ice);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.kairos-filter__arrow {
+  margin-left: auto;
+}
+
+.kairos-filter__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0 var(--space-md);
+}
+
+/* A metadata filter: the key above the value, and the remove button. */
+.kairos-filter__meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-xs);
+}
+
+.kairos-filter__meta > :nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.kairos-hits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kairos-hit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-hit:last-child {
+  border-bottom: 0;
+}
+
+/* A result that nobody has: no gap for the empty place of the person. */
+.kairos-hit .kairos-card__line > :empty:not(.kairos-level) {
+  display: none;
+}
+
+/* The rail is above the results when both do not fit. */
+@media (max-width: 768px) {
+  .kairos-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* The archived banner (KAIROS-T-0164): full width, above everything the
@@ -609,14 +721,16 @@
    COLLIERY-T-0253: each column is as tall as the tallest column of its
    lane. The column is the drop target, so a person can drop a card at
    the height of the card, in each column of the lane. */
-/* KAIROS-T-0328: the columns have a readable floor of 280px. The board
+/* KAIROS-T-0328: the columns have a readable floor. KAIROS-T-0858: it is
+   232px, so that four columns and a narrow one fit a screen of 1440px.
+   A row with no lanes (For me) keeps the fallback of 280px. The board
    scrolls sideways as one: each lane (and its column row) is at least as
    wide as its columns at the floor, and one container scrolls all lanes
    together, so the columns of the Support and the Planned lane stay in
    line. The page itself does not scroll sideways. Up and down, each
    column scrolls on its own (.kairos-board__cards). */
 .kairos-board__lanes {
-  --kairos-column-min: 280px;
+  --kairos-column-min: 232px;
   --kairos-row-min: calc(
     var(--kairos-columns, 1) * var(--kairos-column-min) +
       var(--kairos-narrow-columns, 0) * var(--kairos-column-narrow) +

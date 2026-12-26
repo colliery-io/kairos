@@ -21,6 +21,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { loadBoard, transitionTask, tryArchiveTask } from '../helpers/api';
+import { openFilter, searchHits, type FilterGroup } from '../helpers/search';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -73,8 +74,10 @@ async function hits(page: Page): Promise<string[]> {
   if ((await page.getByText('No matches. Remove a filter or change the query.').count()) > 0) {
     return [];
   }
-  const codes = await page.locator('tbody tr td:first-child .cl-mono').allInnerTexts();
-  return codes.map((c) => c.trim()).sort();
+  const codes = await searchHits(page).evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('data-code') ?? ''),
+  );
+  return codes.sort();
 }
 
 test('search: each filter of the form narrows the hits', async ({ page }) => {
@@ -116,17 +119,21 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
         [...expected].sort(),
       );
     };
+    // A search that takes the last value of a group closes the group.
     const select = async (label: string, value: string, expected: string[]) => {
+      await openFilter(page, / by$/.test(label) ? 'people' : 'place');
       await field(page, label, 'select').selectOption(value);
       await search(expected, `${label} = ${value}`);
       await field(page, label, 'select').selectOption('');
     };
     const chipOnly = async (row: string, label: string, expected: string[]) => {
+      await openFilter(page, 'type');
       await chip(page, row, label).click();
       await search(expected, `${row}: ${label}`);
       await chip(page, row, label).click();
     };
     const date = async (label: string, value: string, expected: string[]) => {
+      await openFilter(page, 'dates');
       await field(page, label).fill(value);
       await search(expected, `${label} ${value}`);
       await field(page, label).fill('');
@@ -139,8 +146,17 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
       await expect.poll(() => hits(page), { timeout: 20_000 }).toEqual(all);
     });
 
+    await test.step('a group with no value is closed; open each one', async () => {
+      const groups: FilterGroup[] = ['type', 'place', 'people', 'dates', 'metadata'];
+      for (const group of groups) {
+        await expect(page.locator(`[data-filter="${group}"]`)).toHaveAttribute('data-open', 'false');
+      }
+      for (const group of groups) await openFilter(page, group);
+    });
+
     await test.step('Board, then Board and Column', async () => {
       await select('Board', 'web-delivery', [b]);
+      await openFilter(page, 'place');
       await field(page, 'Board', 'select').selectOption('platform-delivery');
       await search([a, c, d], 'Board = platform-delivery');
       await field(page, 'Column', 'select').selectOption('Active');
@@ -169,6 +185,7 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
     });
 
     await test.step('a metadata value, and Metadata with no value', async () => {
+      await openFilter(page, 'metadata');
       await page.getByRole('button', { name: '+ add', exact: true }).click();
       await page.locator('input[placeholder="key (definition slug)"]').fill('priority');
       await page.locator('input[placeholder="value (trailing * glob)"]').fill('high');
@@ -189,6 +206,7 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
 
     await test.step('Initiative buckets, with no query', async () => {
       await field(page, 'Text query').fill('');
+      await openFilter(page, 'type');
       await page
         .locator('.cl-chip', { hasText: /^initiative$/ })
         .first()
@@ -198,10 +216,9 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
       await expect(page).toHaveURL(/is_bucket=true/);
       /** The hits of the page by group: initiatives, buckets among them, the rest. */
       const groups = () =>
-        page.locator('tbody tr').evaluateAll((rows) => {
+        searchHits(page).evaluateAll((rows) => {
           const out = { initiatives: 0, buckets: 0, other: 0 };
           for (const row of rows) {
-            if (!row.querySelector('.cl-mono')) continue;
             const panel = row.closest('.cl-panel');
             const title = panel?.querySelector('.cl-panel__title')?.textContent?.trim();
             if (title !== 'Initiatives') {

@@ -231,7 +231,7 @@ crates/kairos-web/
       shell.rs        the user menu, the links to the level boards
       card.rs         the parts of a card: code, initials, age
       level_mark.rs   the flight-level square
-      team_tabs.rs    the tabs of a team page
+      team_tabs.rs    the tabs of a team page, and the mark of the nav
       for_me.rs       For me: one board of the work of the person
       boards.rs       a board, and the directory "All teams"
       teams.rs        the About and the Docs tab of a team
@@ -409,6 +409,11 @@ Use these components. Do not make a second one for the same job.
 - **The tabs of a team** (`pages/team_tabs.rs` `TeamTabs`): Board,
   Stand-up, Docs, About. A page of a team shows these tabs below its
   title.
+- **The mark of the nav** (`pages/team_tabs.rs` `nav_owner`). Each page
+  with the tabs of a team has one owner link in the nav: the team of the
+  person, the initiative or strategy board, or "All teams". The mark of a
+  delivery board shows after its tabs load. An ADR board has no tabs and
+  no mark.
 - **The rail of the item page** (`pages/item/rail.rs` `FactList`,
   `RailSection`). The facts are a list. Each thing that the person can
   change is a closed section.
@@ -419,6 +424,10 @@ Use these components. Do not make a second one for the same job.
 - **The list of notifications** (`pages/notifications/list.rs`). The page
   and the drawer of the bell show the same list. A kind that repeats is one
   row that opens.
+- **The filter rail** (`pages/search/filters.rs` `FilterSection`). The
+  filters of the search page are in groups beside the results. A group
+  with no value is one closed line. A result is a title, then the quiet
+  line of a card.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

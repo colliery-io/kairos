@@ -1,6 +1,6 @@
 // COLLIERY-T-0239, COLLIERY-T-0253, KAIROS-T-0328 — a long column.
 //
-// A column has a floor of 280px. The board scrolls sideways as one, so the
+// A column has a floor of 232px. The board scrolls sideways as one, so the
 // columns of the two lanes stay in line, and the page never scrolls
 // sideways. Up and down, each column scrolls on its own: a column of 30
 // cards or more is no taller than the window, and its cards scroll inside
@@ -13,7 +13,7 @@
 //   1. alice creates 32 tasks on web-delivery through the API; they start
 //      in Backlog, in the planned lane
 //   2. REAL PKCE login (alice), open Web Delivery
-//   3. the columns are at least 280px wide and a card fills its column;
+//   3. the columns are at least 232px wide and a card fills its column;
 //      the columns of the two lanes are in line; the page does not scroll
 //      sideways; Backlog scrolls inside itself, and its scroll moves
 //      neither Todo nor the page; the columns of a lane are equally tall
@@ -96,7 +96,7 @@ test('drag and drop: a card at the bottom of a long column moves with no scroll,
     });
 
     await test.step('the columns are wide, the board scrolls sideways as one, each column scrolls on its own', async () => {
-      // KAIROS-T-0328: a column has a floor of 280px, and a card is as wide
+      // KAIROS-T-0858: a column has a floor of 232px, and a card is as wide
       // as its column. KAIROS-T-0845: a column with no card in any lane is
       // narrow, in each lane.
       for (const name of columns) {
@@ -116,7 +116,7 @@ test('drag and drop: a card at the bottom of a long column moves with no scroll,
             name,
           );
         } else {
-          expect(box.width, `width of ${name}`).toBeGreaterThanOrEqual(279);
+          expect(box.width, `width of ${name}`).toBeGreaterThanOrEqual(231);
         }
         if (cards > 0) expect(narrow, `${name} has a card, so it is wide`).toBe(false);
       }
@@ -196,7 +196,7 @@ test('drag and drop: a card at the bottom of a long column moves with no scroll,
       await expect(column(page, 'Todo')).not.toHaveClass(/kairos-board__column--narrow/);
       await expect(column(page, 'Todo', 'support')).not.toHaveClass(/kairos-board__column--narrow/);
       const todoBox = await column(page, 'Todo').boundingBox();
-      expect(todoBox?.width ?? 0, 'Todo has its full width').toBeGreaterThanOrEqual(279);
+      expect(todoBox?.width ?? 0, 'Todo has its full width').toBeGreaterThanOrEqual(231);
       await expect(card('Backlog')).toHaveCount(0);
       // The drop is in the lane that the pointer was over.
       await expect(card('Todo', 'support')).toHaveCount(0);

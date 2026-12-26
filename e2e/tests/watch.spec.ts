@@ -14,6 +14,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, tryArchiveTask } from '../helpers/api';
+import { openNotificationGroups } from '../helpers/notifications';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -72,7 +73,9 @@ test('the watch panel watches an item and the bell tells of a move', async ({ pa
     const row = page.locator('[data-testid="notification-drawer"] [data-testid="notification"][data-kind="watch"]', {
       hasText: code,
     });
-    await expect(row.first()).toBeVisible({ timeout: 15_000 });
+    await expect(row.first()).toBeAttached({ timeout: 15_000 });
+    await openNotificationGroups(page.locator('[data-testid="notification-drawer"]'));
+    await expect(row.first()).toBeVisible();
     await expect(row.first()).toContainText(`bob moved ${code}`);
     // Read it, so that the bell of alice is as the next spec expects.
     await row.first().getByRole('button', { name: 'Mark read', exact: true }).click();

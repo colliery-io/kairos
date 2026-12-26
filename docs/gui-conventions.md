@@ -421,6 +421,9 @@ Use these components. Do not make a second one for the same job.
   no card in any lane of its board is narrow. The board decides for
   each column, so the columns of the lanes stay in line. For me uses
   the same class.
+- **The list of notifications** (`pages/notifications/list.rs`). The page
+  and the drawer of the bell show the same list. A kind that repeats is one
+  row that opens.
 - **The filter rail** (`pages/search/filters.rs` `FilterSection`). The
   filters of the search page are in groups beside the results. A group
   with no value is one closed line. A result is a title, then the quiet

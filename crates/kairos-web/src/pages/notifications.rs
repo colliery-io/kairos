@@ -8,6 +8,9 @@
 //! - `/notifications` ([`NotificationsPage`]): the list, and the settings
 //!   that turn a kind off.
 //!
+//! KAIROS-T-0860: the list ([`list`]) groups the notifications by kind
+//! ([`groups`]), and a stale claim has "Release".
+//!
 //! Each row links to its item and has "Mark read". "Mark all read" marks
 //! the newest unread one of the list and each older one (`up_to`), so a
 //! notification that came after the list stays unread (KAIROS-T-0550).
@@ -25,18 +28,22 @@
 //! after them the older read ones (`read_before`). A mark or an event of
 //! the person reads the first page again.
 
+mod groups;
+mod list;
+
 use aurora_dark::components::{
-    Anchor, Button, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Stack,
-    Switch, Text,
+    Button, ErrorState, Group, Loading, PageHeader, Panel, Pill, Stack, Switch, Text,
 };
 use aurora_dark::frame::Drawer;
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
+use leptos_router::hooks::{use_navigate, use_query_map};
 use serde::Deserialize;
 use serde_json::json;
 
 use super::admin::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::{Auth, use_auth};
+use list::NotificationList as NotificationRows;
 
 /// mirror of: `kairos_client::types_notifications::Notification`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -44,6 +51,9 @@ pub struct Notification {
     pub id: String,
     pub kind: String,
     pub short_code: Option<String>,
+    /// The title of the item now. `None` when the item is gone.
+    #[serde(default)]
+    pub title: Option<String>,
     pub text: String,
     pub created_at: String,
     pub read_at: Option<String>,
@@ -119,6 +129,8 @@ struct Marked {
 const LIST: &str = "/api/me/notifications";
 const READ: &str = "/api/me/notifications/read";
 const SETTINGS: &str = "/api/me/notification-settings";
+/// The page with its settings open.
+const SETTINGS_HREF: &str = "/notifications?settings=open";
 
 async fn list(auth: Auth) -> Result<NotificationList, ApiError> {
     crate::api::get_json(auth, LIST).await
@@ -215,18 +227,18 @@ impl Pages {
     }
 }
 
-/// What a mark sends: one id, or all up to the newest unread id of the
+/// What a mark sends: some ids, or all up to the newest unread id of the
 /// list (KAIROS-T-0550).
 #[derive(Clone, Debug, PartialEq)]
 enum MarkWhat {
-    One(String),
+    Ids(Vec<String>),
     AllUpTo(String),
 }
 
 /// The body of a mark. Pure, host-tested.
 fn mark_body(what: &MarkWhat) -> serde_json::Value {
     match what {
-        MarkWhat::One(id) => json!({ "ids": [id] }),
+        MarkWhat::Ids(ids) => json!({ "ids": ids }),
         MarkWhat::AllUpTo(id) => json!({ "all": true, "up_to": id }),
     }
 }
@@ -244,6 +256,27 @@ fn newest_unread(list: &NotificationList) -> Option<String> {
 async fn mark(auth: Auth, what: MarkWhat) -> Result<Marked, ApiError> {
     crate::api::post_json(auth, READ, &mark_body(&what)).await
 }
+
+/// Each kind of the server, for the tests of the words.
+#[cfg(test)]
+const KINDS: [&str; 16] = [
+    "hand_off",
+    "blocker_cleared",
+    "blocked_again",
+    "cancelled",
+    "blocker_cancelled",
+    "mention",
+    "p0_bug",
+    "delivery_failing",
+    "agent_key_revoked",
+    "claim_dropped",
+    "claim_stale",
+    "key_expiring",
+    "proposal_decided",
+    "watch",
+    "notice",
+    "moved_back",
+];
 
 /// The words of a kind. Pure, host-tested.
 fn kind_label(kind: &str) -> &'static str {
@@ -265,14 +298,6 @@ fn kind_label(kind: &str) -> &'static str {
         "notice" => "Notice",
         "moved_back" => "Moved back",
         _ => "Notification",
-    }
-}
-
-/// `2026-10-12T09:15:00Z` → `2026-10-12 09:15 UTC`. Pure, host-tested.
-fn when(value: &str) -> String {
-    match value.split_once('T') {
-        Some((date, time)) => format!("{date} {} UTC", time.get(..5).unwrap_or(time)),
-        None => value.to_string(),
     }
 }
 
@@ -302,105 +327,6 @@ fn BellIcon() -> impl IntoView {
     }
 }
 
-/// The rows of a list of notifications, with "Mark read" on each unread
-/// row. `on_marked` runs after a mark, with the error when it failed.
-#[component]
-fn NotificationRows(
-    items: Vec<Notification>,
-    busy: RwSignal<bool>,
-    on_marked: Callback<Result<(), ApiError>>,
-) -> impl IntoView {
-    let auth = use_auth();
-    if items.is_empty() {
-        return view! { <Empty message="You have no notifications."/> }.into_any();
-    }
-    items
-        .into_iter()
-        .map(|n| {
-            let id = StoredValue::new(n.id.clone());
-            let unread = n.read_at.is_none();
-            let key = n.agent_key_id.clone().map(|key_id| {
-                let name = n.agent_key_name.clone().unwrap_or_else(|| key_id.clone());
-                (key_id, name)
-            });
-            let on_mute = move |key_id: String| {
-                if busy.get_untracked() {
-                    return;
-                }
-                busy.set(true);
-                leptos::task::spawn_local(async move {
-                    let result = set_mute(auth, key_id, true).await;
-                    busy.set(false);
-                    on_marked.run(result);
-                });
-            };
-            let on_mark = move |_| {
-                if busy.get_untracked() {
-                    return;
-                }
-                busy.set(true);
-                let id = id.get_value();
-                leptos::task::spawn_local(async move {
-                    let result = mark(auth, MarkWhat::One(id)).await.map(|_| ());
-                    busy.set(false);
-                    on_marked.run(result);
-                });
-            };
-            let kind = n.kind.clone();
-            let label = kind_label(&n.kind);
-            let key_pill = key.clone().map(|(_, name)| {
-                view! {
-                    <span data-testid="notice-agent-key">
-                        <Pill color=token::MUTED>{format!("Agent key {name}")}</Pill>
-                    </span>
-                }
-            });
-            let mute_button = key.filter(|_| n.kind == "notice").map(|(key_id, _)| {
-                let key_id = StoredValue::new(key_id);
-                view! {
-                    <Button variant="subtle" size="xs"
-                        title="A notice from this agent key makes no notification for you"
-                        attr:data-testid="notice-mute"
-                        on_click=Callback::new(move |_| on_mute(key_id.get_value()))>
-                        "Mute this key"
-                    </Button>
-                }
-            });
-            view! {
-                <div data-testid="notification" data-unread=unread.to_string()
-                    data-kind=kind>
-                    <Stack gap="xs">
-                        <Group justify="between" wrap=true>
-                            <Group gap="sm" wrap=true>
-                                <Pill color=if unread { token::GOLD } else { token::MUTED }>
-                                    {label}
-                                </Pill>
-                                {n.short_code.clone().map(|code| view! {
-                                    <Anchor href=format!("/items/{code}")>{code.clone()}</Anchor>
-                                })}
-                                <Text dimmed=true size="sm">{when(&n.created_at)}</Text>
-                                {key_pill}
-                            </Group>
-                            <Group gap="xs">
-                                {mute_button}
-                                {unread.then(|| view! {
-                                    <Button variant="default" size="xs"
-                                        on_click=Callback::new(on_mark)>
-                                        "Mark read"
-                                    </Button>
-                                })}
-                            </Group>
-                        </Group>
-                        <Text size="sm" bright=unread>{n.text.clone()}</Text>
-                        <Divider/>
-                    </Stack>
-                </div>
-            }
-        })
-        .collect_view()
-        .into_any()
-}
-
 /// The bell of the shell: the unread count, live, and a drawer with the
 /// list.
 #[component]
@@ -425,6 +351,10 @@ pub fn NotificationBell() -> impl IntoView {
         StoredValue::new_local(Some(guard));
     on_cleanup(move || live_guard.set_value(None));
 
+    let items = Signal::derive(move || match notifications.get() {
+        Some(Ok(list)) => Some(list.items),
+        _ => None,
+    });
     let unread = Signal::derive(move || match notifications.get() {
         Some(Ok(list)) => list.unread,
         _ => 0,
@@ -486,7 +416,7 @@ pub fn NotificationBell() -> impl IntoView {
                                 on_click=Callback::new(on_mark_all)>
                                 "Mark all read"
                             </Button>
-                            <Button variant="subtle" size="xs" href="/notifications"
+                            <Button variant="subtle" size="xs" href=SETTINGS_HREF
                                 on_click=Callback::new(move |_| open.set(false))>
                                 "Settings"
                             </Button>
@@ -498,10 +428,9 @@ pub fn NotificationBell() -> impl IntoView {
                         Some(Err(error)) => view! {
                             <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                         }.into_any(),
-                        Some(Ok(list)) => view! {
-                            <NotificationRows items=list.items busy on_marked/>
-                        }.into_any(),
+                        Some(Ok(_)) => ().into_any(),
                     }}
+                    <NotificationRows items busy on_marked/>
                 </Stack>
             </div>
         </Drawer>
@@ -653,101 +582,121 @@ pub fn NotificationsPage() -> impl IntoView {
         );
     };
 
+    // The settings show on request. The address says so, because the drawer
+    // of the bell opens them too, also from this page.
+    let query = use_query_map();
+    let settings_open = Memo::new(move |_| query.with(|query| query.get("settings").is_some()));
+    let navigate = StoredValue::new(use_navigate());
+    let toggle_settings = move |()| {
+        let href = if settings_open.get_untracked() {
+            "/notifications"
+        } else {
+            SETTINGS_HREF
+        };
+        navigate.with_value(|go| go(href, Default::default()));
+    };
+    let settings_panel = move || {
+        view! {
+        <Panel title="Settings">
+            {move || match settings.get() {
+                None => view! { <Loading/> }.into_any(),
+                Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
+                Some(Ok(s)) => view! {
+                    <div data-testid="notification-settings">
+                        <Stack gap="sm">
+                            <Text size="sm" dimmed=true>
+                                "Kairos makes no notification of a kind that is off. A \
+                                 notification that you mark read here is read for you: \
+                                 each agent key keeps its own read state."
+                            </Text>
+                            <Switch checked=hand_off label="A person hands off a task to you"/>
+                            <Switch checked=blocker_cleared
+                                label="A blocker of your claimed task is done, archived or unlinked"/>
+                            <Switch checked=blocked_again
+                                label="A done blocker of your task is open again"/>
+                            <Switch checked=cancelled
+                                label="A person cancels a task that you created"/>
+                            <Switch checked=blocker_cancelled
+                                label="A person cancels a blocker of your task"/>
+                            <Switch checked=mention label="A person writes your user name"/>
+                            <Switch checked=p0_bug label="A P0 bug lands on the board of your team"/>
+                            <Switch checked=delivery_failing
+                                label="Kairos turns off a webhook target that you own after failed deliveries"/>
+                            <Switch checked=agent_key_revoked
+                                label="An organization admin revokes an agent key of yours"/>
+                            <Switch checked=claim_dropped
+                                label="A person leaves, and their claim on a task of your team ends"/>
+                            <Switch checked=claim_stale
+                                label="A claim of yours, or on a task of your initiative, has no write for days"/>
+                            <Switch checked=key_expiring
+                                label="An agent key of yours, or a key of a service account, expires within 7 days"/>
+                            <Switch checked=proposal_decided
+                                label="A person confirms or rejects an edge proposal that you made"/>
+                            <Switch checked=watch
+                                label="An item that you watch moves, is edited, gets a note, or is done"/>
+                            <Switch checked=notice
+                                label="A person or an agent key sends a notice to you or to your team"/>
+                            <Switch checked=moved_back
+                                label="A person moves an initiative back, and its tasks go back to Backlog"/>
+                            <MutedKeys keys=s.muted_keys busy outcome settings_reload/>
+                            <Group justify="end">
+                                <Button on_click=Callback::new(on_save)>"Save"</Button>
+                            </Group>
+                        </Stack>
+                    </div>
+                }.into_any(),
+            }}
+        </Panel>
+        }
+    };
+    // Before the effect fills the pages, the first read is the list.
+    let items = Signal::derive(move || match notifications.get() {
+        Some(Ok(list)) => Some(pages.with(|p| {
+            if *p == Pages::default() {
+                Pages::first(&list).items()
+            } else {
+                p.items()
+            }
+        })),
+        _ => None,
+    });
+
     view! {
-        <PageHeader title="Notifications" sub="Kairos tells you when a person hands off a task \
-                                               to you, when a blocker of your task clears, when \
-                                               a person cancels a task that you created, when a \
-                                               person writes your user name, when a P0 bug \
-                                               lands on the board of your team, when Kairos \
-                                               turns off a webhook target that you own, and \
-                                               when a person or an agent sends you a notice."/>
+        <PageHeader title="Notifications" right=Box::new(move || view! {
+            <Group gap="sm">
+                <Button variant="default" size="xs" on_click=Callback::new(on_mark_all)>
+                    "Mark all read"
+                </Button>
+                <Button variant="default" size="xs"
+                    on_click=Callback::new(toggle_settings)>
+                    {move || if settings_open.get() { "Close settings" } else { "Settings" }}
+                </Button>
+            </Group>
+        }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <Panel title="Your notifications"
-                caption="A notification that you mark read here is read for you. Each agent key keeps its own read state.">
-                <Stack gap="sm">
-                    <Group justify="end">
-                        <Button variant="default" size="xs" on_click=Callback::new(on_mark_all)>
-                            "Mark all read"
+            {move || settings_open.get().then(settings_panel)}
+            <Stack gap="sm">
+                {move || match notifications.get() {
+                    None => view! { <Loading/> }.into_any(),
+                    Some(Err(error)) => view! {
+                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
+                    }.into_any(),
+                    Some(Ok(_)) => ().into_any(),
+                }}
+                <NotificationRows items busy on_marked/>
+                {move || older_error.get().map(|error| view! { <ErrorState error/> })}
+                {move || pages.with(|p| p.next().is_some()).then(|| view! {
+                    <Group justify="center">
+                        <Button variant="default" size="xs"
+                            disabled=Signal::derive(move || older_busy.get())
+                            on_click=Callback::new(on_older)
+                            attr:data-testid="notifications-older">
+                            "Show older"
                         </Button>
                     </Group>
-                    {move || match notifications.get() {
-                        None => view! { <Loading/> }.into_any(),
-                        Some(Err(error)) => view! {
-                            <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
-                        }.into_any(),
-                        Some(Ok(list)) => {
-                            // Before the effect fills the pages, the first
-                            // read is the list.
-                            let items = pages.with(|p| {
-                                if *p == Pages::default() {
-                                    Pages::first(&list).items()
-                                } else {
-                                    p.items()
-                                }
-                            });
-                            view! { <NotificationRows items busy on_marked/> }.into_any()
-                        }
-                    }}
-                    {move || older_error.get().map(|error| view! { <ErrorState error/> })}
-                    {move || pages.with(|p| p.next().is_some()).then(|| view! {
-                        <Group justify="center">
-                            <Button variant="default" size="xs"
-                                disabled=Signal::derive(move || older_busy.get())
-                                on_click=Callback::new(on_older)
-                                attr:data-testid="notifications-older">
-                                "Show older"
-                            </Button>
-                        </Group>
-                    })}
-                </Stack>
-            </Panel>
-            <Panel title="Settings"
-                caption="Turn a kind off, and Kairos makes no notification of that kind for you.">
-                {move || match settings.get() {
-                    None => view! { <Loading/> }.into_any(),
-                    Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
-                    Some(Ok(s)) => view! {
-                        <div data-testid="notification-settings">
-                            <Stack gap="sm">
-                                <Switch checked=hand_off label="A person hands off a task to you"/>
-                                <Switch checked=blocker_cleared
-                                    label="A blocker of your claimed task is done, archived or unlinked"/>
-                                <Switch checked=blocked_again
-                                    label="A done blocker of your task is open again"/>
-                                <Switch checked=cancelled
-                                    label="A person cancels a task that you created"/>
-                                <Switch checked=blocker_cancelled
-                                    label="A person cancels a blocker of your task"/>
-                                <Switch checked=mention label="A person writes your user name"/>
-                                <Switch checked=p0_bug label="A P0 bug lands on the board of your team"/>
-                                <Switch checked=delivery_failing
-                                    label="Kairos turns off a webhook target that you own after failed deliveries"/>
-                                <Switch checked=agent_key_revoked
-                                    label="An organization admin revokes an agent key of yours"/>
-                                <Switch checked=claim_dropped
-                                    label="A person leaves, and their claim on a task of your team ends"/>
-                                <Switch checked=claim_stale
-                                    label="A claim of yours, or on a task of your initiative, has no write for days"/>
-                                <Switch checked=key_expiring
-                                    label="An agent key of yours, or a key of a service account, expires within 7 days"/>
-                                <Switch checked=proposal_decided
-                                    label="A person confirms or rejects an edge proposal that you made"/>
-                                <Switch checked=watch
-                                    label="An item that you watch moves, is edited, gets a note, or is done"/>
-                                <Switch checked=notice
-                                    label="A person or an agent key sends a notice to you or to your team"/>
-                                <Switch checked=moved_back
-                                    label="A person moves an initiative back, and its tasks go back to Backlog"/>
-                                <MutedKeys keys=s.muted_keys busy outcome settings_reload/>
-                                <Group justify="end">
-                                    <Button on_click=Callback::new(on_save)>"Save"</Button>
-                                </Group>
-                            </Stack>
-                        </div>
-                    }.into_any(),
-                }}
-            </Panel>
+                })}
+            </Stack>
         </Stack>
     }
 }
@@ -817,8 +766,8 @@ fn on() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cursor, MarkWhat, Notification, NotificationList, Pages, READ_FIRST, READ_PAGE,
-        UNREAD_PAGE, count_text, kind_label, mark_body, mute_body, newest_unread, when,
+        Cursor, KINDS, MarkWhat, Notification, NotificationList, Pages, READ_FIRST, READ_PAGE,
+        UNREAD_PAGE, count_text, kind_label, mark_body, mute_body, newest_unread,
     };
 
     fn note(id: String, read: bool) -> Notification {
@@ -826,6 +775,7 @@ mod tests {
             id,
             kind: "mention".into(),
             short_code: None,
+            title: None,
             text: "t".into(),
             created_at: "2026-10-17T09:00:00Z".into(),
             read_at: read.then(|| "2026-10-17T10:00:00Z".into()),
@@ -878,7 +828,7 @@ mod tests {
     #[test]
     fn the_body_marks_one_or_all_up_to_the_newest() {
         assert_eq!(
-            mark_body(&MarkWhat::One("x".into())),
+            mark_body(&MarkWhat::Ids(vec!["x".into()])),
             serde_json::json!({"ids": ["x"]})
         );
         assert_eq!(
@@ -893,6 +843,7 @@ mod tests {
             id: id.into(),
             kind: "mention".into(),
             short_code: None,
+            title: None,
             text: "t".into(),
             created_at: "2026-10-17T09:00:00Z".into(),
             read_at: read.then(|| "2026-10-17T10:00:00Z".into()),
@@ -925,34 +876,16 @@ mod tests {
 
     #[test]
     fn each_kind_has_words() {
-        for kind in [
-            "hand_off",
-            "blocker_cleared",
-            "blocked_again",
-            "cancelled",
-            "blocker_cancelled",
-            "mention",
-            "p0_bug",
-            "delivery_failing",
-            "agent_key_revoked",
-            "claim_dropped",
-            "claim_stale",
-            "key_expiring",
-            "proposal_decided",
-            "watch",
-            "notice",
-            "moved_back",
-        ] {
+        for kind in KINDS {
             assert_ne!(kind_label(kind), "Notification", "{kind}");
         }
         assert_eq!(kind_label("other"), "Notification");
     }
 
     #[test]
-    fn the_count_and_the_time_read_short() {
+    fn the_count_reads_short() {
         assert_eq!(count_text(0), "");
         assert_eq!(count_text(7), "7");
         assert_eq!(count_text(150), "99+");
-        assert_eq!(when("2026-10-12T09:15:00Z"), "2026-10-12 09:15 UTC");
     }
 }

@@ -121,7 +121,8 @@ test('the Notifications page shows older read notifications', async ({ page }) =
   await login(page);
   await page.goto('/notifications');
   const rows = page.locator('[data-testid="notification"]');
-  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+  // The mentions are one group, so the rows are there and not visible.
+  await expect(rows.first()).toBeAttached({ timeout: 30_000 });
   const first = await rows.count();
   const older = page.locator('[data-testid="notifications-older"]');
   await expect(older).toBeVisible();

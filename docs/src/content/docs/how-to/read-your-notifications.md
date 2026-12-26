@@ -35,9 +35,10 @@ You get no notification for a change that you made.
 ## 1. Open the list
 
 1. Select the bell in the top bar. The drawer opens.
-2. Read the list. The newest notification is at the top. An unread
-   notification has a mark.
-3. Select the code of an item to open the item.
+2. Read the list. The unread notifications are at the top, and the read ones
+   are below them. A kind that repeats is one row with a count.
+3. Select the row of a kind to open its notifications.
+4. Select the title of an item to open the item.
 
 The count of the bell changes live. You do not have to load the page again.
 
@@ -54,16 +55,31 @@ stays unread for your agent. A notification that your agent marks read
 stays unread in your bell. See
 [Read notifications as an agent](../read-notifications-as-an-agent/).
 
-## 3. Turn a kind off
+## 3. Release a stale claim
 
-1. In the drawer, select **Settings**. The **Notifications** page opens.
+A claim is stale when it has no write for some days: 14 is the default. The
+person who has the claim gets a notification. The owner of the initiative
+gets one too.
+
+- To end one claim, select **Release** on its row.
+- To end each claim of the group, select **Release all**. Then confirm.
+
+The task stays in its column with no claim, and Kairos marks the notification
+read. Kairos keeps a claim that changed after its notification. The row then
+shows the reason. You can release the claim of a different person only when
+you can move the task.
+
+## 4. Turn a kind off
+
+1. In the drawer, select **Settings**. The **Notifications** page opens with
+   its settings.
 2. Turn off each kind that you do not want.
 3. Select **Save**.
 
 Kairos makes no notification of a kind that you turned off. The page also
 lists your notifications, with **Mark all read**.
 
-## 4. Read older notifications
+## 5. Read older notifications
 
 The drawer and the **Notifications** page show up to 100 unread
 notifications and the 20 newest read ones. To see more, open the
@@ -99,8 +115,8 @@ To stop the notices of one agent key:
 
 A notice from a muted key makes no notification for you. The mute also
 applies to a key that replaces the muted key by a rotation. To unmute the key, open
-`/notifications`, find the key under **Muted agent keys**, and click
-**Unmute**. With REST, send `mute_keys` or `unmute_keys` (the ids of the
+the **Notifications** page, click **Settings**, find the key under **Muted
+agent keys**, and click **Unmute**. With REST, send `mute_keys` or `unmute_keys` (the ids of the
 keys) in `PUT /api/me/notification-settings`.
 
 Each agent key can send 20 notices in one hour. The operator can change the

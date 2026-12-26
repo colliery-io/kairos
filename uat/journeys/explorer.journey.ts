@@ -30,6 +30,13 @@ function field(page: Page, label: string): Locator {
   return page.locator('.cl-field', { has: page.getByText(label, { exact: true }) }).first();
 }
 
+/** Open one group of the filter rail of the search page (KAIROS-T-0859). */
+async function openFilter(page: Page, group: string): Promise<void> {
+  const head = page.locator(`[data-filter="${group}"] .kairos-filter__head`);
+  await expect(head).toBeVisible();
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+}
+
 /** Every short code the graph canvas is currently drawing. */
 async function drawn(page: Page): Promise<string[]> {
   // COLLIERY-T-1836: the canvas is the Aurora `Dag`; the `data-id` of a
@@ -144,20 +151,25 @@ journey(
       const page = await carol.gui();
       await page.goto('/search');
       await field(page, 'Text query').locator('input').fill(phrase);
+      for (const group of ['type', 'place', 'order']) await openFilter(page, group);
       await chips(page, 'Entity types').getByRole('button', { name: 'task', exact: true }).click();
       await field(page, 'Board').locator('select').selectOption(board.slug);
       await field(page, 'Page size').locator('select').selectOption('50');
       await page.getByRole('button', { name: 'Search', exact: true }).click();
       const tasks = panel(page, 'Tasks');
       await expect(tasks).toBeVisible({ timeout: 15_000 });
-      await expect(tasks.getByRole('link', { name: subject, exact: true })).toBeVisible();
-      const hits = await tasks.locator('tbody tr').count();
+      // A result is its title; the code is under it.
+      await expect(tasks.locator(`[data-code="${subject}"]`)).toBeVisible();
+      const hits = await tasks.locator('[data-testid="search-hit"]').count();
       return { query: phrase, board: board.slug, entity_type: 'task', hits, found: subject };
     });
 
     await step(carol, 'opens the one she was asked about and reads what it hangs off', async () => {
       const page = await carol.gui();
-      await panel(page, 'Tasks').getByRole('link', { name: subject, exact: true }).click();
+      await panel(page, 'Tasks')
+        .locator(`[data-code="${subject}"]`)
+        .getByRole('link', { name: subjectTitle, exact: true })
+        .click();
       await page.waitForURL(new RegExp(`/items/${subject}`));
       const relationships = panel(page, 'Relationships');
       await expect(relationships).toBeVisible({ timeout: 15_000 });
@@ -230,7 +242,7 @@ journey(
     await step(carol, 'asks the search page for everything the strategy reaches, rather than a picture of it', async () => {
       const page = await carol.gui();
       await page.goto('/search');
-      await page.getByText('Limit results to items reachable from…').click();
+      for (const group of ['reach', 'order']) await openFilter(page, group);
       await field(page, 'From (short code)').locator('input').fill(strategy);
       await field(page, 'Page size').locator('select').selectOption('50');
       // `parent` is the relationship chip that is on by default; depth 2
@@ -241,8 +253,10 @@ journey(
       await field(page, 'Depth (1–10)').locator('input').fill('2');
       await page.getByRole('button', { name: 'Search', exact: true }).click();
       await expect(panel(page, 'Initiatives')).toBeVisible({ timeout: 15_000 });
-      const links = await page.locator('.cl-panel tbody td a .cl-mono').allInnerTexts();
-      fromSearchPage = [...new Set(links.map((t) => t.trim()).filter(Boolean))].sort();
+      const codes = await page
+        .locator('[data-testid="search-hit"]')
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-code') ?? ''));
+      fromSearchPage = [...new Set(codes.filter(Boolean))].sort();
       expect(fromSearchPage).toContain(initiative);
       expect(fromSearchPage).toContain(subject);
       // Nothing the list names is missing from the picture she just walked.

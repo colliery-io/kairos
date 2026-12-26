@@ -21,6 +21,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { loadBoard, transitionTask, tryArchiveTask } from '../helpers/api';
+import { openFilter, searchHits, type FilterGroup } from '../helpers/search';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -73,8 +74,10 @@ async function hits(page: Page): Promise<string[]> {
   if ((await page.getByText('No matches. Remove a filter or change the query.').count()) > 0) {
     return [];
   }
-  const codes = await page.locator('tbody tr td:first-child .cl-mono').allInnerTexts();
-  return codes.map((c) => c.trim()).sort();
+  const codes = await searchHits(page).evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('data-code') ?? ''),
+  );
+  return codes.sort();
 }
 
 test('search: each filter of the form narrows the hits', async ({ page }) => {
@@ -139,6 +142,14 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
       await expect.poll(() => hits(page), { timeout: 20_000 }).toEqual(all);
     });
 
+    await test.step('a group with no value is closed; open each one', async () => {
+      const groups: FilterGroup[] = ['type', 'place', 'people', 'dates', 'metadata'];
+      for (const group of groups) {
+        await expect(page.locator(`[data-filter="${group}"]`)).toHaveAttribute('data-open', 'false');
+      }
+      for (const group of groups) await openFilter(page, group);
+    });
+
     await test.step('Board, then Board and Column', async () => {
       await select('Board', 'web-delivery', [b]);
       await field(page, 'Board', 'select').selectOption('platform-delivery');
@@ -198,10 +209,9 @@ test('search: each filter of the form narrows the hits', async ({ page }) => {
       await expect(page).toHaveURL(/is_bucket=true/);
       /** The hits of the page by group: initiatives, buckets among them, the rest. */
       const groups = () =>
-        page.locator('tbody tr').evaluateAll((rows) => {
+        searchHits(page).evaluateAll((rows) => {
           const out = { initiatives: 0, buckets: 0, other: 0 };
           for (const row of rows) {
-            if (!row.querySelector('.cl-mono')) continue;
             const panel = row.closest('.cl-panel');
             const title = panel?.querySelector('.cl-panel__title')?.textContent?.trim();
             if (title !== 'Initiatives') {

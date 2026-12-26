@@ -9,6 +9,10 @@
 //! the request. A reload, Back and a shared link give the same search.
 //! The top bar has a search box ([`search_box`]) that opens this page.
 //!
+//! KAIROS-T-0859 (KAIROS-D-0024): the text query is on top, and the filters
+//! are in a rail beside the results ([`filters`]). A result is the title,
+//! then the quiet line of a card.
+//!
 //! The relationships explorer lives in [`relationships`] and mounts at
 //! `/search/relationships/:code` — under this task's path segment per
 //! docs/gui-conventions.md §3 ("sub-routes under your own path segment
@@ -16,6 +20,7 @@
 //! component is standalone so the item-detail task can also embed it.
 
 pub mod data;
+mod filters;
 pub mod graph;
 pub mod graph_model;
 pub mod relationships;
@@ -25,16 +30,19 @@ pub mod url;
 use std::collections::HashMap;
 
 use aurora_dark::components::{
-    ActionIcon, Alert, Anchor, Button, Chip, Divider, Empty, ErrorState, Group, Loading,
-    NumberInput, PageHeader, Panel, Pill, SegmentedControl, Select, Stack, Switch, Table, Text,
-    TextInput,
+    ActionIcon, Alert, Anchor, Button, Chip, Empty, ErrorState, Group, Loading, NumberInput,
+    PageHeader, Panel, Pill, SegmentedControl, Select, Stack, Switch, Text, TextInput,
 };
 use aurora_dark::data::{Pagination, RelativeTime};
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_query_map};
 
+use super::card::{CardCode, CardWho};
+use super::item::api::Family;
+use super::level_mark::LevelMark;
 use crate::auth::use_auth;
+use filters::{FilterGroup, FilterSection};
 
 pub use relationships::RelationshipsPage;
 pub use search_box::ShellSearchBox;
@@ -187,9 +195,9 @@ pub fn SearchPage() -> impl IntoView {
     // ADR-20 rule 3: default listings hide archived work, so this starts
     // OFF and the page sends nothing about it until someone asks.
     let include_put_away = RwSignal::new(false);
-    let traverse_on = RwSignal::new(false);
     let t_from = RwSignal::new(String::new());
-    let t_rel_flags: [RwSignal<bool>; 5] = std::array::from_fn(|i| RwSignal::new(i == 0));
+    let t_rel_flags: [RwSignal<bool>; RELATIONSHIPS.len()] =
+        std::array::from_fn(|i| RwSignal::new(i == 0));
     let t_direction = RwSignal::new("outbound".to_string());
     let t_depth = RwSignal::new(3.0_f64);
     let sort_sel = RwSignal::new(String::new());
@@ -238,9 +246,7 @@ pub fn SearchPage() -> impl IntoView {
         );
         missing_input.set(state.metadata_missing.join(", "));
         include_put_away.set(state.include_deleted);
-        let traverse = state.traverse.clone();
-        traverse_on.set(traverse.is_some());
-        let traverse = traverse.unwrap_or_default();
+        let traverse = state.traverse.clone().unwrap_or_default();
         t_from.set(traverse.from.clone());
         set_chips(&RELATIONSHIPS, &t_rel_flags, &traverse.relationships);
         t_direction.set(traverse.direction.clone());
@@ -258,8 +264,10 @@ pub fn SearchPage() -> impl IntoView {
 
     // Form → state, for the Search button.
     let read_form = move || -> url::SearchState {
-        let traverse = traverse_on.get_untracked().then(|| url::TraverseState {
-            from: t_from.get_untracked().trim().to_string(),
+        // A start item turns the traversal on.
+        let from = t_from.get_untracked().trim().to_string();
+        let traverse = (!from.is_empty()).then(|| url::TraverseState {
+            from,
             relationships: chosen(&RELATIONSHIPS, &t_rel_flags),
             direction: t_direction.get_untracked(),
             depth: (t_depth.get_untracked() as u32).clamp(1, 10),
@@ -453,8 +461,7 @@ pub fn SearchPage() -> impl IntoView {
     let entity_chips = chip_row(&ENTITY_TYPES, &entity_flags);
     let task_chips = chip_row(&TASK_TYPES, &task_flags);
     let work_chips = chip_row(&WORK_CLASSES, &work_flags);
-    // Built lazily — the traverse block re-renders on every toggle.
-    let rel_chips = move || chip_row(&RELATIONSHIPS, &t_rel_flags);
+    let rel_chips = chip_row(&RELATIONSHIPS, &t_rel_flags);
 
     // A person select: anyone, me, then each member by email.
     let person_select = move |label: &'static str, value: RwSignal<String>| {
@@ -471,6 +478,12 @@ pub fn SearchPage() -> impl IntoView {
         }
     };
 
+    let state = Signal::derive(move || parsed.get().state);
+    let clear = {
+        let go_to_state = go_to_state.clone();
+        Callback::new(move |()| go_to_state(&filters::without_filters(&state.get_untracked())))
+    };
+
     let page_go = Callback::new(move |(to, _): (usize, usize)| {
         let mut state = parsed.get_untracked().state;
         state.offset = i64::try_from(to).unwrap_or(0);
@@ -484,61 +497,77 @@ pub fn SearchPage() -> impl IntoView {
     let page_sizes: Vec<String> = PAGE_SIZES.iter().map(|size| size.to_string()).collect();
 
     view! {
-        <PageHeader title="Search" sub="Find work by text, by filters, and by the relationships of an item."/>
+        <PageHeader title="Search"/>
         <Stack gap="md">
-            <Panel title="Query" caption="An item must match each part of the search.">
-                <Stack gap="sm">
-                    <Group align="end" gap="sm" wrap=true>
-                        <TextInput
-                            label="Text query"
-                            placeholder="e.g. sign-up, \"magic link\", auth OR billing"
-                            value=q
-                        />
-                        <Select
-                            label="Sort"
-                            option_pairs=sort_options
-                            value=sort_sel
-                        />
-                        <Select
-                            label="Page size"
-                            options=page_sizes
-                            value=page_size
-                        />
-                        <Button on_click=Callback::new(move |_| submit())>
-                            "Search"
-                        </Button>
-                    </Group>
-                    <Divider/>
-                    // KAIROS-T-0163 / ADR-20: the audit switch. It sits
-                    // above the filters, labelled, because "visible for
-                    // audit" means discoverable by someone who never read
-                    // the docs — a URL-only parameter would not be.
-                    //
-                    // The copy says "put away", never a bare "archived":
-                    // a document's editorial `lifecycle: archived`
-                    // (KAIROS-T-0078) is an unrelated state that can land
-                    // in these same results while the document is
-                    // perfectly live. Nothing is renamed here — this
-                    // comment is the record of the collision for whoever
-                    // eventually does (KAIROS-A-0020, Neutral).
-                    <div data-testid="include-put-away">
+            <form
+                class="kairos-search__query"
+                on:submit=move |event: leptos::ev::SubmitEvent| {
+                    event.prevent_default();
+                    submit();
+                }
+            >
+                <TextInput
+                    label="Text query"
+                    placeholder="e.g. sign-up, \"magic link\", auth OR billing"
+                    value=q
+                />
+                <Button button_type="submit">"Search"</Button>
+            </form>
+                    {move || {
+                        let problems = parsed.get().problems;
+                        (!problems.is_empty()).then(|| view! {
+                            <Alert title="The page cannot use a part of the link" color=token::GOLD>
+                                <Stack gap="xs">
+                                    {problems
+                                        .into_iter()
+                                        .map(|problem| view! { <Text size="sm">{problem}</Text> })
+                                        .collect_view()}
+                                </Stack>
+                            </Alert>
+                        })
+                    }}
+                    {move || {
+                        let message = form_error.get().or_else(|| match request.get() {
+                            Some(Err(message)) => Some(message),
+                            _ => None,
+                        });
+                        message.map(|message| view! {
+                            <Alert title="Nothing to search" color=token::GOLD>
+                                <Text size="sm">{message}</Text>
+                            </Alert>
+                        })
+                    }}
+            <div class="kairos-search">
+                <aside class="kairos-search__rail" aria-label="Filters">
+                    {move || state.with(filters::has_filters).then(|| view! {
+                        <div data-testid="clear-filters">
+                            <Button variant="default" size="xs" on_click=clear>"Clear"</Button>
+                        </div>
+                    })}
+                    <FilterSection group=FilterGroup::Type state>
                         <Stack gap="xs">
-                            <Switch
-                                checked=include_put_away
-                                label="Include work that has been put away"
-                            />
-                            <Text dimmed=true size="xs">
-                                "This is off by default. Then boards, queues and search do \
-                                 not show put-away (archived) work. You can still open it. \
-                                 The results mark it."
-                            </Text>
+                            <Text dimmed=true size="xs">"Entity types"</Text>
+                            <Group gap="xs" wrap=true>{entity_chips}</Group>
                         </Stack>
-                    </div>
-                    <Stack gap="xs">
-                        <Text dimmed=true size="xs">"Entity types"</Text>
-                        <Group gap="xs" wrap=true>{entity_chips}</Group>
-                    </Stack>
-                    <Group gap="sm" wrap=true top=true>
+                        <Stack gap="xs">
+                            <Text dimmed=true size="xs">"Task types"</Text>
+                            <Group gap="xs" wrap=true>{task_chips}</Group>
+                        </Stack>
+                        <Stack gap="xs">
+                            <Text dimmed=true size="xs">"Lanes"</Text>
+                            <Group gap="xs" wrap=true>{work_chips}</Group>
+                        </Stack>
+                        <Select
+                            label="Initiative buckets"
+                            option_pairs=vec![
+                                (String::new(), "Any".to_string()),
+                                ("true".to_string(), "Only buckets".to_string()),
+                                ("false".to_string(), "No buckets".to_string()),
+                            ]
+                            value=bucket_sel
+                        />
+                    </FilterSection>
+                    <FilterSection group=FilterGroup::Place state>
                         {move || {
                             let rest = match boards.get() {
                                 Some(Ok(list)) => list
@@ -592,40 +621,22 @@ pub fn SearchPage() -> impl IntoView {
                             let options = choices("Any", rest, &repo_sel.get());
                             view! { <Select label="Repository" option_pairs=options value=repo_sel/> }
                         }}
-                    </Group>
-                    <Group gap="sm" wrap=true top=true>
+                    </FilterSection>
+                    <FilterSection group=FilterGroup::People state>
                         {person_select("Claimed by", claimed_sel)}
                         {person_select("Owned by", owned_sel)}
                         {person_select("Created by", creator_sel)}
-                    </Group>
-                    <Group gap="sm" wrap=true top=true>
+                    </FilterSection>
+                    <FilterSection group=FilterGroup::Dates state>
                         <TextInput label="Created after" input_type="date" value=created_after/>
                         <TextInput label="Created before" input_type="date" value=created_before/>
                         <TextInput label="Changed after" input_type="date" value=updated_after/>
                         <TextInput label="Changed before" input_type="date" value=updated_before/>
-                    </Group>
-                    <Group gap="md" wrap=true top=true>
-                        <Stack gap="xs">
-                            <Text dimmed=true size="xs">"Task types"</Text>
-                            <Group gap="xs" wrap=true>{task_chips}</Group>
-                        </Stack>
-                        <Stack gap="xs">
-                            <Text dimmed=true size="xs">"Lanes"</Text>
-                            <Group gap="xs" wrap=true>{work_chips}</Group>
-                        </Stack>
-                        <Select
-                            label="Initiative buckets"
-                            option_pairs=vec![
-                                (String::new(), "Any".to_string()),
-                                ("true".to_string(), "Only buckets".to_string()),
-                                ("false".to_string(), "No buckets".to_string()),
-                            ]
-                            value=bucket_sel
-                        />
-                    </Group>
+                    </FilterSection>
+                    <FilterSection group=FilterGroup::Metadata state>
                     <Stack gap="xs">
                         <Group gap="sm">
-                            <Text dimmed=true size="xs">"Metadata values (an item must match each row)"</Text>
+                            <Text dimmed=true size="xs">"Metadata values"</Text>
                             <Button
                                 variant="default"
                                 size="xs"
@@ -661,62 +672,56 @@ pub fn SearchPage() -> impl IntoView {
                             value=missing_input
                         />
                     </Stack>
-                    <Divider/>
+                    </FilterSection>
                     // KAIROS-T-0090: this is result SCOPING, not the graph
                     // story — the graph view lives on each item.
-                    <Switch checked=traverse_on label="Limit results to items reachable from…"/>
-                    {move || traverse_on.get().then(|| view! {
-                        <Group gap="sm" wrap=true top=true>
-                            <TextInput
-                                label="From (short code)"
-                                placeholder="DEMO-S-0001"
-                                value=t_from
+                    <FilterSection group=FilterGroup::Reach state>
+                        <TextInput
+                            label="From (short code)"
+                            placeholder="DEMO-S-0001"
+                            value=t_from
+                        />
+                        <Stack gap="xs">
+                            <Text dimmed=true size="xs">"Relationships"</Text>
+                            <Group gap="xs" wrap=true>{rel_chips}</Group>
+                        </Stack>
+                        <Stack gap="xs">
+                            <Text dimmed=true size="xs">"Direction"</Text>
+                            <SegmentedControl
+                                options=vec![
+                                    "outbound".to_string(),
+                                    "inbound".to_string(),
+                                    "both".to_string(),
+                                ]
+                                value=t_direction
                             />
-                            <Stack gap="xs">
-                                <Text dimmed=true size="xs">"Relationships"</Text>
-                                <Group gap="xs" wrap=true>{rel_chips()}</Group>
-                            </Stack>
-                            <Stack gap="xs">
-                                <Text dimmed=true size="xs">"Direction"</Text>
-                                <SegmentedControl
-                                    options=vec![
-                                        "outbound".to_string(),
-                                        "inbound".to_string(),
-                                        "both".to_string(),
-                                    ]
-                                    value=t_direction
-                                />
-                            </Stack>
-                            <NumberInput label="Depth (1–10)" value=t_depth/>
-                        </Group>
-                    })}
-                    {move || {
-                        let problems = parsed.get().problems;
-                        (!problems.is_empty()).then(|| view! {
-                            <Alert title="The page cannot use a part of the link" color=token::GOLD>
-                                <Stack gap="xs">
-                                    {problems
-                                        .into_iter()
-                                        .map(|problem| view! { <Text size="sm">{problem}</Text> })
-                                        .collect_view()}
-                                </Stack>
-                            </Alert>
-                        })
-                    }}
-                    {move || {
-                        let message = form_error.get().or_else(|| match request.get() {
-                            Some(Err(message)) => Some(message),
-                            _ => None,
-                        });
-                        message.map(|message| view! {
-                            <Alert title="Nothing to search" color=token::GOLD>
-                                <Text size="sm">{message}</Text>
-                            </Alert>
-                        })
-                    }}
-                </Stack>
-            </Panel>
-
+                        </Stack>
+                        <NumberInput label="Depth (1–10)" value=t_depth/>
+                    </FilterSection>
+                    <FilterSection group=FilterGroup::Order state>
+                        <Select label="Sort" option_pairs=sort_options value=sort_sel/>
+                        <Select label="Page size" options=page_sizes value=page_size/>
+                    </FilterSection>
+                    // KAIROS-T-0163 / ADR-20: the audit switch. It sits
+                    // in the rail in no group, labelled, because "visible for
+                    // audit" means discoverable by someone who never read
+                    // the docs — a URL-only parameter would not be.
+                    //
+                    // The copy says "put away", never a bare "archived":
+                    // a document's editorial `lifecycle: archived`
+                    // (KAIROS-T-0078) is an unrelated state that can land
+                    // in these same results while the document is
+                    // perfectly live. Nothing is renamed here — this
+                    // comment is the record of the collision for whoever
+                    // eventually does (KAIROS-A-0020, Neutral).
+                    <div data-testid="include-put-away">
+                        <Switch
+                            checked=include_put_away
+                            label="Include work that has been put away"
+                        />
+                    </div>
+                </aside>
+                <div class="kairos-search__results">
             {move || match results.get() {
                 None => view! { <Loading label="Searching…"/> }.into_any(),
                 Some(Err(error)) => view! {
@@ -726,7 +731,7 @@ pub fn SearchPage() -> impl IntoView {
                     />
                 }.into_any(),
                 Some(Ok(None)) => view! {
-                    <Empty message="Search the strategies, initiatives, tasks, documents and ADRs. Type a text query, or add a filter or a traversal. Then click Search."/>
+                    <Empty message="Search the strategies, initiatives, tasks, documents and ADRs. Type a text query or set a filter. Then click Search."/>
                 }.into_any(),
                 Some(Ok(Some(response))) if response.total == 0 => view! {
                     <Empty message="No matches. Remove a filter or change the query."/>
@@ -744,9 +749,6 @@ pub fn SearchPage() -> impl IntoView {
                     let page_total = usize::try_from(total).unwrap_or(0);
                     view! {
                         <Stack gap="xs">
-                            <Text dimmed=true size="sm">
-                                "The groups are the types of the items."
-                            </Text>
                             // KAIROS-T-0326: the pager says the range.
                             <Pagination
                                 offset=page_offset
@@ -758,23 +760,26 @@ pub fn SearchPage() -> impl IntoView {
                                 })
                             />
                         </Stack>
-                        <ResultGroup entity="strategy" title="Strategies" hits=groups.strategies board_names column_names/>
-                        <ResultGroup entity="initiative" title="Initiatives" hits=groups.initiatives board_names column_names/>
-                        <ResultGroup entity="task" title="Tasks" hits=groups.tasks board_names column_names/>
-                        <ResultGroup entity="document" title="Documents" hits=groups.documents board_names column_names/>
-                        <ResultGroup entity="adr" title="ADRs" hits=groups.adrs board_names column_names/>
+                        <ResultGroup title="Strategies" hits=groups.strategies board_names column_names/>
+                        <ResultGroup title="Initiatives" hits=groups.initiatives board_names column_names/>
+                        <ResultGroup title="Tasks" hits=groups.tasks board_names column_names/>
+                        <ResultGroup title="Documents" hits=groups.documents board_names column_names/>
+                        <ResultGroup title="ADRs" hits=groups.adrs board_names column_names/>
                     }.into_any()
                 }
             }}
+                </div>
+            </div>
         </Stack>
     }
 }
 
-/// One entity-type result group: a panel with linked rows (omitted when
-/// the group is empty, mirroring the wire shape).
+/// One entity-type result group: a panel with its results (omitted when
+/// the group is empty, mirroring the wire shape). KAIROS-T-0859: a result
+/// is its title, then the quiet line of a card with the full code. A hit
+/// has no time in its column, so the line gives the time of its creation.
 #[component]
 fn ResultGroup(
-    entity: &'static str,
     title: &'static str,
     hits: Vec<data::Hit>,
     /// Board id → slug.
@@ -840,61 +845,46 @@ fn ResultGroup(
                         .and_then(|id| column_names.with(|names| names.get(id).cloned()));
                     place_label(board.as_deref(), column.as_deref())
                 };
-                let person = person_label(&hit);
+                // The initials come from the name; the hover text says
+                // "(agent)" or "(owner)".
+                let who = hit
+                    .claim
+                    .as_ref()
+                    .or(hit.owner.as_ref())
+                    .map(|person| person.display_name.clone());
+                let tip = person_label(&hit);
+                let code = hit.short_code.clone();
                 view! {
-                    <tr class:kairos-search__hit--put-away=is_put_away>
-                        <td>
-                            <Anchor href=detail>
-                                <span class="cl-mono">{hit.short_code.clone()}</span>
-                            </Anchor>
-                        </td>
-                        <td>
-                            <Group gap="sm">
-                                <Text size="sm">{hit.title.clone()}</Text>
-                                {put_away_badge}
-                                {task_pill}
-                                {bucket_pill}
-                            </Group>
-                            {snippet}
-                        </td>
-                        <td data-testid="search-hit-place"><Text dimmed=true size="sm">{place}</Text></td>
-                        <td data-testid="search-hit-person"><Text dimmed=true size="sm">{person}</Text></td>
-                        <td><Text dimmed=true size="sm"><RelativeTime iso=created/></Text></td>
-                        <td><Anchor href=explore>"relationships"</Anchor></td>
-                    </tr>
+                    <li
+                        class="kairos-hit"
+                        class:kairos-search__hit--put-away=is_put_away
+                        data-testid="search-hit"
+                        data-code=hit.short_code.clone()
+                    >
+                        <Group gap="sm" wrap=true>
+                            <a class="kairos-card__title" href=detail>{hit.title.clone()}</a>
+                            {put_away_badge}
+                            {task_pill}
+                            {bucket_pill}
+                        </Group>
+                        <div class="kairos-card__line">
+                            {Family::of_short_code(&code).map(|family| view! { <LevelMark family/> })}
+                            <CardCode code/>
+                            <span data-testid="search-hit-place">{place}</span>
+                            <span data-testid="search-hit-person">
+                                {who.map(|name| view! { <CardWho name tip/> })}
+                            </span>
+                            <span>"created " <RelativeTime iso=created/></span>
+                            <Anchor href=explore>"graph"</Anchor>
+                        </div>
+                        {snippet}
+                    </li>
                 }
             })
             .collect_view();
         view! {
             <Panel title=title caption=caption>
-                <Group gap="sm">
-                    <Pill color=entity_color(entity)>{entity}</Pill>
-                </Group>
-                // The same widths in each group, so the tables line up.
-                <Table
-                    label=title
-                    fixed=true
-                    widths=vec![
-                        "13%".into(),
-                        "37%".into(),
-                        "16%".into(),
-                        "12%".into(),
-                        "9%".into(),
-                        "13%".into(),
-                    ]
-                >
-                    <thead>
-                        <tr>
-                            <th>"Code"</th>
-                            <th>"Title"</th>
-                            <th>"Place"</th>
-                            <th>"Person"</th>
-                            <th>"Created"</th>
-                            <th>"Explore"</th>
-                        </tr>
-                    </thead>
-                    <tbody>{rows}</tbody>
-                </Table>
+                <ul class="kairos-hits">{rows}</ul>
             </Panel>
         }
     })

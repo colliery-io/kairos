@@ -48,7 +48,7 @@ test('an empty team page is a list of lines, and loose documents are one closed 
     const boards = await call(alice, 'GET', '/api/boards?limit=200');
     const board = boards.items.find((b: any) => b.team_id === team.id && b.board_level === 'delivery');
     doc = (
-      await call(alice, 'POST', '/api/documents', { title: `Loose ${slug}`, board_id: board.id })
+      await call(alice, 'POST', '/api/documents', { title: `Loose ${slug}`, board: board.slug })
     ).short_code;
     await call(alice, 'POST', `/api/teams/${team.id}/pages`, {
       kind: 'folder', slug: 'runbooks', title: 'Runbooks', position: 1,

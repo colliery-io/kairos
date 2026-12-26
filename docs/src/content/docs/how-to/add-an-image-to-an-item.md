@@ -65,6 +65,7 @@ and the tool give the same codes.
 |---|---|---|
 | `IMAGE_TYPE` | The file is not a png, jpeg, gif or webp image. Kairos reads the type from the file, not from its name | Save the image as a png file |
 | `IMAGE_TOO_LARGE` | The file is larger than 512 KB | Make the image smaller, or crop it |
+| `IMAGE_RATE_LIMITED` | You, or your agent key, uploaded the limit of images in one hour (60 by default) | Wait for the time that the message gives, then upload again |
 | `IMAGE_STORE_UNAVAILABLE` | The store of the images did not answer | Try again later. If the message stays, tell an admin |
 
 A paste of text does not upload an image. This is also true when the

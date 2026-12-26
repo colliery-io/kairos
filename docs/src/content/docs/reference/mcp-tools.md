@@ -108,9 +108,10 @@ The tool gives a tool error, with the reason, for each of these:
   the folders gets this error also when it does not exist;
 - a file larger than 512 KB, with `IMAGE_TOO_LARGE`: the proxy does not send
   it;
-- a refusal of the server, with its code: `IMAGE_TYPE` for a file that is not
-  an image (an SVG file too), `IMAGE_STORE_UNAVAILABLE` when the store of the
-  images does not answer.
+- a refusal of the server, with its code. `IMAGE_TYPE`: the file is not an
+  image (an SVG file too). `IMAGE_RATE_LIMITED`: the agent key is at the
+  limit of one hour. `IMAGE_STORE_UNAVAILABLE`: the store of the images does
+  not answer.
 
 The folder of the session is `CLAUDE_PROJECT_DIR`, else the folder where the
 proxy runs. The temp folders are the temp folder of the system and `/tmp`.

@@ -17,6 +17,7 @@
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
+import { openRow } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -64,7 +65,13 @@ async function openAdmin(page: Page, path: string, title: string) {
  * not correct shows its refusal below the field, and the editor stays open.
  */
 async function refusedInEditor(list: Locator, rule: string, slug: string, message: string) {
+  // KAIROS-T-0863: an entry of the new lists is a line that opens, and the
+  // rules of its fields show on request.
+  const row = list.locator('.kairos-row').first();
+  if ((await row.count()) > 0) await openRow(row);
   await list.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  const about = list.getByText('About these fields', { exact: true });
+  if ((await about.count()) > 0) await about.first().click();
   await expect(list.getByText(rule)).toBeVisible();
   const slugField = field(list, 'Slug');
   await slugField.locator('input').fill(slug);
@@ -174,7 +181,8 @@ test('slug forms: each form gives the rule and shows the refusal below the field
   });
 
   await test.step('repositories: the create form and the editor of a row', async () => {
-    await openAdmin(page, '/admin/repositories', 'Register repository');
+    await openAdmin(page, '/admin/repositories', 'All repositories');
+    await page.getByRole('button', { name: 'New repository' }).click();
     const form = panel(page, 'Register repository');
     await expect(form.locator('[data-testid="repository-rules"]')).toContainText(
       REPOSITORY_SLUG_RULE,

@@ -437,6 +437,10 @@ Use these components. Do not make a second one for the same job.
   page shows who, what and when, and not the raw `details` of the log. When
   the server writes a new form of `details`, add its sentence and a line to
   the test of the module.
+- **The list of an admin page** (`pages/admin/row_list.rs` `RowList`,
+  `RowFilter`, `AdminRow`). Each entry is one line that opens in place. Its
+  actions are in its "More" menu, and a delete asks first. A closed entry
+  reads nothing. `About` holds the rules of the fields of a form.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

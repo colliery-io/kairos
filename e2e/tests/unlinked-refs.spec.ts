@@ -11,6 +11,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createForgeConnection, createRepository, deliverGithubWebhook } from '../helpers/api';
+import { openRow } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -40,6 +41,7 @@ test('a pull request with no item shows on the repository and on the team page',
       await login(page);
       await page.goto('/admin/repositories');
       await expect(row).toBeVisible({ timeout: 30_000 });
+      await openRow(row);
       await refs.getByRole('button', { name: 'Show not linked' }).click();
       await expect(refs).toContainText(
         'Each open branch and pull request of this repository is linked to an item.',
@@ -67,6 +69,7 @@ test('a pull request with no item shows on the repository and on the team page',
       });
       expect(status).toBeLessThan(300);
       await page.reload();
+      await openRow(row);
       await refs.getByRole('button', { name: 'Show not linked' }).click();
       await expect(refs).toContainText(title, { timeout: 15_000 });
       await expect(refs).toContainText('by robin');

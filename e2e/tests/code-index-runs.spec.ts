@@ -17,6 +17,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createRepository } from '../helpers/api';
 import { commitId, emptyIndex } from '../helpers/index-db';
+import { openRow } from '../helpers/admin';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -47,6 +48,7 @@ const panelOf = (page: Page, slug: string) =>
 
 async function openPanel(page: Page, slug: string) {
   await page.goto('/admin/repositories');
+  await openRow(page.locator(`[data-repo="${slug}"]`).first());
   const panel = panelOf(page, slug);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await panel.getByRole('button', { name: 'Show code index' }).click();
@@ -165,6 +167,10 @@ test('code index breakers: none tripped, then one tripped', async ({ page }) => 
     await expect(breakers.getByRole('link', { name: slug })).toHaveAttribute('href', '/admin/repositories');
 
     await page.goto('/admin/repositories');
+    // KAIROS-T-0863: the closed line marks the stopped builder.
+    const row = page.locator(`[data-repo="${slug}"]`).first();
+    await expect(row.locator('.cl-pill', { hasText: 'index stopped' })).toBeVisible({ timeout: 30_000 });
+    await openRow(row);
     await expect(
       page.locator(`[data-repo="${slug}"]`).first().locator('[data-testid="code-index-breaker-status"]'),
     ).toContainText('Kairos starts no build of this repository until a person pushes "Build again"', {

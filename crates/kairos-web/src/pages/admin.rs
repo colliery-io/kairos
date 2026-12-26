@@ -57,6 +57,7 @@ mod member_grants;
 mod members;
 mod metadata;
 mod repositories;
+mod row_list;
 mod service_accounts;
 mod streams;
 mod teams;
@@ -550,7 +551,11 @@ pub(crate) fn run_form_mutation<F>(
             }
             Err(refusal) if is_form_refusal(&refusal, fields) => {
                 outcome.set(None);
-                refused.set(Some(refusal));
+                // KAIROS-T-0863: the form can be gone, because its row
+                // closed. Then the refusal is a notice of the page.
+                if let Some(Some(refusal)) = refused.try_set(Some(refusal)) {
+                    outcome.set(Some(Err(refusal.error)));
+                }
             }
             Err(refusal) => {
                 refused.set(None);

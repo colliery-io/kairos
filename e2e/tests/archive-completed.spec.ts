@@ -17,6 +17,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, transitionTask, tryArchiveTask } from '../helpers/api';
+import { boardMoreItem, openBoardMore } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -77,10 +78,9 @@ async function asBob(browser: Browser, slug: string): Promise<void> {
     await expect(page.locator('section.kairos-board__column').first()).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByRole('button', { name: 'Flow', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Archive completed', exact: true })).toHaveCount(
-      0,
-    );
+    // KAIROS-T-0833: the actions of the board are in its More menu.
+    await expect(await boardMoreItem(page, 'Flow')).toBeVisible();
+    await expect(await boardMoreItem(page, 'Archive completed')).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -101,7 +101,10 @@ test('Archive completed archives the done tasks of the board, after the count', 
   const boardId: string = team.delivery_board_id;
   const codes: string[] = [];
   const card = (code: string) => page.locator('article.kairos-card', { hasText: code });
-  const button = page.getByRole('button', { name: 'Archive completed', exact: true });
+  // KAIROS-T-0833: the item of the More menu of the board.
+  const button = page
+    .locator('[data-testid="board-more"]')
+    .getByRole('menuitem', { name: 'Archive completed', exact: true });
 
   try {
     const made = async (name: string) => {
@@ -121,6 +124,7 @@ test('Archive completed archives the done tasks of the board, after the count', 
       await page.goto(`/boards/${board.slug}`);
       await expect(card(first)).toBeVisible({ timeout: 30_000 });
       await expect(card(open)).toBeVisible();
+      await openBoardMore(page);
       await expect(button).toBeEnabled();
       await button.click();
       const dialog = page.getByRole('dialog');
@@ -138,6 +142,7 @@ test('Archive completed archives the done tasks of the board, after the count', 
       await expect(card(first)).toHaveCount(0);
       await expect(card(second)).toHaveCount(0);
       await expect(card(open)).toBeVisible();
+      await openBoardMore(page);
       await expect(button).toBeDisabled();
     });
 

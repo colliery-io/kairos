@@ -35,6 +35,7 @@ import {
   trySetWorkClass,
   tryTransitionTask,
 } from '../helpers/api';
+import { editItem, itemMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -189,7 +190,7 @@ test('requests: a member who does not manage a delivery board sends a request to
     // Planned lane.
     const card = cardIn(carol, platform.entryColumnName, 'support', plainTitle);
     await expect(card).toBeVisible();
-    await expect(card.locator('a.kairos-card__code')).toHaveText(plain);
+    await expect(card.locator('.kairos-card__code')).toHaveAttribute('data-copy', plain);
     await expect(cardIn(carol, platform.entryColumnName, 'planned', plainTitle)).toHaveCount(0);
     const notice = carol.locator('[data-testid="request-sent"]');
     await expect(notice).toContainText(
@@ -234,19 +235,20 @@ test('requests: a member who does not manage a delivery board sends a request to
   await test.step('f. carol opens her request: she edits the title, and has no control that moves it', async () => {
     // By the card: the notice names the request that was sent last.
     await cardIn(carol, platform.entryColumnName, 'support', plainTitle)
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await carol.waitForURL(new RegExp(`/items/${plain}`));
     const editor = carol.locator('.kairos-editor');
     // KAIROS-T-0323: the page opens in Preview; Edit gives the form.
-    await editor.getByRole('button', { name: 'Edit', exact: true }).click();
+    await editItem(carol);
     await expect(editor.locator('textarea.kairos-editor__textarea')).toBeVisible();
     await field(editor, 'Title').locator('input').fill(editedTitle);
     await editor.getByRole('button', { name: 'Save' }).click();
     await expect(carol.locator('.cl-toast', { hasText: /Saved — the item is now at v/ })).toBeVisible();
     expect((await readTask(GUI, alice, plain)).title).toBe(editedTitle);
     // She created it, so she can also archive it.
-    await expect(carol.getByRole('button', { name: 'Archive', exact: true })).toBeEnabled();
+    await expect(await itemMoreItem(carol, 'Archive')).toBeEnabled();
+    await carol.keyboard.press('Escape');
     await expectNoMoveControls(carol);
   });
 
@@ -278,7 +280,7 @@ test('requests: a member who does not manage a delivery board sends a request to
     const card = cardIn(carol, platform.entryColumnName, 'planned', editedTitle);
     await expect(card).toBeVisible();
     await expect(card).toHaveAttribute('draggable', 'false');
-    await card.locator('a.kairos-card__code').click();
+    await card.locator('a.kairos-card__title').click();
     await carol.waitForURL(new RegExp(`/items/${plain}`));
     await expectNoMoveControls(carol);
     const todo = platform.columnId.get('Todo')!;

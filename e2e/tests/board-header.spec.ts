@@ -10,6 +10,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { readEachPage } from '../helpers/api';
+import { boardMoreItem, openBoardMore } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -39,6 +40,8 @@ test('the board header: filters, owner lanes, Members and the New document dialo
     await expect(page.locator('[data-testid="card-filters"] [data-testid="filter-mine"]')).toBeVisible();
     await expect(page.locator('[data-testid="owner-lens"]')).toContainText('Lanes');
     await expect(page.locator('[data-testid="owner-lens"] [data-testid="group-by-owner"]')).toBeVisible();
+    // KAIROS-T-0833: Members is in the More menu of the board.
+    await openBoardMore(page);
     const members = page.locator('[data-testid="board-members-link"]');
     await expect(members).toHaveAttribute('href', new RegExp(`^/admin/boards/${platform.id}#`));
     await members.click();
@@ -47,7 +50,7 @@ test('the board header: filters, owner lanes, Members and the New document dialo
 
   await test.step('the New document dialog names the owner board', async () => {
     await page.goto('/boards/platform-delivery');
-    await page.getByRole('button', { name: 'New document', exact: true }).click();
+    await (await boardMoreItem(page, 'New document')).click();
     await expect(page.locator('[data-testid="create-document-owner"]')).toContainText(
       `The owner board is ${platform.name}.`,
     );
@@ -70,5 +73,6 @@ test('bob, a member who is not an admin, has no Members link', async ({ page }) 
   await page.goto('/boards/platform-delivery');
   await expect(page.locator('article.kairos-card').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-testid="card-filters"]')).toBeVisible();
+  await openBoardMore(page);
   await expect(page.locator('[data-testid="board-members-link"]')).toHaveCount(0);
 });

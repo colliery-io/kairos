@@ -22,6 +22,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { getTeamPage, patchTeamPage } from '../helpers/api';
+import { openTeamTab } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -51,6 +52,10 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
       .locator('.kairos-nav__section')
       .getByRole('link', { name: 'Platform', exact: true })
       .click();
+    // KAIROS-T-0833: the name of a team opens its Board tab. The charter
+    // and the announcements are on About; the tree is on Docs.
+    await page.waitForURL(/\/boards\/platform-delivery$/);
+    await openTeamTab(page, 'About');
     await page.waitForURL(/\/teams\/platform$/);
 
     // Charter renders through the markdown pipeline (seeded content).
@@ -69,6 +74,8 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
 
     // Documentation tree: the folders the team made (KAIROS-T-0436: no
     // seeded folder set), nested.
+    await openTeamTab(page, 'Docs');
+    await page.waitForURL(/\/teams\/platform\/docs$/);
     const docs = panel(page, 'Documentation');
     await expect(docs.getByText('Support Processes')).toHaveCount(0);
     const docsFolder = docs.locator('details.kairos-doctree__folder', {
@@ -232,6 +239,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
     // preserved the disclosure state is a DOM-reuse detail — force both
     // folders open instead of toggling blindly (a click on an
     // already-open <details> would CLOSE it).
+    await openTeamTab(page, 'Docs');
     const docs = panel(page, 'Documentation');
     const docsFolder = docs.locator('details.kairos-doctree__folder', {
       has: page.locator('summary', { hasText: 'Documentation' }),
@@ -305,7 +313,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
 
   // 6. Charter protection: content edit only -------------------------------
   await test.step('charter offers no destructive controls', async () => {
-    await page.getByRole('link', { name: 'Platform', exact: true }).first().click();
+    await page.goto('/teams/platform');
     await page.waitForURL(/\/teams\/platform$/);
     await panel(page, 'Charter')
       .getByRole('link', { name: 'Open / edit the charter' })
@@ -327,10 +335,12 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
   await test.step('web team page: reads open, no write affordances for bob', async () => {
     await page
       .locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Teams', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
     await page.waitForURL(/\/teams$/);
-    await page.locator('.kairos-board-tile', { hasText: 'Web' }).click();
+    await page.locator('.kairos-board-tile', { hasText: 'Web Delivery' }).click();
+    await page.waitForURL(/\/boards\/web-delivery$/);
+    await openTeamTab(page, 'About');
     await page.waitForURL(/\/teams\/web$/);
 
     // Reads are open tenant-wide: charter + the seeded announcement show.
@@ -346,8 +356,11 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
     await expect(announcements.getByRole('button', { name: 'Post' })).toHaveCount(0);
     // KAIROS-T-0094, KAIROS-T-0438: and no create in the tree either. A
     // non-member sees no affordance rather than a button that 403s.
+    await openTeamTab(page, 'Docs');
+    await expect(panel(page, 'Documentation')).toBeVisible();
     await expect(panel(page, 'Documentation').getByRole('button', { name: '+ Page' })).toHaveCount(0);
     await expect(panel(page, 'Documentation').getByRole('button', { name: '+ Folder' })).toHaveCount(0);
+    await openTeamTab(page, 'About');
     await panel(page, 'Charter')
       .getByRole('link', { name: 'Open / edit the charter' })
       .click();

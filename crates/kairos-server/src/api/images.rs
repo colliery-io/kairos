@@ -15,6 +15,11 @@
 //! applies (KAIROS-A-0006 has no global capability; KAIROS-A-0091 rules 4
 //! and 5). A read needs no more: each member reads each item.
 //!
+//! HOW MANY. One agent key, or one person with no key, can upload
+//! `KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR` images in one hour (default 60; 0
+//! turns the limit off). Over the limit: 429 `IMAGE_RATE_LIMITED`, and
+//! nothing is stored (KAIROS-T-0843).
+//!
 //! WHAT KAIROS TAKES. A png, jpeg, gif or webp file of
 //! [`MAX_IMAGE_BYTES`] at most. Kairos finds the type from the first bytes
 //! of the file ([`ImageType::of`]), not from the name or from the
@@ -109,6 +114,25 @@ fn not_an_image() -> ApiError {
          bytes of the file, not from its name. Kairos does not take an SVG file.",
     )
     .with_details(json!({ "field": "body", "allowed": type_names() }))
+}
+
+/// 429 `IMAGE_RATE_LIMITED` (KAIROS-T-0843): the uploader sent `limit`
+/// images in the last hour.
+fn rate_limited(limit: u32, retry_after: i64) -> ApiError {
+    ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "IMAGE_RATE_LIMITED",
+        format!(
+            "You uploaded {limit} images in the last hour. That is the limit for each agent \
+             key (a person with no key counts as one). Kairos stored nothing. Send the image \
+             again after {retry_after} seconds."
+        ),
+    )
+    .with_details(json!({
+        "limit": limit,
+        "window_secs": kairos_db::images::UPLOAD_WINDOW.num_seconds(),
+        "retry_after_secs": retry_after,
+    }))
 }
 
 fn no_image(id: &str) -> ApiError {
@@ -232,6 +256,7 @@ fn is_length_limit(error: &axum::Error) -> bool {
         (status = 413, description = "The image is larger than 512 KB (IMAGE_TOO_LARGE)", body = kairos_client::types::ErrorEnvelope),
         (status = 415, description = "The body is not a png, jpeg, gif or webp image (IMAGE_TYPE)", body = kairos_client::types::ErrorEnvelope),
         (status = 422, description = "The body is empty", body = kairos_client::types::ErrorEnvelope),
+        (status = 429, description = "The uploader is at the limit of one hour; nothing is stored (IMAGE_RATE_LIMITED)", body = kairos_client::types::ErrorEnvelope),
         (status = 503, description = "The store of the images did not answer; nothing is stored (IMAGE_STORE_UNAVAILABLE)", body = kairos_client::types::ErrorEnvelope),
     ),
 )]
@@ -259,7 +284,8 @@ pub(crate) async fn upload_image(
     let store = store(&state);
     let backend = store.for_new();
 
-    let user = auth.user_id;
+    let (user, agent_key) = (auth.user_id, auth.agent_key);
+    let limit = state.config.image_upload_limit_per_hour;
     let backend_name = backend.name();
     let row_name = name.clone();
     state
@@ -270,7 +296,13 @@ pub(crate) async fn upload_image(
             if let Some(refusal) = ApiError::outside_key_scope(kairos_core::abac::MEMBER, None) {
                 return Err(refusal);
             }
-            kairos_db::images::insert(
+            // KAIROS-T-0843: the rate limit, for the agent key of the
+            // request and the keys that it replaced, or for the person.
+            let key_chain = crate::api::notifications::reader_for(conn, user, agent_key)?
+                .from_key()
+                .map(|key| key.chain)
+                .unwrap_or_default();
+            kairos_db::images::insert_limited(
                 conn,
                 &NewImage {
                     id,
@@ -278,10 +310,18 @@ pub(crate) async fn upload_image(
                     size_bytes: size as i32,
                     name: &row_name,
                     uploaded_by: user,
+                    agent_key_id: agent_key,
                     backend: backend_name,
                 },
+                &key_chain,
+                limit,
             )
-            .map_err(ApiError::internal)
+            .map_err(|e| match e {
+                kairos_db::images::InsertError::RateLimited { limit, retry_after } => {
+                    rate_limited(limit, retry_after)
+                }
+                kairos_db::images::InsertError::Database(e) => ApiError::internal(e),
+            })
         })
         .await?;
     // KAIROS-T-0825: an object store that does not answer must not hold the

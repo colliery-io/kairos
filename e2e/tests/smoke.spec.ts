@@ -31,6 +31,7 @@ import {
   getTask,
   patchTask,
 } from '../helpers/api';
+import { logOut, openUserMenu, closeUserMenu, editItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -70,8 +71,10 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await page.goto('/boards');
     const header = page.locator('.cl-appshell__header');
     await expect(header.getByText('alice', { exact: true })).toBeVisible();
-    await expect(header.locator('.cl-pill', { hasText: 'demo' })).toBeVisible();
-    await expect(header.locator('.cl-pill', { hasText: 'admin' })).toBeVisible();
+    // KAIROS-T-0831: the organization and the role are in the user menu.
+    await openUserMenu(page);
+    await expect(header.locator('[data-testid="whoami"]')).toContainText('demo · admin');
+    await closeUserMenu(page);
   });
 
   // 2. Board list renders the seeded boards --------------------------------
@@ -80,18 +83,15 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await expect(tiles.filter({ hasText: 'Platform Delivery' })).toBeVisible();
     // seed-demo provisions 5 boards.
     await expect(tiles).toHaveCount(5);
-    // KAIROS-T-0319: the delivery band is one grid, so at laptop width the
-    // 2 delivery boards are in one row. Each tile links to its team.
+    // KAIROS-T-0319: the band of the teams is one grid, so at laptop width
+    // the 2 teams are in one row. KAIROS-T-0832: a tile of the band is a
+    // team; it has the name of the team and of its board, and it opens the
+    // board of the team.
     const platform = tiles.filter({ hasText: 'Platform Delivery' });
     const web = tiles.filter({ hasText: 'Web Delivery' });
-    await expect(platform.getByRole('link', { name: 'Platform', exact: true })).toHaveAttribute(
-      'href',
-      '/teams/platform',
-    );
-    await expect(web.getByRole('link', { name: 'Web', exact: true })).toHaveAttribute(
-      'href',
-      '/teams/web',
-    );
+    await expect(platform).toContainText('Platform');
+    await expect(platform.getByRole('link')).toHaveAttribute('href', '/boards/platform-delivery');
+    await expect(web.getByRole('link')).toHaveAttribute('href', '/boards/web-delivery');
     const platformBox = await platform.boundingBox();
     const webBox = await web.boundingBox();
     expect(platformBox && webBox && Math.abs(platformBox.y - webBox.y) < 1).toBe(true);
@@ -127,13 +127,18 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await expect(modal).toBeHidden();
     const created = cardIn(page, 'Backlog', createdTitle);
     await expect(created).toBeVisible();
-    // KAIROS-T-0076: the identifier is the detail link with a copy-link
-    // button beside it; the title is plain text.
-    await expect(created.locator('a.kairos-card__code')).toBeVisible();
-    await expect(created.locator('a.kairos-card__title')).toHaveCount(0);
-    await expect(
-      created.getByRole('button', { name: 'Copy link' }),
-    ).toBeVisible();
+    // KAIROS-T-0830: the title is first and is the link to the item. The
+    // code is a button that copies it, with no copy button beside it. The
+    // board shows the code without its prefix; the full code stays in
+    // the text.
+    await expect(created.locator('a.kairos-card__title')).toBeVisible();
+    await expect(created.locator('button.kairos-card__code')).toBeVisible();
+    await expect(created.locator('button.kairos-card__code')).toHaveAttribute(
+      'data-copy',
+      /^PLATFORM-T-\d{4}$/,
+    );
+    await expect(created.locator('.cl-pill', { hasText: /^task$/ })).toHaveCount(0);
+    await expect(created.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
   });
 
   // 5. Transition the new task by drag-and-drop (KAIROS-T-0064/T-0075) -----
@@ -201,7 +206,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     // Navigate in-app (preserve the in-memory session): click the card's
     // short code (KAIROS-T-0076 — the identifier is the link).
     await cardIn(page, 'Active', 'PLATFORM-T-0001')
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\/PLATFORM-T-0001/);
     const editor = page.locator('.kairos-editor');
@@ -210,7 +215,19 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     // and there is no textarea until Edit is selected.
     await expect(editor.locator('.kairos-markdown')).toBeVisible();
     await expect(contentArea).toHaveCount(0);
-    await editor.getByRole('button', { name: 'Edit', exact: true }).click();
+    // KAIROS-T-0836: the content reads as a page. No Save, no Preview
+    // switch and no version pill show until Edit.
+    await expect(editor.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(editor.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
+    await expect(editor.getByText(/editing v/)).toHaveCount(0);
+    await editItem(page);
+    await expect(contentArea).toBeVisible();
+    // Cancel goes back to the content, and Edit opens the editor again.
+    await contentArea.fill('A change that Cancel drops.');
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(contentArea).toHaveCount(0);
+    await expect(editor.getByText('A change that Cancel drops.')).toHaveCount(0);
+    await editItem(page);
     await expect(contentArea).toBeVisible();
 
     // KAIROS-T-0065/T-0078: the metadata catalog is entity-scoped at the
@@ -279,13 +296,13 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
   await test.step('detail-page move control transitions the created card', async () => {
     // In-app navigation back to the board (memory-only token — no goto).
     await page.locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Boards', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
-    await page.waitForURL(/\/boards$/);
+    await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }).click();
     await page.waitForURL(/\/boards\/platform-delivery/);
     await cardIn(page, 'Todo', createdTitle)
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\//);
 
@@ -320,9 +337,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
 
   // 8. Logout --------------------------------------------------------------
   await test.step('logout', async () => {
-    await page.locator('.cl-appshell__header')
-      .getByRole('button', { name: 'Log out' })
-      .click();
+    await logOut(page);
     await page.waitForURL(/\/login/);
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });

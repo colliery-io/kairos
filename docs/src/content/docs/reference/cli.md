@@ -3443,8 +3443,8 @@ When the deployment refuses a request or does not answer, the client gets a
 JSON-RPC error with the reason.
 
 The command also has one tool of its own, `upload_image`, in the profiles
-`work` and `all`. The tool reads an image file of this computer and sends it
-to the deployment. See
+`work` and `all`. The tool reads an image file and sends it to the deployment.
+The file must be in the folder of the session or in a temp folder. See
 [The tool of the proxy](../mcp-tools/#the-tool-of-the-proxy-upload_image).
 
 When the command cannot find a deployment or a credential, it does not stop.

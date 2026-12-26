@@ -16,6 +16,11 @@ pub const MAX_IMAGE_BYTES: usize = 512 * 1024;
 /// 3 days after its last use, or after its upload if no content named it.
 pub const UNUSED_IMAGE_DAYS: i64 = 3;
 
+/// The default of `KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR` (KAIROS-T-0843): the
+/// images that one agent key, or one person with no key, can upload in one
+/// hour.
+pub const UPLOADS_PER_HOUR: u32 = 60;
+
 /// The start of the URL of an image on the Kairos host. The id of the image
 /// follows.
 pub const IMAGE_PATH_PREFIX: &str = "/images/";

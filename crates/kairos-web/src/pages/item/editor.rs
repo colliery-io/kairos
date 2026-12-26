@@ -39,6 +39,9 @@ pub fn ContentEditor(
     /// The terms of the dictionary of the organization (KAIROS-T-0734).
     #[prop(into)]
     terms: Signal<Vec<kairos_markdown::TermLink>>,
+    /// Whether the editor is open (KAIROS-T-0835): the header of the page
+    /// has the Edit button.
+    editing: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = use_auth();
     // KAIROS-T-0581: the draft is kept outside this subtree, so a reload
@@ -93,6 +96,9 @@ pub fn ContentEditor(
             uploader
             // KAIROS-T-0323: a ticket is read more than it is changed.
             start_in_preview=true
+            // KAIROS-T-0836: the content reads as a page until Edit.
+            read_first=true
+            editing_signal=editing
         />
     }
 }

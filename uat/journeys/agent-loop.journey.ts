@@ -132,8 +132,8 @@ journey(
       await modal.locator('[data-testid="create-repository"] select').selectOption(team.repoSlug);
       await modal.getByRole('button', { name: 'Create' }).click();
       const created = card(page, title);
-      await expect(created.locator('a.kairos-card__code')).toHaveText(/-T-\d{4}/);
-      code = (await created.locator('a.kairos-card__code').innerText()).trim();
+      await expect(created.locator('.kairos-card__code')).toHaveAttribute('data-copy', /-T-\d{4}/);
+      code = ((await created.locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
       const api = await alice.api();
       ledger.add({ kind: 'task', label: code, delete: async () => { await api.delete(`/api/tasks/${code}`); } });
       await expect(created.locator(`.kairos-card__repo[data-repo="${team.repoSlug}"]`)).toBeVisible();

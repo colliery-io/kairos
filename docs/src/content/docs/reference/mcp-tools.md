@@ -82,7 +82,7 @@ bytes to `POST /api/images`. No bytes of the image go through the model.
 
 | Argument | Type | Description |
 |---|---|---|
-| `path` | string, required | The path of the image file. Give an absolute path. A relative path is from the folder of the session. |
+| `path` | string, required | The path of the image file. Give an absolute path. A relative path is from the folder of the session. The file must be in the folder of the session or in a temp folder, or below one of them. |
 | `name` | string | The alt text of the markdown. Default: the name of the file. |
 
 The file is a png, jpeg, gif or webp file of 512 KB at most. The answer has
@@ -103,11 +103,23 @@ The tool gives a tool error, with the reason, for each of these:
 
 - an argument that is not `path` or `name`: the error names it;
 - a path that does not exist, or that is not a file: the error names the path;
+- a file that is not in the folder of the session or in a temp folder, with
+  `PATH_NOT_ALLOWED`: the error names the path and the folders. The proxy
+  resolves each symlink before the check, and sends nothing. A path outside
+  the folders gets this error also when it does not exist.
 - a file larger than 512 KB, with `IMAGE_TOO_LARGE`: the proxy does not send
   it;
-- a refusal of the server, with its code: `IMAGE_TYPE` for a file that is not
-  an image (an SVG file too), `IMAGE_STORE_UNAVAILABLE` when the store of the
-  images does not answer.
+- a refusal of the server, with its code. `IMAGE_TYPE`: the file is not an
+  image (an SVG file too). `IMAGE_RATE_LIMITED`: the agent key is at the
+  limit of one hour. `IMAGE_STORE_UNAVAILABLE`: the store of the images does
+  not answer.
+
+The folder of the session is `CLAUDE_PROJECT_DIR`, else the folder where the
+proxy runs. The temp folders are the temp folder of the system and `/tmp`.
+The root and the home folder are too wide. When one of them is the folder
+of the session, the tool reads only in the temp folders.
+An agent gives the path, so the tool does not read each file of the
+computer. The command `kairos images upload` has no such limit.
 
 A session that connects to `/mcp` with no proxy does not have this tool. Run
 `kairos images upload <FILE>` in a shell: it prints the same markdown.

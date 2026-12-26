@@ -50,8 +50,10 @@ An agent that connects to `/mcp` with no proxy has no upload tool: it uses
 the command above.
 
 An agent in Claude Code with the Kairos plugin has the tool `upload_image`.
-The agent gives the path of the file and gets the markdown. Then the agent
-writes the markdown into the content with `update_item` or `edit_item`. See
+The file must be in the folder of the session or in a temp folder, such as
+`/tmp`. The folder of the session is the folder of the project. The agent
+gives the path of the file and gets the markdown. Then the agent writes the
+markdown into the content with `update_item` or `edit_item`. See
 [The tool of the proxy](../../reference/mcp-tools/#the-tool-of-the-proxy-upload_image).
 
 ## 3. If Kairos does not take the image
@@ -63,6 +65,7 @@ and the tool give the same codes.
 |---|---|---|
 | `IMAGE_TYPE` | The file is not a png, jpeg, gif or webp image. Kairos reads the type from the file, not from its name | Save the image as a png file |
 | `IMAGE_TOO_LARGE` | The file is larger than 512 KB | Make the image smaller, or crop it |
+| `IMAGE_RATE_LIMITED` | You, or your agent key, uploaded the limit of images in one hour (60 by default) | Wait for the time that the message gives, then upload again |
 | `IMAGE_STORE_UNAVAILABLE` | The store of the images did not answer | Try again later. If the message stays, tell an admin |
 
 A paste of text does not upload an image. This is also true when the

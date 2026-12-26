@@ -1201,6 +1201,7 @@ Obey these rules:
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
+| `KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR` | integer | `60` | The images that one agent key can upload in one hour. A person with no key counts as one. `0` turns the limit off. Above the limit, an upload gets 429 `IMAGE_RATE_LIMITED`. A value that is not a number stops the server at start. |
 | `KAIROS_IMAGES_STORE` | `postgres` or `s3` | `postgres` | Where Kairos keeps each new image. A different value stops the server at start. |
 | `KAIROS_IMAGES_S3_BUCKET` | string | not set | The bucket. Required with `s3`: with no value, the server stops at start and names this variable. |
 | `KAIROS_IMAGES_S3_PREFIX` | string | `images` | The start of each key. The default keeps the images apart from the docs sites and the archives when they use the same bucket, so that a lifecycle rule for one does not delete the other. |

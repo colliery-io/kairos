@@ -30,7 +30,7 @@ journey(
       // Strategy above initiatives above delivery is the product's whole
       // orientation claim (KAIROS-T-0063); if the bands are unordered a
       // newcomer has no way to read the org.
-      const bands = page.locator('.kairos-board-band, section').filter({ hasText: 'Delivery' });
+      const bands = page.locator('.kairos-board-band, section').filter({ hasText: 'Teams' });
       await expect(page.getByText('Strategy', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('Initiatives', { exact: true }).first()).toBeVisible();
       await expect(bands.first()).toBeVisible();
@@ -49,11 +49,11 @@ journey(
       await openBoard(page, 'initiatives');
       const card = page.locator('article.kairos-card', { has: page.locator('.kairos-card__progress') }).first();
       await expect(card).toBeVisible();
-      initiative = (await card.locator('a.kairos-card__code').innerText()).trim();
+      initiative = ((await card.locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
       // The card badge and the detail bar have to agree; a newcomer who
       // sees 1/5 on the board and something else inside stops trusting it.
       const badge = (await card.locator('.kairos-card__progress').innerText()).replace(/\s+/g, ' ').trim();
-      await card.locator('a.kairos-card__code').click();
+      await card.locator('a.kairos-card__title').click();
       await page.waitForURL(/\/items\//);
       const bar = page.locator('.kairos-progress').first();
       await expect(bar).toBeVisible();

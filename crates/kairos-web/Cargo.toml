@@ -73,6 +73,9 @@ web-sys = { workspace = true, features = [
     "MouseEvent",
     "KeyboardEvent",
     "EventTarget",
+    # A click on the code of a card copies it (KAIROS-T-0830)
+    "Navigator",
+    "Clipboard",
     "Node",
     # The editor uploads a pasted or dropped image (KAIROS-T-0826)
     "ClipboardEvent",

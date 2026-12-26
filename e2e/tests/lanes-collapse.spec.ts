@@ -34,7 +34,7 @@ async function summaryByColumn(page: Page, id: string): Promise<Map<string, numb
 }
 
 async function openBoard(page: Page, name: string, slug: string) {
-  await page.locator('.cl-appshell__navbar').getByRole('link', { name: 'Boards', exact: true }).click();
+  await page.locator('.cl-appshell__navbar').getByRole('link', { name: 'All teams', exact: true }).click();
   await page.locator('.kairos-board-tile', { hasText: name }).click();
   await page.waitForURL(new RegExp(`/boards/${slug}`));
   await expect(page.locator('section.kairos-board__lane').first()).toBeVisible({ timeout: 20_000 });

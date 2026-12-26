@@ -11,6 +11,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, readTask, transitionTask } from '../helpers/api';
+import { itemMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -26,7 +27,7 @@ async function login(page: Page): Promise<void> {
 }
 
 async function reopenOnPage(page: Page, code: string): Promise<void> {
-  await page.getByRole('button', { name: 'Reopen', exact: true }).click();
+  await (await itemMoreItem(page, 'Reopen')).click();
   const dialog = page.getByRole('dialog', { name: `Reopen ${code}?` });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Reopen', exact: true }).click();
@@ -57,8 +58,8 @@ test('a completed or cancelled task is reopened from the item page', async ({ pa
 
   await test.step('a task that is not done shows no Reopen button', async () => {
     await page.goto(`/items/${completed.short_code}`);
-    await expect(page.getByRole('button', { name: 'Cancel task', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toHaveCount(0);
+    await expect(await itemMoreItem(page, 'Cancel task')).toBeVisible();
+    await expect(await itemMoreItem(page, 'Reopen')).toHaveCount(0);
   });
 
   await test.step('Reopen moves a completed task to the entry column', async () => {
@@ -72,9 +73,9 @@ test('a completed or cancelled task is reopened from the item page', async ({ pa
       await transitionTask(GUI, token, code, id(column));
     }
     await page.goto(`/items/${code}`);
-    await expect(page.getByRole('button', { name: 'Cancel task', exact: true })).toHaveCount(0);
+    await expect(await itemMoreItem(page, 'Cancel task')).toHaveCount(0);
     await reopenOnPage(page, code);
-    await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toHaveCount(0);
+    await expect(await itemMoreItem(page, 'Reopen')).toHaveCount(0);
     expect((await readTask(GUI, token, code)).column_id).toBe(board.entryColumnId);
   });
 

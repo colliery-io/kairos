@@ -160,6 +160,9 @@ pub(super) fn NotesPanel(
     /// links them, with the meaning on hover.
     #[prop(into)]
     terms: Signal<Vec<markdown::TermLink>>,
+    /// The note field is open (KAIROS-T-0835): the header of the page has
+    /// the "Add note" button.
+    note_open: RwSignal<bool>,
 ) -> impl IntoView {
     let code = StoredValue::new(code);
     let hash = use_location().hash;
@@ -263,16 +266,23 @@ pub(super) fn NotesPanel(
                 {move || if read_only.get() {
                     view! { <Text size="xs" dimmed=true>{read_only_reason.get()}</Text> }.into_any()
                 } else {
-                    view! { <AddNote family code=code.get_value() on_changed/> }.into_any()
+                    view! { <AddNote family code=code.get_value() on_changed open=note_open/> }.into_any()
                 }}
             </Stack>
         </Panel>
     }
 }
 
-/// The "Add note" box.
+/// The "Add note" box. KAIROS-T-0836: the field is closed until the person
+/// asks for it, and it closes after the post (KAIROS-D-0024: empty is
+/// closed).
 #[component]
-fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>) -> impl IntoView {
+fn AddNote(
+    family: Family,
+    #[prop(into)] code: String,
+    on_changed: Callback<()>,
+    open: RwSignal<bool>,
+) -> impl IntoView {
     let auth = use_auth();
     let toaster = use_toaster();
     let path = StoredValue::new(notes_path(family, &code));
@@ -296,6 +306,7 @@ fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>)
             match result {
                 Ok(added) => {
                     let _ = draft.try_set(String::new());
+                    let _ = open.try_set(false);
                     toaster.success(format!("Kairos added the note {}.", added.note_id));
                     on_changed.run(());
                 }
@@ -306,31 +317,48 @@ fn AddNote(family: Family, #[prop(into)] code: String, on_changed: Callback<()>)
         });
     };
     view! {
-        <Stack gap="xs">
-            <MentionBox value=draft>
-                <Textarea
-                    label="New note"
-                    id="kairos-note-text"
-                    placeholder="Write the note in markdown."
-                    value=draft
-                    rows=3
-                />
-            </MentionBox>
-            <Text size="xs" dimmed=true>
-                "A note does not change the content or its version. Write @ and a name to \
-                 mention a person."
-            </Text>
-            {move || error.get().map(|message| view! {
-                <Alert title="Kairos did not add the note" color=token::BAD>
-                    <Text size="sm" dimmed=true>{message}</Text>
-                </Alert>
-            })}
-            <Group>
-                <Button size="xs" loading=busy loading_label="Adding…" on_click=Callback::new(add)>
-                    "Add note"
-                </Button>
-            </Group>
-        </Stack>
+        {move || if open.get() {
+            view! {
+                <Stack gap="xs">
+                    <MentionBox value=draft>
+                        <Textarea
+                            label="New note"
+                            id="kairos-note-text"
+                            placeholder="Write the note in markdown."
+                            value=draft
+                            rows=3
+                        />
+                    </MentionBox>
+                    <Text size="xs" dimmed=true>
+                        "A note does not change the content or its version. Write @ and a name to \
+                         mention a person."
+                    </Text>
+                    {move || error.get().map(|message| view! {
+                        <Alert title="Kairos did not add the note" color=token::BAD>
+                            <Text size="sm" dimmed=true>{message}</Text>
+                        </Alert>
+                    })}
+                    <Group>
+                        <Button size="xs" loading=busy loading_label="Adding…" on_click=Callback::new(add)>
+                            "Add note"
+                        </Button>
+                        <Button
+                            variant="default"
+                            size="xs"
+                            on_click=Callback::new(move |_| {
+                                error.set(None);
+                                open.set(false);
+                            })
+                        >
+                            "Cancel"
+                        </Button>
+                    </Group>
+                </Stack>
+            }.into_any()
+        } else {
+            // KAIROS-T-0835: the header of the page opens the field.
+            ().into_any()
+        }}
     }
 }
 

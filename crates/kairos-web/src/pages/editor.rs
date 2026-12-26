@@ -41,7 +41,7 @@ use std::rc::Rc;
 use aurora_dark::components::{
     ActionIcon, Alert, Button, Group, Panel, Pill, SegmentedControl, Stack, Text, TextInput,
 };
-use aurora_dark::frame::Modal;
+use aurora_dark::frame::{Card, Modal};
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -170,6 +170,13 @@ const TOOLBAR: &[(&str, &str, &str, &str, &str)] = &[
 
 /// The first mode of the editor (KAIROS-T-0323). A restored draft opens
 /// in Edit (KAIROS-T-0581): the person was typing.
+/// Whether the editor controls show at the start (KAIROS-T-0836). A page
+/// that reads first shows the content alone, until the person asks to
+/// edit. A restored draft opens the editor: the person was typing.
+fn starts_editing(read_first: bool, restored: bool) -> bool {
+    !read_first || restored
+}
+
 fn initial_mode(start_in_preview: bool, restored: bool) -> &'static str {
     if start_in_preview && !restored {
         "Preview"
@@ -397,6 +404,17 @@ pub fn MarkdownEditor(
     /// read more than they change, such as the page of an item.
     #[prop(optional)]
     start_in_preview: bool,
+    /// Show the content alone, with no editor control, until the person
+    /// clicks Edit (KAIROS-T-0836, KAIROS-D-0024: read first). Cancel goes
+    /// back to the content; a save keeps the editor open. The frame has
+    /// no panel header.
+    #[prop(optional)]
+    read_first: bool,
+    /// The page holds whether the editor is open (KAIROS-T-0835): its
+    /// header has the Edit button, and the editor shows none. With none,
+    /// the editor holds the state and shows its own Edit button.
+    #[prop(optional)]
+    editing_signal: Option<RwSignal<bool>>,
     /// The copy on the server as the page knows it (KAIROS-T-0618). The
     /// page gives a new copy after a save or a panel action, and the
     /// editor stays mounted: [`server_change`] decides. `None` for a page
@@ -422,6 +440,17 @@ pub fn MarkdownEditor(
     });
     let draft_restored = RwSignal::new(restored.is_some());
     let mode = RwSignal::new(initial_mode(start_in_preview, restored.is_some()).to_string());
+    let own_edit_button = editing_signal.is_none();
+    let editing = editing_signal.unwrap_or_else(|| RwSignal::new(false));
+    editing.set(starts_editing(read_first, restored.is_some()));
+    // KAIROS-T-0835: the Edit button of the page opens the editor in Edit.
+    Effect::new(move |before: Option<bool>| {
+        let now = editing.get();
+        if now && before == Some(false) {
+            mode.set("Edit".to_string());
+        }
+        now
+    });
 
     // Draft + baseline (baseline moves on take-theirs so the dirty check
     // stays honest).
@@ -499,6 +528,18 @@ pub fn MarkdownEditor(
         base_version.set(copy.version);
         draft_restored.set(false);
     });
+    // KAIROS-T-0836: Cancel drops the draft and goes back to the content.
+    let cancel = Callback::new(move |_| {
+        discard.run(());
+        error.set(None);
+        appended.set(false);
+        reference.set(None);
+        editing.set(false);
+    });
+    let start_edit = Callback::new(move |_| {
+        mode.set("Edit".to_string());
+        editing.set(true);
+    });
     // KAIROS-T-0618: a new copy from the page. The editor stays mounted,
     // so the draft and the read-only state stay as they are.
     if let Some(server) = server {
@@ -558,6 +599,9 @@ pub fn MarkdownEditor(
                     base_version.set(new_version);
                     draft_restored.set(false);
                     appended.set(false);
+                    // The editor stays open after a save (KAIROS-T-0618,
+                    // and Dylan on 2026-12-25): Cancel goes back to the
+                    // content.
                     on_saved.run(new_version);
                 }
                 Err(SaveError::Conflict(current)) => conflict.set(Some(current)),
@@ -626,6 +670,7 @@ pub fn MarkdownEditor(
             version: server.version,
         });
         mode.set("Edit".to_string());
+        editing.set(true);
         draft_restored.set(false);
         appended.set(true);
         conflict.set(None);
@@ -806,184 +851,206 @@ pub fn MarkdownEditor(
         }
     };
 
-    view! {
-        <Panel title="Content" caption="markdown">
-            <div class="kairos-editor">
-                <Group justify="between">
-                    {move || (!read_only.get()).then(|| view! {
-                        <SegmentedControl
-                            options=vec!["Edit".to_string(), "Preview".to_string()]
-                            value=mode
-                        />
-                    })}
-                    <Group gap="sm">
-                        <Pill color=token::ICE>
-                            {move || if read_only.get() {
-                                format!("v{} — read-only", base_version.get())
-                            } else {
-                                format!("editing v{}", base_version.get())
-                            }}
-                        </Pill>
-                        <Button
-                            disabled=move || read_only.get() || !dirty() || uploading.get() != 0
-                            loading=saving
-                            loading_label="Saving…"
-                            on_click=Callback::new(save)
-                        >
-                            "Save"
-                        </Button>
-                    </Group>
+    let body = view! {
+        <div class="kairos-editor">
+            {move || (own_edit_button && !editing.get() && !read_only.get()).then(|| view! {
+                <Group justify="end">
+                    <span data-testid="content-edit">
+                        <Button variant="default" size="xs" on_click=start_edit>"Edit"</Button>
+                    </span>
                 </Group>
-
-                {move || {
-                    let reason = read_only_reason.get();
-                    (read_only.get() && !reason.is_empty()).then(|| view! {
-                        <span data-testid="editor-read-only-reason">
-                            <Text size="xs" dimmed=true>{reason}</Text>
-                        </span>
-                    })
-                }}
-
-                {move || (draft_restored.get() && dirty() && !read_only.get()).then(|| view! {
-                    <div data-testid="editor-draft-restored">
-                        <Alert title="Draft restored" color=token::GOLD>
-                            <Group justify="between">
-                                <Text size="sm" dimmed=true>
-                                    "This is your draft from before. Save it, or discard it."
-                                </Text>
-                                <Button variant="default" size="xs" on_click=discard>
-                                    "Discard draft"
-                                </Button>
-                            </Group>
-                        </Alert>
-                    </div>
+            })}
+            {move || editing.get().then(|| view! {
+            <Group justify="between">
+                {move || (!read_only.get()).then(|| view! {
+                    <SegmentedControl
+                        options=vec!["Edit".to_string(), "Preview".to_string()]
+                        value=mode
+                    />
                 })}
-
-                {move || (appended.get() && dirty() && !read_only.get()).then(|| view! {
-                    <div data-testid="editor-appended">
-                        <Alert title="Your change is after their text" color=token::GOLD>
-                            <Text size="sm" dimmed=true>
-                                "Read the draft, then save it. Kairos saves nothing until you click Save."
-                            </Text>
-                        </Alert>
-                    </div>
-                })}
-
-                {move || error.get().map(|message| view! {
-                    <Alert title="Save failed" color=token::BAD>
-                        <Text size="sm" dimmed=true>{message}</Text>
-                    </Alert>
-                })}
-
-                {move || if read_only.get() {
-                    // Read-only renders the content as it stands on the
-                    // server: the title as text, the markdown rendered. No
-                    // textarea, so there is nothing to type into and lose.
-                    // A stored draft is not shown here and stays stored.
-                    view! {
-                        <Text bright=true bold=true>{orig_title.get()}</Text>
-                        <div class="kairos-markdown" inner_html=terms.with(|terms| {
-                            markdown::to_html_with_terms(&orig_content.get(), terms)
-                        })></div>
-                    }.into_any()
-                } else if mode.get() == "Preview" {
-                    view! {
-                        <div class="kairos-markdown" inner_html=terms.with(|terms| {
-                            markdown::to_html_with_terms(&content.get(), terms)
-                        })></div>
-                    }.into_any()
-                } else {
-                    view! {
-                        <TextInput label="Title" value=title/>
-                        <Group justify="between">
-                            <label class="cl-field__label" for="kairos-editor-content">"Content"</label>
-                            <Group gap="xs">
-                                {TOOLBAR.iter().map(|(label, tooltip, prefix, suffix, placeholder)| {
-                                    view! {
-                                        <ActionIcon
-                                            title=*tooltip
-                                            on_click=Callback::new(move |_| apply_syntax(prefix, suffix, placeholder))
-                                        >
-                                            {*label}
-                                        </ActionIcon>
-                                    }
-                                }).collect_view()}
-                            </Group>
-                        </Group>
-                        // KAIROS-T-0826: above the content, so that the person
-                        // sees them without a scroll.
-                        {move || (uploading.get() != 0).then(|| view! {
-                            <span data-testid="editor-image-uploading" role="status">
-                                <Text size="xs" dimmed=true>
-                                    "Kairos uploads the image. You can save when the upload ends."
-                                </Text>
-                            </span>
-                        })}
-                        {move || {
-                            let refusals = upload_refusals.get();
-                            (!refusals.is_empty()).then(|| view! {
-                                <div data-testid="editor-image-refused">
-                                    <Alert title="Kairos did not take the image" color=token::BAD>
-                                        <Group justify="between">
-                                            <Stack gap="xs">
-                                                {refusals.into_iter().map(|reason| view! {
-                                                    <Text size="sm" dimmed=true>{reason}</Text>
-                                                }).collect_view()}
-                                            </Stack>
-                                            <ActionIcon
-                                                title="Dismiss"
-                                                on_click=Callback::new(move |_| upload_refusals.set(Vec::new()))
-                                            >
-                                                "×"
-                                            </ActionIcon>
-                                        </Group>
-                                    </Alert>
-                                </div>
-                            })
+                <Group gap="sm">
+                    <Pill color=token::ICE>
+                        {move || if read_only.get() {
+                            format!("v{} — read-only", base_version.get())
+                        } else {
+                            format!("editing v{}", base_version.get())
                         }}
-                        <MentionBox value=content>
-                            <textarea
-                                class="kairos-editor__textarea"
-                                id="kairos-editor-content"
-                                node_ref=textarea_ref
-                                prop:value=move || content.get()
-                                on:input=move |e| content.set(event_target_value(&e))
-                                on:paste=on_paste
-                                on:drop=on_drop
-                                on:dragover=on_dragover
-                            ></textarea>
-                        </MentionBox>
-                        {takes_images.then(|| view! {
-                            <span data-testid="editor-image-hint">
-                                <Text size="xs" dimmed=true>{IMAGE_HINT}</Text>
-                            </span>
-                        })}
-                    }.into_any()
-                }}
+                    </Pill>
+                    <Button
+                        disabled=move || read_only.get() || !dirty() || uploading.get() != 0
+                        loading=saving
+                        loading_label="Saving…"
+                        on_click=Callback::new(save)
+                    >
+                        "Save"
+                    </Button>
+                    {(read_first).then(|| view! {
+                        <span data-testid="content-cancel">
+                            <Button variant="default" on_click=cancel>"Cancel"</Button>
+                        </span>
+                    })}
+                </Group>
+            </Group>
+            })}
 
-                // Manual merge: the server copy stays pinned for reference.
-                {move || reference.get().map(|server| view! {
-                    <Alert title=format!("Merging by hand onto v{}", server.version) color=token::GOLD>
-                        <div class="kairos-editor__reference">
-                            <Group justify="between">
-                                <Text size="sm" dimmed=true>
-                                    "The server copy is below for reference; edit your draft above and save when merged."
-                                </Text>
-                                <ActionIcon title="Dismiss the server copy" on_click=Callback::new(move |_| reference.set(None))>
-                                    "×"
-                                </ActionIcon>
-                            </Group>
-                            <Text size="sm" bright=true>{server.title.clone()}</Text>
-                            <textarea
-                                class="kairos-editor__textarea kairos-editor__textarea--pane"
-                                readonly=true
-                                prop:value=server.content.clone()
-                            ></textarea>
-                        </div>
+            {move || {
+                let reason = read_only_reason.get();
+                (read_only.get() && !reason.is_empty()).then(|| view! {
+                    <span data-testid="editor-read-only-reason">
+                        <Text size="xs" dimmed=true>{reason}</Text>
+                    </span>
+                })
+            }}
+
+            {move || (draft_restored.get() && dirty() && !read_only.get()).then(|| view! {
+                <div data-testid="editor-draft-restored">
+                    <Alert title="Draft restored" color=token::GOLD>
+                        <Group justify="between">
+                            <Text size="sm" dimmed=true>
+                                "This is your draft from before. Save it, or discard it."
+                            </Text>
+                            <Button variant="default" size="xs" on_click=discard>
+                                "Discard draft"
+                            </Button>
+                        </Group>
                     </Alert>
-                })}
-            </div>
-        </Panel>
+                </div>
+            })}
+
+            {move || (appended.get() && dirty() && !read_only.get()).then(|| view! {
+                <div data-testid="editor-appended">
+                    <Alert title="Your change is after their text" color=token::GOLD>
+                        <Text size="sm" dimmed=true>
+                            "Read the draft, then save it. Kairos saves nothing until you click Save."
+                        </Text>
+                    </Alert>
+                </div>
+            })}
+
+            {move || error.get().map(|message| view! {
+                <Alert title="Save failed" color=token::BAD>
+                    <Text size="sm" dimmed=true>{message}</Text>
+                </Alert>
+            })}
+
+            {move || if read_only.get() {
+                // Read-only renders the content as it stands on the
+                // server: the title as text, the markdown rendered. No
+                // textarea, so there is nothing to type into and lose.
+                // A stored draft is not shown here and stays stored.
+                view! {
+                    {(!read_first).then(|| view! {
+                        <Text bright=true bold=true>{orig_title.get()}</Text>
+                    })}
+                    <div class="kairos-markdown" inner_html=terms.with(|terms| {
+                        markdown::to_html_with_terms(&orig_content.get(), terms)
+                    })></div>
+                }.into_any()
+            } else if !editing.get() || mode.get() == "Preview" {
+                view! {
+                    <div class="kairos-markdown" inner_html=terms.with(|terms| {
+                        markdown::to_html_with_terms(&content.get(), terms)
+                    })></div>
+                }.into_any()
+            } else {
+                view! {
+                    <TextInput label="Title" value=title/>
+                    <Group justify="between">
+                        <label class="cl-field__label" for="kairos-editor-content">"Content"</label>
+                        <Group gap="xs">
+                            {TOOLBAR.iter().map(|(label, tooltip, prefix, suffix, placeholder)| {
+                                view! {
+                                    <ActionIcon
+                                        title=*tooltip
+                                        on_click=Callback::new(move |_| apply_syntax(prefix, suffix, placeholder))
+                                    >
+                                        {*label}
+                                    </ActionIcon>
+                                }
+                            }).collect_view()}
+                        </Group>
+                    </Group>
+                    // KAIROS-T-0826: above the content, so that the person
+                    // sees them without a scroll.
+                    {move || (uploading.get() != 0).then(|| view! {
+                        <span data-testid="editor-image-uploading" role="status">
+                            <Text size="xs" dimmed=true>
+                                "Kairos uploads the image. You can save when the upload ends."
+                            </Text>
+                        </span>
+                    })}
+                    {move || {
+                        let refusals = upload_refusals.get();
+                        (!refusals.is_empty()).then(|| view! {
+                            <div data-testid="editor-image-refused">
+                                <Alert title="Kairos did not take the image" color=token::BAD>
+                                    <Group justify="between">
+                                        <Stack gap="xs">
+                                            {refusals.into_iter().map(|reason| view! {
+                                                <Text size="sm" dimmed=true>{reason}</Text>
+                                            }).collect_view()}
+                                        </Stack>
+                                        <ActionIcon
+                                            title="Dismiss"
+                                            on_click=Callback::new(move |_| upload_refusals.set(Vec::new()))
+                                        >
+                                            "×"
+                                        </ActionIcon>
+                                    </Group>
+                                </Alert>
+                            </div>
+                        })
+                    }}
+                    <MentionBox value=content>
+                        <textarea
+                            class="kairos-editor__textarea"
+                            id="kairos-editor-content"
+                            node_ref=textarea_ref
+                            prop:value=move || content.get()
+                            on:input=move |e| content.set(event_target_value(&e))
+                            on:paste=on_paste
+                            on:drop=on_drop
+                            on:dragover=on_dragover
+                        ></textarea>
+                    </MentionBox>
+                    {takes_images.then(|| view! {
+                        <span data-testid="editor-image-hint">
+                            <Text size="xs" dimmed=true>{IMAGE_HINT}</Text>
+                        </span>
+                    })}
+                }.into_any()
+            }}
+
+            // Manual merge: the server copy stays pinned for reference.
+            {move || reference.get().map(|server| view! {
+                <Alert title=format!("Merging by hand onto v{}", server.version) color=token::GOLD>
+                    <div class="kairos-editor__reference">
+                        <Group justify="between">
+                            <Text size="sm" dimmed=true>
+                                "The server copy is below for reference; edit your draft above and save when merged."
+                            </Text>
+                            <ActionIcon title="Dismiss the server copy" on_click=Callback::new(move |_| reference.set(None))>
+                                "×"
+                            </ActionIcon>
+                        </Group>
+                        <Text size="sm" bright=true>{server.title.clone()}</Text>
+                        <textarea
+                            class="kairos-editor__textarea kairos-editor__textarea--pane"
+                            readonly=true
+                            prop:value=server.content.clone()
+                        ></textarea>
+                    </div>
+                </Alert>
+            })}
+        </div>
+    };
+
+    view! {
+        {if read_first {
+            view! { <Card>{body}</Card> }.into_any()
+        } else {
+            view! { <Panel title="Content" caption="markdown">{body}</Panel> }.into_any()
+        }}
 
         // ---- the 409 merge dialog ------------------------------------------
         // COLLIERY-T-1836: an Aurora `Modal` (xl, 1060px) replaces the local
@@ -1172,6 +1239,11 @@ mod tests {
         assert_eq!(initial_mode(true, false), "Preview");
         assert_eq!(initial_mode(false, false), "Edit");
         assert_eq!(initial_mode(true, true), "Edit");
+        // KAIROS-T-0836: a page that reads first shows no editor control,
+        // but a restored draft opens the editor.
+        assert!(!starts_editing(true, false));
+        assert!(starts_editing(true, true));
+        assert!(starts_editing(false, false));
     }
 
     /// KAIROS-T-0581: a draft that differs from its baseline is stored; a

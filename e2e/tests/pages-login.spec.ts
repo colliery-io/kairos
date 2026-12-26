@@ -47,6 +47,6 @@ test('pages: the login page does not follow a next outside the docs sites', asyn
 }) => {
   await page.goto('/login?next=https://example.com/pages/');
   await logIn(page);
-  await expect(page.getByRole('link', { name: 'Boards', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeVisible();
   expect(new URL(page.url()).host).not.toBe('example.com');
 });

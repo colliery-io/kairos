@@ -120,12 +120,6 @@ pub struct ItemOwner {
     pub display_name: String,
 }
 
-/// The pill of the owner of a strategy or an initiative on a card
-/// (KAIROS-T-0411). Pure, host-tested.
-pub(crate) fn owner_pill(owner: Option<&ItemOwner>) -> Option<String> {
-    owner.map(|owner| format!("owner: {}", owner.display_name))
-}
-
 /// mirror of: `kairos_client::types_cards::InitiativeCard` (partial).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Initiative {
@@ -2640,10 +2634,11 @@ mod tests {
         assert_eq!(wip_label(4, Some(3)).as_deref(), Some("WIP 4/3"));
     }
 
-    /// KAIROS-T-0411: a card initiative or strategy decodes its owner, and
-    /// the card shows it as a pill. A body with no owner has no pill.
+    /// KAIROS-T-0411: a card initiative or strategy decodes its owner. A
+    /// body with no owner has none. KAIROS-T-0830: the card shows the
+    /// initials of the owner.
     #[test]
-    fn the_owner_decodes_and_makes_a_pill() {
+    fn the_owner_decodes() {
         let initiative: Initiative = serde_json::from_value(serde_json::json!({
             "short_code": "DEMO-I-0001", "title": "I", "version": 1,
             "owner": {"user_id": "u", "display_name": "Robin",
@@ -2651,14 +2646,14 @@ mod tests {
         }))
         .expect("mirror decodes");
         assert_eq!(
-            owner_pill(initiative.owner.as_ref()).as_deref(),
-            Some("owner: Robin")
+            initiative.owner.as_ref().map(|o| o.display_name.as_str()),
+            Some("Robin")
         );
         let strategy: Strategy = serde_json::from_value(serde_json::json!({
             "short_code": "DEMO-S-0001", "title": "S", "version": 1
         }))
         .expect("mirror decodes");
-        assert_eq!(owner_pill(strategy.owner.as_ref()), None);
+        assert_eq!(strategy.owner, None);
     }
 
     /// older server (no `claim`) decodes with none.

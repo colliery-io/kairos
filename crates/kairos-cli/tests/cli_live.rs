@@ -290,6 +290,7 @@ async fn cli_login_whoami_refresh_logout_live() {
         api_key_ttl_days: 90,
         stale_claim_days: 14,
         notice_limit_per_hour: 20,
+        image_upload_limit_per_hour: 60,
         api_key_rotation_grace_secs: 24 * 60 * 60,
         jobs: Default::default(),
         webhooks: Default::default(),
@@ -984,6 +985,25 @@ async fn project_config_and_mcp_proxy(base_url: &str, key: &str) {
         "{refused}"
     );
 
+    // KAIROS-T-0844: the tool reads no file outside the folder of the
+    // session and the temp folder. The command reads it (the server then
+    // refuses it by its type).
+    // A file of the system: not below the folder of the session, and not
+    // below a temp folder, wherever the checkout is.
+    let elsewhere = "/etc/hosts".to_string();
+    send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+        "params": {"name": "upload_image", "arguments": {"path": elsewhere}},
+    }))
+    .await;
+    let refused = next().await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let text = refused["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.starts_with("PATH_NOT_ALLOWED: "), "{text}");
+    assert!(text.contains("/etc/hosts"), "{text}");
+
     // The command prints the markdown, and nothing else.
     let run = async |args: &[&str]| {
         let output = kairos(args).output().await.expect("kairos images upload");
@@ -1048,6 +1068,12 @@ async fn project_config_and_mcp_proxy(base_url: &str, key: &str) {
             .contains("not a png, jpeg, gif or webp image"),
         "{envelope}"
     );
+    // The command has no limit of folders: it reads the file, and the
+    // server refuses it by its type.
+    let (code, _, stderr) = run(&["images", "upload", &elsewhere, "--json"]).await;
+    assert_eq!(code, 1, "{stderr}");
+    let envelope: serde_json::Value = serde_json::from_str(&stderr).expect("the envelope");
+    assert_eq!(envelope["error"]["code"], "IMAGE_TYPE", "{envelope}");
     // An unknown argument is a usage error (exit 64) that names it.
     let (code, _, stderr) = run(&["images", "upload", "shot.png", "--nam", "x"]).await;
     assert_eq!(code, 64, "{stderr}");

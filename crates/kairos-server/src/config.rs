@@ -410,6 +410,12 @@ pub struct AppConfig {
     /// to a team counts as one. `0` turns the limit off. The value applies
     /// to each tenant of the deployment.
     pub notice_limit_per_hour: u32,
+    /// `KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR` (KAIROS-T-0843): the images
+    /// that one agent key (or one person with no key) can upload in one
+    /// hour, default **60** ([`kairos_core::image_type::UPLOADS_PER_HOUR`]).
+    /// `0` turns the limit off. The value applies to each tenant of the
+    /// deployment.
+    pub image_upload_limit_per_hour: u32,
     /// `KAIROS_API_KEY_ROTATION_GRACE_SECS` (KAIROS-T-0370): after a
     /// rotation, the old secret of a key stays valid for this time, default
     /// **86400** (1 day), so that the agents can change to the new secret.
@@ -850,6 +856,11 @@ impl AppConfig {
                 "KAIROS_NOTICE_LIMIT_PER_HOUR",
                 kairos_core::notifications::NOTICES_PER_HOUR,
             )?,
+            image_upload_limit_per_hour: parse_num(
+                &get,
+                "KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR",
+                kairos_core::image_type::UPLOADS_PER_HOUR,
+            )?,
             api_key_rotation_grace_secs: parse_num(
                 &get,
                 "KAIROS_API_KEY_ROTATION_GRACE_SECS",
@@ -1085,6 +1096,28 @@ mod tests {
         assert_eq!(config.stale_claim_days, 14);
         // KAIROS-T-0737: 20 notices in one hour for each key.
         assert_eq!(config.notice_limit_per_hour, 20);
+    }
+
+    /// KAIROS-T-0843: the default is 60, 0 turns the limit off, and a value
+    /// that is not a number stops the server and names the variable.
+    #[test]
+    fn the_image_upload_limit_parses_and_0_turns_it_off() {
+        let config = AppConfig::from_lookup(lookup(MINIMAL)).expect("the defaults");
+        assert_eq!(config.image_upload_limit_per_hour, 60);
+        for (value, limit) in [("0", 0), ("5", 5), ("600", 600)] {
+            let mut vars = MINIMAL.to_vec();
+            vars.push(("KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR", value));
+            let config = AppConfig::from_lookup(lookup(&vars)).expect("a valid limit");
+            assert_eq!(config.image_upload_limit_per_hour, limit, "{value}");
+        }
+        let mut vars = MINIMAL.to_vec();
+        vars.push(("KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR", "many"));
+        let err = AppConfig::from_lookup(lookup(&vars)).expect_err("refused");
+        assert!(
+            err.to_string()
+                .contains("KAIROS_IMAGE_UPLOAD_LIMIT_PER_HOUR"),
+            "{err}"
+        );
     }
 
     #[test]

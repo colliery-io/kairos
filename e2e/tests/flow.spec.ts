@@ -10,6 +10,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, transitionTask, tryArchiveTask } from '../helpers/api';
+import { boardMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -38,7 +39,7 @@ test('the board page shows the flow metrics', async ({ page }) => {
     const panel = page.locator('[data-testid="flow-panel"]');
 
     await test.step('Flow opens the panel', async () => {
-      await page.getByRole('button', { name: 'Flow', exact: true }).click();
+      await (await boardMoreItem(page, 'Flow')).click();
       await expect(panel).toBeVisible();
       for (const label of ['Done', 'Cancelled', 'Cycle time, median', 'In progress']) {
         await expect(panel.locator('.cl-stat__label', { hasText: label }).first()).toBeVisible();
@@ -63,7 +64,7 @@ test('the board page shows the flow metrics', async ({ page }) => {
     });
 
     await test.step('Hide flow closes the panel', async () => {
-      await page.getByRole('button', { name: 'Hide flow', exact: true }).click();
+      await (await boardMoreItem(page, 'Hide flow')).click();
       await expect(panel).toHaveCount(0);
     });
   } finally {

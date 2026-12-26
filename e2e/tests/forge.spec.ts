@@ -26,6 +26,7 @@ import {
   deliverGithubWebhook,
   githubPullRequest,
 } from '../helpers/api';
+import { openTeamTab } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const REPO = 'acme/checkout-api';
@@ -56,14 +57,14 @@ test('forge: seeded links → signed delivery → live merge → replay is ignor
   await test.step('seeded links show on the item detail', async () => {
     await page
       .locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Boards', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
-    await page.waitForURL(/\/boards$/);
+    await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }).click();
     await page.waitForURL(/\/boards\/platform-delivery/);
     await page
       .locator('article.kairos-card', { hasText: 'Password-less email auth' })
-      .locator('a.kairos-card__code')
+      .locator('a.kairos-card__title')
       .click();
     await page.waitForURL(/\/items\/PLATFORM-T-0001/);
 
@@ -180,10 +181,13 @@ test('forge: seeded links → signed delivery → live merge → replay is ignor
   await test.step('team page lists open work and hides merged', async () => {
     await page
       .locator('.cl-appshell__navbar')
-      .getByRole('link', { name: 'Teams', exact: true })
+      .getByRole('link', { name: 'All teams', exact: true })
       .click();
     await page.waitForURL(/\/teams$/);
     await page.locator('.kairos-board-tile', { hasText: 'Platform' }).first().click();
+    // KAIROS-T-0833: the name of a team opens its Board tab.
+    await page.waitForURL(/\/boards\/platform-delivery$/);
+    await openTeamTab(page, 'About');
     await page.waitForURL(/\/teams\/platform$/);
 
     const inflight = panel(page, 'In flight');

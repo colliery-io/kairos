@@ -20,6 +20,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, readTask } from '../helpers/api';
+import { userMenuItem, itemMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -145,7 +146,7 @@ test('a task is claimed, handed off, released, cancelled and deleted', async ({
   });
 
   await test.step('Cancel with a reason puts the mark on the task', async () => {
-    await page.getByRole('button', { name: 'Cancel task', exact: true }).click();
+    await (await itemMoreItem(page, 'Cancel task')).click();
     const dialog = page.getByRole('dialog', { name: `Cancel ${code}?` });
     await expect(dialog).toBeVisible();
     await dialog.locator('textarea').fill('The team does not need it.');
@@ -170,7 +171,7 @@ test('a task is claimed, handed off, released, cancelled and deleted', async ({
     await expect(page.locator('[data-testid="archived-banner"]').first()).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await (await itemMoreItem(page, 'Delete')).click();
     const dialog = page.getByRole('dialog', { name: `Delete ${code} for good?` });
     await expect(dialog).toBeVisible();
     await dialog.locator('input').fill(code);
@@ -186,7 +187,7 @@ test('a task is claimed, handed off, released, cancelled and deleted', async ({
 test('the Agent keys page makes a key, rotates it and revokes it', async ({ page }) => {
   const name = `e2e-key-${Date.now()}`;
   await test.step('login via Dex as alice', () => login(page));
-  await page.locator('a[href="/agent-keys"]').first().click();
+  await (await userMenuItem(page, 'Agent keys')).click();
   await page.waitForURL(/\/agent-keys/);
 
   await test.step('make a key: the secret shows once', async () => {

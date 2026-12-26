@@ -19,6 +19,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, getTask, loadBoard, patchTask } from '../helpers/api';
+import { editItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -61,7 +62,7 @@ test('the item page is live and the merge dialog appends', async ({ page }) => {
   const theirs = 'Intro.\n\n## Note n-1\n\nTheir note.';
 
   await test.step('a save on the server shows the banner and keeps the draft', async () => {
-    await editor(page).getByText('Edit', { exact: true }).click();
+    await editItem(page);
     await textarea(page).fill(mine);
     const socketsBefore = sockets;
     const before = await getTask(GUI, token, code);

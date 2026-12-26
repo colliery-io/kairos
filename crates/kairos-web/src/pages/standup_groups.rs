@@ -1,27 +1,29 @@
 //! The AdHoc stand-up (KAIROS-T-0764, COLLIERY-I-0674, KAIROS-A-0084): a
 //! saved, named group of people, and its round.
 //!
-//! - [`StandupGroupsSection`] is the section of the "for me" page: each
-//!   group (`GET /api/standup-groups`), a form that makes a group, and a
-//!   link that opens each group.
+//! - [`StandupsPage`] at `/standups` (KAIROS-T-0839) starts a stand-up:
+//!   the teams of the person, each group (`GET /api/standup-groups`), and
+//!   a dialog that makes a group.
 //! - [`StandupGroupPage`] at `/standup-groups/:id` is the same view as the
 //!   stand-up of a team (`standup.rs`), with no Unclaimed stop. Each stop
 //!   shows the work of one person by ownership on each board
 //!   (`GET /api/standup-groups/{id}/people/{user_id}`). The URL holds the
-//!   stop: `?person=<user name>`. The page also edits the group: its name
-//!   and its people. Only the creator gets the Delete button.
+//!   stop: `?person=<user name>`. "Edit group" (or `?edit=1`) shows the
+//!   edit of the group: its name and its people. Only the creator gets
+//!   the Delete button.
 
 use aurora_dark::components::{
-    Alert, Button, Combobox, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Stack,
-    Text, TextInput,
+    Alert, Button, Combobox, Empty, ErrorState, Group, Loading, Menu, MenuItem, PageHeader, Panel,
+    Pill, Stack, Text, TextInput,
 };
+use aurora_dark::frame::{ConfirmDialog, Modal};
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use serde::{Deserialize, Serialize};
 
 use super::admin::{MutationNotice, MutationOutcome};
-use super::for_me::{DEBOUNCE_MS, Debounce, MyWork, WorkLane};
+use super::for_me::{DEBOUNCE_MS, Debounce, MyWork, StopWork};
 use super::standup::{StepButton, new_seed, shuffled};
 use crate::api::encode_component;
 use crate::auth::use_auth;
@@ -158,22 +160,49 @@ fn group_caption(group: &StandupGroup) -> String {
     }
 }
 
-/// The section of the "for me" page: each group, and a form that makes one.
+/// The path of the Stand-ups page.
+pub(crate) const STANDUPS: &str = "/standups";
+
+/// The edit of a group, on its page. Pure, host-tested.
+fn edit_href(id: &str) -> String {
+    format!("{}?edit=1", group_href(id))
+}
+
+/// The initials of the people of a group, at most `max`, and the count of
+/// the others. Pure, host-tested.
+fn people_initials(people: &[GroupPerson], max: usize) -> (Vec<String>, usize) {
+    let shown = people
+        .iter()
+        .take(max)
+        .map(|person| super::card::initials(&person.display_name))
+        .collect();
+    (shown, people.len().saturating_sub(max))
+}
+
+/// `/standups` (KAIROS-T-0839, KAIROS-A-0093): the one place that starts a
+/// stand-up. The stand-up of each team of the person, then each saved
+/// group. "New group" asks for a name; the page of the group adds its
+/// people. Edit and Delete of a group are in the menu of its row; only its
+/// creator gets Delete, and the page asks first.
 #[component]
-pub fn StandupGroupsSection() -> impl IntoView {
+pub fn StandupsPage() -> impl IntoView {
     let auth = use_auth();
     let navigate = StoredValue::new(use_navigate());
+    let whoami = crate::app::use_whoami();
     let reload = RwSignal::new(0u32);
-    let name = RwSignal::new(String::new());
-    let busy = RwSignal::new(false);
-    let outcome: RwSignal<MutationOutcome> = RwSignal::new(None);
-    let problem = RwSignal::new(String::new());
     let groups = LocalResource::new(move || {
         auth.track_session();
         reload.get();
         async move { crate::api::get_json::<StandupGroupList>(auth, GROUPS).await }
     });
-    let on_create = move |_| {
+
+    // New group: a dialog with the name.
+    let create_open = RwSignal::new(false);
+    let name = RwSignal::new(String::new());
+    let problem = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let outcome: RwSignal<MutationOutcome> = RwSignal::new(None);
+    let on_create = Callback::new(move |_| {
         if busy.get_untracked() {
             return;
         }
@@ -195,64 +224,193 @@ pub fn StandupGroupsSection() -> impl IntoView {
                 Ok(group) => {
                     name.set(String::new());
                     outcome.set(None);
-                    let href = group_href(&group.id);
+                    create_open.set(false);
+                    // The page of the group opens on its edit: add the people.
+                    let href = edit_href(&group.id);
                     navigate.with_value(|go| go(&href, Default::default()));
                 }
                 Err(error) => outcome.set(Some(Err(error))),
             }
         });
-    };
+    });
+
+    // Delete: the page asks first.
+    let deleting: RwSignal<Option<(String, String)>> = RwSignal::new(None);
+    let delete_open = RwSignal::new(false);
+    let delete_busy = RwSignal::new(false);
+    let on_delete = Callback::new(move |_| {
+        let Some((id, _)) = deleting.get_untracked() else {
+            return;
+        };
+        if delete_busy.get_untracked() {
+            return;
+        }
+        delete_busy.set(true);
+        let path = format!("{GROUPS}/{}", encode_component(&id));
+        leptos::task::spawn_local(async move {
+            let result = crate::api::delete_json::<StandupGroup>(auth, &path).await;
+            delete_busy.set(false);
+            delete_open.set(false);
+            match result {
+                Ok(_) => {
+                    outcome.set(Some(Ok("Kairos deleted the group.".to_string())));
+                    reload.update(|n| *n += 1);
+                }
+                Err(error) => outcome.set(Some(Err(error))),
+            }
+        });
+    });
+
+    let header_right: Children = Box::new(move || {
+        view! {
+            <span data-testid="standup-new-group">
+                <Button size="xs" on_click=Callback::new(move |_| create_open.set(true))>
+                    "New group"
+                </Button>
+            </span>
+        }
+        .into_any()
+    });
+
     view! {
-        <div data-testid="standup-groups">
-            <Panel title="AdHoc stand-ups"
-                caption="A saved group of people from any team. Each person shows the \
-                         initiatives that they own and the tasks that they or their agents \
-                         claim, on each board. Each member can open and edit each group.">
-                <Stack gap="sm">
+            <PageHeader title="Stand-ups" sub="Start the stand-up of a team or of a saved group."
+                right=header_right/>
+            <div data-testid="standups">
+                <Stack gap="md">
                     <MutationNotice outcome/>
-                    {move || match groups.get() {
-                        None => view! { <Loading/> }.into_any(),
-                        Some(Err(error)) => view! {
-                            <ErrorState error
-                                on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
-                        }.into_any(),
-                        Some(Ok(list)) if list.items.is_empty() => view! {
-                            <span data-testid="standup-groups-empty">
-                                <Text dimmed=true size="sm">
-                                    "There are no groups. Make one below."
-                                </Text>
-                            </span>
-                        }.into_any(),
-                        Some(Ok(list)) => view! {
-                            <Group gap="xs" wrap=true>
-                                {list.items.into_iter().map(|group| {
-                                    let caption = group_caption(&group);
+                    <section data-testid="standups-teams">
+                        <Stack gap="xs">
+                            <Text bright=true bold=true size="sm">"My teams"</Text>
+                            {move || {
+                                let teams = whoami
+                                    .get()
+                                    .and_then(Result::ok)
+                                    .map(|me| me.teams)
+                                    .unwrap_or_default();
+                                if teams.is_empty() {
                                     view! {
-                                        <a href=group_href(&group.id)
-                                            data-testid="standup-group-link">
-                                            <Pill color=token::MUTED>
-                                                {format!("{} ({caption})", group.name)}
-                                            </Pill>
-                                        </a>
+                                        <Text dimmed=true size="sm">"You are in no team."</Text>
+                                    }.into_any()
+                                } else {
+                                    teams.into_iter().map(|team| view! {
+                                        <div class="kairos-standups__row" data-testid="standups-team"
+                                            data-team=team.slug.clone()>
+                                            <Text bright=true size="sm">{team.name.clone()}</Text>
+                                            <Button variant="default" size="xs"
+                                                href=super::standup::standup_href(&team.slug)>
+                                                "Start"
+                                            </Button>
+                                        </div>
+                                    }).collect_view().into_any()
+                                }
+                            }}
+                        </Stack>
+                    </section>
+                    <section data-testid="standup-groups">
+                        <Stack gap="xs">
+                            <Text bright=true bold=true size="sm">"Groups"</Text>
+                            {move || match groups.get() {
+                                None => view! { <Loading/> }.into_any(),
+                                Some(Err(error)) => view! {
+                                    <ErrorState error
+                                        on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
+                                }.into_any(),
+                                Some(Ok(list)) if list.items.is_empty() => view! {
+                                    <span data-testid="standup-groups-empty">
+                                        <Text dimmed=true size="sm">
+                                            "There are no groups. A group is a saved set of people from any team."
+                                        </Text>
+                                    </span>
+                                }.into_any(),
+                                Some(Ok(list)) => list.items.into_iter().map(|group| {
+                                    let caption = group_caption(&group);
+                                    let (shown, more) = people_initials(&group.people, 6);
+                                    let start = group_href(&group.id);
+                                    let edit = edit_href(&group.id);
+                                    let can_delete = group.can_delete;
+                                    let id = StoredValue::new(group.id.clone());
+                                    let group_name = StoredValue::new(group.name.clone());
+                                    view! {
+                                        <div class="kairos-standups__row" data-testid="standup-group-row"
+                                            data-group=group_name.get_value()>
+                                            <Group gap="sm" wrap=true>
+                                                <Text bright=true size="sm">{group_name.get_value()}</Text>
+                                                <Text dimmed=true size="xs">{caption}</Text>
+                                                <span class="kairos-standups__people">
+                                                    {shown.into_iter().map(|initials| view! {
+                                                        <span class="kairos-card__who">{initials}</span>
+                                                    }).collect_view()}
+                                                    {(more > 0).then(|| view! {
+                                                        <Text dimmed=true size="xs">{format!("+{more}")}</Text>
+                                                    })}
+                                                </span>
+                                            </Group>
+                                            <Group gap="xs">
+                                                <span data-testid="standup-group-link">
+                                                    <Button variant="default" size="xs" href=start.clone()>"Start"</Button>
+                                                </span>
+                                                <span data-testid="standup-group-menu">
+                                                    <Menu label="More" align="end">
+                                                        <MenuItem href=edit.clone()>"Edit"</MenuItem>
+                                                        {can_delete.then(|| {
+    view! {
+                                                                <MenuItem danger=true on_click=Callback::new(move |_| {
+                                                                    deleting.set(Some((id.get_value(), group_name.get_value())));
+                                                                    delete_open.set(true);
+                                                                })>
+                                                                    "Delete"
+                                                                </MenuItem>
+                                                            }
+                                                        })}
+                                                    </Menu>
+                                                </span>
+                                            </Group>
+                                        </div>
                                     }
-                                }).collect_view()}
-                            </Group>
-                        }.into_any(),
-                    }}
-                    <Group align="end" gap="sm" wrap=true>
-                        <TextInput label="Name of a new group" value=name
-                            placeholder="Release crew" error=problem/>
-                        <Button on_click=Callback::new(on_create) loading=busy>
-                            "Make group"
-                        </Button>
-                    </Group>
+                                }).collect_view().into_any(),
+                            }}
+                        </Stack>
+                    </section>
                 </Stack>
-            </Panel>
-        </div>
-    }
+            </div>
+            <Modal
+                open=create_open
+                title="New group"
+                locked=busy
+                on_close=Callback::new(move |_| create_open.set(false))
+                footer=std::sync::Arc::new(move || view! {
+                    <Button variant="default" on_click=Callback::new(move |_| create_open.set(false))>
+                        "Cancel"
+                    </Button>
+                    <Button on_click=on_create loading=busy loading_label="Making…">"Make group"</Button>
+                }.into_any())
+            >
+                <Stack gap="sm">
+                    <TextInput label="Name of the group" value=name placeholder="Release crew"
+                        error=problem/>
+                    <Text dimmed=true size="xs">
+                        "The page of the group opens next. Add its people there."
+                    </Text>
+                </Stack>
+            </Modal>
+            <ConfirmDialog
+                open=delete_open
+                title=Signal::derive(move || {
+                    deleting
+                        .get()
+                        .map(|(_, name)| format!("Delete the group {name}?"))
+                        .unwrap_or_default()
+                })
+                message="The people and their work do not change. Kairos cannot restore the group."
+                confirm_label="Delete"
+                busy=delete_busy
+                on_confirm=on_delete
+            />
+        }
 }
 
-/// The two lanes of one person of the group.
+/// The stop of one person of the group (KAIROS-T-0838): their Active and
+/// Blocked work on every board.
 #[component]
 fn PersonStop(group: String, person: GroupPerson, reload: RwSignal<u32>) -> impl IntoView {
     let auth = use_auth();
@@ -275,23 +433,10 @@ fn PersonStop(group: String, person: GroupPerson, reload: RwSignal<u32>) -> impl
                 Some(Err(error)) => view! {
                     <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                 }.into_any(),
-                Some(Ok(work)) => {
-                    let empty = work.initiatives.is_empty() && work.tasks.is_empty();
-                    view! {
-                        <Stack gap="lg">
-                            {empty.then(|| view! {
-                                <span data-testid="standup-person-empty">
-                                    <Text dimmed=true size="sm">
-                                        {format!("{} has no work now.", name.get_value())}
-                                    </Text>
-                                </span>
-                            })}
-                            <WorkLane title="Initiatives" testid="standup-initiatives"
-                                items=work.initiatives/>
-                            <WorkLane title="Tasks" testid="standup-tasks" items=work.tasks/>
-                        </Stack>
-                    }.into_any()
-                }
+                Some(Ok(work)) => view! {
+                    <StopWork initiatives=work.initiatives tasks=work.tasks
+                        about=Some(name.get_value())/>
+                }.into_any(),
             }}
         </div>
     }
@@ -376,7 +521,7 @@ fn EditGroup(group: StandupGroup, reload_group: RwSignal<u32>) -> impl IntoView 
             let result = crate::api::delete_json::<StandupGroup>(auth, &path).await;
             busy.set(false);
             match result {
-                Ok(_) => navigate.with_value(|go| go("/", Default::default())),
+                Ok(_) => navigate.with_value(|go| go(STANDUPS, Default::default())),
                 Err(error) => outcome.set(Some(Err(error))),
             }
         });
@@ -448,6 +593,9 @@ pub fn StandupGroupPage() -> impl IntoView {
     let reload = RwSignal::new(0u32);
     let reload_group = RwSignal::new(0u32);
     let seed = RwSignal::new(new_seed());
+    // KAIROS-T-0839: the edit of the group shows after "Edit group", or
+    // with `?edit=1` (a new group, and Edit of the Stand-ups page).
+    let editing = RwSignal::new(query.read_untracked().get("edit").as_deref() == Some("1"));
 
     let group = LocalResource::new(move || {
         auth.track_session();
@@ -544,14 +692,12 @@ pub fn StandupGroupPage() -> impl IntoView {
                     None => view! {
                         <div data-testid="standup-group-no-people">
                             <Empty message="No people in this group"
-                                hint="Add a person below. Each person gets a turn."/>
+                                hint="Choose Edit group, then add a person. Each person gets a turn."/>
                         </div>
                     }.into_any(),
                 };
                 view! {
-                    <PageHeader title=title sub="Go around the group, one person at a time. \
-                        Each person shows the initiatives that they own and the tasks that they \
-                        or their agents claim, on each board."/>
+                    <PageHeader title=title sub="One person at a time: what each one has in Active."/>
                     <div data-testid="standup-group">
                         <Stack gap="md">
                             {unknown.map(|name| view! {
@@ -578,10 +724,19 @@ pub fn StandupGroupPage() -> impl IntoView {
                                     <Button variant="subtle" size="xs" on_click=reshuffle>
                                         "Reshuffle"
                                     </Button>
+                                    <span data-testid="standup-group-edit-open">
+                                        <Button variant="subtle" size="xs"
+                                            on_click=Callback::new(move |_| editing.update(|on| *on = !*on))>
+                                            {move || if editing.get() { "Close edit" } else { "Edit group" }}
+                                        </Button>
+                                    </span>
                                 </Group>
                             </Group>
                             {stop_view}
-                            <EditGroup group reload_group/>
+                            {move || {
+                                let group = group.clone();
+                                editing.get().then(|| view! { <EditGroup group reload_group/> })
+                            }}
                         </Stack>
                     </div>
                 }.into_any()
@@ -600,6 +755,22 @@ mod tests {
             user_name: name.to_string(),
             display_name: name.to_uppercase(),
         }
+    }
+
+    #[test]
+    fn the_edit_of_a_group_is_its_page_with_the_edit_open() {
+        assert_eq!(edit_href("g-1"), "/standup-groups/g-1?edit=1");
+    }
+
+    #[test]
+    fn a_row_shows_some_initials_and_counts_the_others() {
+        let people = [person("robin lee"), person("sam"), person("jamie fox")];
+        let (shown, more) = people_initials(&people, 2);
+        assert_eq!(shown, vec!["RL".to_string(), "SA".to_string()]);
+        assert_eq!(more, 1);
+        let (shown, more) = people_initials(&people, 6);
+        assert_eq!(shown.len(), 3);
+        assert_eq!(more, 0);
     }
 
     #[test]

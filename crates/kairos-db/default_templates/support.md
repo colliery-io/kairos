@@ -8,7 +8,7 @@
 
 ## Triage
 
-*Write the decision and the reason: planned work, work now, another team, or will not do. A person on the board decides; an agent writes a proposal.*
+*Write the decision and the reason: planned work, work now, another team, or will not do. A person on the board decides. An agent writes a proposal.*
 
 ## Answer
 

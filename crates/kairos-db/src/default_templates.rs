@@ -24,6 +24,11 @@
 //!   ([`REPLACED_0_25`]); a changed one stays. The same migrations add the
 //!   documents of a strategy ([`STRATEGY_DOCUMENT_SLUGS`]) where they are
 //!   missing.
+//! - The `support` template changed after 0.26.0 (KAIROS-T-0854: one
+//!   sentence of its guidance had a semicolon). The migrations
+//!   `system_support_template_plain` (public) and `support_template_plain`
+//!   (tenant) replace a template that has the text of 0.26.0
+//!   ([`REPLACED_0_26`]); a changed one stays.
 
 /// One default template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -346,6 +351,17 @@ pub const REPLACED_0_25: [ReplacedTemplate; 5] = [
     },
 ];
 
+/// The templates that changed after 0.26.0, with their text of 0.26.0
+/// (KAIROS-T-0854): one sentence of the guidance of `support` had a
+/// semicolon, and the plain-language check reports a semicolon in prose.
+/// The migrations `system_support_template_plain` (public) and
+/// `support_template_plain` (tenant) replace a template that has this text.
+pub const REPLACED_0_26: [ReplacedTemplate; 1] = [ReplacedTemplate {
+    slug: "support",
+    content: include_str!("../default_templates/replaced/0.26/support.md"),
+    use_when: None,
+}];
+
 /// The SQL literal of a text, as the migrations of KAIROS-T-0790 write it:
 /// `E'…'`, with `\`, `'` and the newline escaped. Pure.
 pub fn sql_literal(text: &str) -> String {
@@ -375,6 +391,63 @@ mod tests {
         include_str!("../migrations/tenant/2026-12-21-000100_templates_design_pack/up.sql");
     const PUBLIC_DESIGN_PACK_UP: &str =
         include_str!("../migrations/public/2026-12-21-000100_system_templates_design_pack/up.sql");
+
+    const TENANT_SUPPORT_PLAIN_UP: &str =
+        include_str!("../migrations/tenant/2026-12-26-000100_support_template_plain/up.sql");
+    const PUBLIC_SUPPORT_PLAIN_UP: &str =
+        include_str!("../migrations/public/2026-12-26-000100_system_support_template_plain/up.sql");
+
+    /// KAIROS-T-0854: the new migrations replace the text of 0.26.0 with
+    /// the text of the file, only where the template has the text of
+    /// 0.26.0, and the released migrations keep that text.
+    #[test]
+    fn the_support_migrations_replace_the_text_of_0_26() {
+        for replaced in REPLACED_0_26 {
+            let slug = replaced.slug;
+            let template = DEFAULT_TEMPLATES
+                .iter()
+                .find(|t| t.slug == slug)
+                .expect("a default template");
+            assert_ne!(template.content, replaced.content, "{slug}: no change");
+            assert!(replaced.content.contains("decides; an agent"), "{slug}");
+            assert!(!template.content.contains(';'), "{slug}: a semicolon");
+            let new = sql_literal(template.content);
+            let old = sql_literal(replaced.content);
+            for (name, released, migration, target) in [
+                (
+                    "tenant",
+                    TENANT_UP,
+                    TENANT_SUPPORT_PLAIN_UP,
+                    "UPDATE templates\n",
+                ),
+                (
+                    "public",
+                    PUBLIC_UP,
+                    PUBLIC_SUPPORT_PLAIN_UP,
+                    "UPDATE public.system_templates\n",
+                ),
+            ] {
+                assert!(released.contains(&old), "{name}: 0.26.0 has {slug}");
+                assert!(!released.contains(&new), "{name}: the released text");
+                assert!(migration.contains(target), "{name}: the table");
+                assert!(
+                    migration.contains(&format!("SET content = {new},")),
+                    "{name}: the new {slug}"
+                );
+                assert!(
+                    migration.contains(&format!("AND content = {old};")),
+                    "{name}: the match on the old {slug}"
+                );
+                assert_eq!(migration.matches("UPDATE ").count(), 1, "{name}");
+                assert!(
+                    migration.contains(&format!("WHERE slug = '{slug}'")),
+                    "{name}"
+                );
+            }
+        }
+        // Only a system default of a tenant changes.
+        assert!(TENANT_SUPPORT_PLAIN_UP.contains("WHERE slug = 'support' AND is_system_default"));
+    }
 
     /// KAIROS-T-0811: the documents of a strategy are in the new migrations
     /// only, as an insert that a slug of the table stops.
@@ -546,16 +619,6 @@ mod tests {
             );
             for text in texts {
                 for violation in kairos_plain::check_text(&text) {
-                    // KAIROS-T-0854: one sentence of the support template
-                    // has a semicolon. A change of the text needs a
-                    // migration, so that task holds the fix and removes
-                    // this exception.
-                    if template.slug == "support"
-                        && violation.rule == "STE-C4"
-                        && text.contains("A person on the board decides; an agent writes")
-                    {
-                        continue;
-                    }
                     failures.push(format!(
                         "{}: {} {}: {text:?}",
                         template.slug, violation.rule, violation.message
@@ -572,8 +635,12 @@ mod tests {
     /// and a template of KAIROS-T-0810 in the migrations `design_pack`.
     #[test]
     fn the_migrations_have_the_text_of_the_files() {
-        let tenant = format!("{TENANT_UP}{TENANT_RESEARCH_UP}{TENANT_DESIGN_PACK_UP}");
-        let public = format!("{PUBLIC_UP}{PUBLIC_RESEARCH_UP}{PUBLIC_DESIGN_PACK_UP}");
+        let tenant = format!(
+            "{TENANT_UP}{TENANT_RESEARCH_UP}{TENANT_DESIGN_PACK_UP}{TENANT_SUPPORT_PLAIN_UP}"
+        );
+        let public = format!(
+            "{PUBLIC_UP}{PUBLIC_RESEARCH_UP}{PUBLIC_DESIGN_PACK_UP}{PUBLIC_SUPPORT_PLAIN_UP}"
+        );
         for template in DEFAULT_TEMPLATES {
             let content = sql_literal(template.content);
             let use_when = sql_literal(template.use_when);

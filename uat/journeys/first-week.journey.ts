@@ -91,7 +91,8 @@ journey(
       // With open work it is a panel, and with none it is one line.
       const inFlight = panel(page, 'In flight').or(page.getByText('Nothing in flight.'));
       await expect(inFlight).toBeVisible();
-      return { repositories_owned: owned, in_flight: 'present' };
+      const open = await panel(page, 'In flight').getByRole('link').count();
+      return { repositories_owned: owned, in_flight: open > 0 ? `${open} links` : 'nothing' };
     });
 
     await step(bob, 'asks his agent-side tools the same questions and gets the same answers', async () => {

@@ -1252,8 +1252,10 @@
 }
 
 /* The marker and the title of a folder are on one line. */
-.kairos-doctree__summary > * {
+.kairos-doctree__title {
   display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
 }
 
 /* The count of a folder, and of the items that nobody placed

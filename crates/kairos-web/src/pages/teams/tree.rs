@@ -42,6 +42,17 @@ fn set_folder_open(id: &str, open: bool) {
     });
 }
 
+/// Keep the state of a `<details>` after its toggle.
+fn keep_open_state(id: &str, ev: &web_sys::Event) {
+    use wasm_bindgen::JsCast;
+    if let Some(details) = ev
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::HtmlDetailsElement>().ok())
+    {
+        set_folder_open(id, details.open());
+    }
+}
+
 /// A slug from a title: lower case, each run of other characters one
 /// hyphen ("How-to Guides" gives "how-to-guides").
 pub(crate) fn slug_from_title(title: &str) -> String {
@@ -109,7 +120,7 @@ pub(crate) fn next_position(pages: &[api::TeamPageNode], parent: Option<&str>) -
 /// A document or an ADR that nobody placed in the tree: it is at the root
 /// with no position (KAIROS-T-0862).
 pub(crate) fn is_loose(node: &api::TeamPageNode) -> bool {
-    node.item.is_some() && node.position >= api::UNPLACED
+    node.item.is_some() && node.parent_id.is_none() && node.position >= api::UNPLACED
 }
 
 /// The groups of the loose items at the end of the root: the documents,
@@ -493,21 +504,13 @@ fn loose_rows(ctx: TreeCtx) -> Vec<AnyView> {
                 <details
                     class="kairos-doctree__folder kairos-doctree__loose"
                     open=open
-                    on:toggle=move |ev: web_sys::Event| {
-                        use wasm_bindgen::JsCast;
-                        if let Some(details) = ev
-                            .target()
-                            .and_then(|t| t.dyn_into::<web_sys::HtmlDetailsElement>().ok())
-                        {
-                            set_folder_open(&key, details.open());
-                        }
-                    }
+                    on:toggle=move |ev: web_sys::Event| keep_open_state(&key, &ev)
                 >
                     <summary class="kairos-doctree__summary">
-                        <Group gap="xs">
+                        <span class="kairos-doctree__title">
                             <Text bright=true size="sm">{name}</Text>
                             <span class="kairos-doctree__count">{count}</span>
-                        </Group>
+                        </span>
                     </summary>
                     <div class="kairos-doctree__children">
                         {nodes.into_iter().map(|node| item_row(ctx, node)).collect_view()}
@@ -565,15 +568,7 @@ fn render_level(ctx: TreeCtx, parent: Option<String>, path_prefix: String) -> An
                     <details
                         class="kairos-doctree__folder"
                         open=folder_is_open(&toggle_id)
-                        on:toggle=move |ev: web_sys::Event| {
-                            use wasm_bindgen::JsCast;
-                            if let Some(details) = ev
-                                .target()
-                                .and_then(|t| t.dyn_into::<web_sys::HtmlDetailsElement>().ok())
-                            {
-                                set_folder_open(&toggle_id, details.open());
-                            }
-                        }
+                        on:toggle=move |ev: web_sys::Event| keep_open_state(&toggle_id, &ev)
                     >
                         <summary
                             class="kairos-doctree__summary"
@@ -594,13 +589,13 @@ fn render_level(ctx: TreeCtx, parent: Option<String>, path_prefix: String) -> An
                                 ctx.drop_on(into.clone());
                             }
                         >
-                            <Group gap="xs">
+                            <span class="kairos-doctree__title">
                                 <Text bright=true size="sm">{title}</Text>
                                 <span class="kairos-doctree__count">{inside}</span>
                                 <Anchor href=href>
                                     <Text dimmed=true size="xs">"open"</Text>
                                 </Anchor>
-                            </Group>
+                            </span>
                         </summary>
                         <div class="kairos-doctree__children">
                             {inner}
@@ -947,6 +942,8 @@ mod tests {
     fn the_items_that_nobody_placed_are_in_groups() {
         let mut pages = tree();
         assert!(loose_groups(&pages).is_empty());
+        // A place far down in a folder is a place.
+        assert!(!is_loose(&item("X", "document", Some("a"), api::UNPLACED)));
         pages.push(item("ADR-2", "adr", None, api::UNPLACED));
         pages.push(item("ADR-1", "adr", None, api::UNPLACED));
         pages.push(item("DOC-1", "document", None, api::UNPLACED));

@@ -314,7 +314,9 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
                     <NothingLine text="No charter yet.">
                         {move || {
                             let href = charter_href.clone();
-                            can_author().then(|| view! { <Anchor href=href>"Write the charter"</Anchor> })
+                            // Each person can read the page as it is.
+                            let label = if can_author() { "Write the charter" } else { "Open the charter" };
+                            view! { <Anchor href=href>{label}</Anchor> }
                         }}
                     </NothingLine>
                 }.into_any(),
@@ -563,7 +565,14 @@ fn AnnouncementsPanel(
             <Stack gap="xs">
                 <Textarea label="Announcement (markdown)" value=draft rows=6 mono=true/>
                 <Group justify="end">
-                    <Button variant="subtle" on_click=Callback::new(move |()| composing.set(false))>
+                    <Button
+                        variant="subtle"
+                        disabled=busy
+                        on_click=Callback::new(move |()| {
+                            error.set(None);
+                            composing.set(false);
+                        })
+                    >
                         "Cancel"
                     </Button>
                     <Button
@@ -660,57 +669,56 @@ fn NothingLine(
     }
 }
 
-/// True for a charter that nobody wrote: headings, the guidance of the
-/// template (a paragraph in italics), its labels and its open checks,
-/// rules and empty list marks. Pure, host-tested.
+/// The default template of a charter: a new charter can hold its guidance.
+const CHARTER_TEMPLATE: &str = include_str!("../../../kairos-db/default_templates/team_charter.md");
+
+/// True for a charter that nobody wrote: headings, empty list marks, and
+/// lines of the default template as they are. Each other line is the text of
+/// a person, also one in italics, so the page never hides a real charter. An
+/// organization that changed its template sees its guidance as a charter.
+/// Pure, host-tested.
 fn charter_is_empty(content: &str) -> bool {
-    content.split("\n\n").all(|block| {
-        let text: Vec<&str> = block
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .filter(|line| !matches!(*line, "---" | "-" | "*") && !line.starts_with("- [ ]"))
-            // A label of the template: `**We own:**`.
-            .filter(|line| !(line.starts_with("**") && line.ends_with(":**")))
-            .collect();
-        let text = text.join(" ");
-        let guidance = text.len() > 2
-            && text.starts_with('*')
-            && text.ends_with('*')
-            && !text.starts_with("**")
-            && !text[1..text.len() - 1].contains('*');
-        text.is_empty() || guidance
-    })
+    let is_heading = |line: &str| line.trim_start_matches('#').starts_with(' ');
+    content
+        .lines()
+        .map(str::trim)
+        .filter(|line| !matches!(*line, "" | "---" | "-" | "*" | "- [ ]"))
+        .filter(|line| !(line.starts_with('#') && is_heading(line)))
+        .all(|line| CHARTER_TEMPLATE.lines().any(|known| known.trim() == line))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TeamTab, charter_is_empty, tab_of_path};
+    use super::{CHARTER_TEMPLATE, TeamTab, charter_is_empty, tab_of_path};
 
     /// KAIROS-T-0862: the charter of a new team has headings only, and the
-    /// template has guidance in italics. One line of text makes it a charter.
+    /// template has guidance. One line of a person makes it a charter.
     #[test]
     fn a_charter_with_no_text_of_a_person_is_empty() {
-        assert!(charter_is_empty(
-            "# Team Charter\n\n## Mission\n\n## Scope\n\n## Ways of Working\n"
-        ));
         assert!(charter_is_empty(""));
         assert!(charter_is_empty(
-            "## Mission\n\n*Say in one sentence why\nthe team exists.*\n\n- [ ] \n\n---\n"
+            "# Team Charter\n\n## Mission\n\n## Scope\n\n- [ ] \n\n---\n"
         ));
-        // The template of Kairos as it is.
-        let template = include_str!("../../../kairos-db/default_templates/team_charter.md");
-        assert!(charter_is_empty(template));
-        assert!(!charter_is_empty(&template.replacen(
-            "**We own:**\n\n- ",
-            "**We own:**\n\n- Sign-in",
-            1
-        )));
-        assert!(!charter_is_empty("## Mission\n\nOwn the paved road."));
-        assert!(!charter_is_empty("## Mission\nOwn the paved road."));
-        assert!(!charter_is_empty("## Scope\n\n- Sign-in"));
-        assert!(!charter_is_empty("**Own the paved road.**"));
-        assert!(!charter_is_empty("*Fast* is not *careless*"));
+        assert!(charter_is_empty(CHARTER_TEMPLATE));
+        let with = |line: &str| format!("{CHARTER_TEMPLATE}\n{line}\n");
+        for text in [
+            "Own the paved road.",
+            "- Sign-in",
+            "**Own the paved road.**",
+            "**We run sign-in and payments:**",
+            "*We keep the lights on.*",
+            "- [ ] Publish the on-call rota",
+            "#platform-help",
+            "| Service | Owner |",
+            "![map](https://example.com/map.png)",
+        ] {
+            assert!(!charter_is_empty(text), "{text}");
+            assert!(!charter_is_empty(&with(text)), "{text} in the template");
+            assert!(
+                !charter_is_empty(&format!("## Mission\n{text}")),
+                "{text} under a heading"
+            );
+        }
     }
 
     /// KAIROS-T-0833: the path chooses the tab of the team page.

@@ -3,6 +3,7 @@
 //
 //   1. a new team: each empty thing of the About tab is one line, the
 //      charter too; no panel has a caption;
+//      bob, who is not a member, sees the lines and no way to write;
 //   2. "Write the charter" opens the charter, and after an edit the About
 //      tab shows it as a panel;
 //   3. "New announcement" opens the composer, Cancel closes it, and a post
@@ -33,7 +34,7 @@ async function call(token: string, method: string, path: string, body?: unknown)
 const panel = (page: Page, title: string) =>
   page.locator('.cl-panel', { has: page.locator('.cl-panel__title', { hasText: title }) });
 
-test('an empty team page is a list of lines, and loose documents are one closed group', async ({ page }) => {
+test('an empty team page is a list of lines, and loose documents are one closed group', async ({ page, browser }) => {
   const alice = await mintToken();
   const slug = `about-${Date.now().toString(36)}`;
   const team = await call(alice, 'POST', '/api/teams', {
@@ -76,12 +77,29 @@ test('an empty team page is a list of lines, and loose documents are one closed 
       await expect(main.getByText('Mission')).toHaveCount(0);
     });
 
+    await test.step('a person who is not in the team can read and not write', async () => {
+      const context = await browser.newContext();
+      const other = await context.newPage();
+      await other.goto(`${GUI}/`);
+      await other.waitForSelector('#login', { timeout: 30_000 });
+      await other.fill('#login', 'bob@kairos.test');
+      await other.fill('#password', 'bob-password');
+      await other.click('#submit-login');
+      await expect(other.locator('.kairos-nav__section')).toBeVisible({ timeout: 30_000 });
+      await other.goto(`${GUI}/teams/${slug}`);
+      await expect(other.getByRole('link', { name: 'Open the charter' })).toBeVisible({ timeout: 30_000 });
+      await expect(other.getByRole('link', { name: 'Write the charter' })).toHaveCount(0);
+      await expect(other.getByText('No announcements.', { exact: true })).toBeVisible();
+      await expect(other.getByRole('button', { name: 'New announcement' })).toHaveCount(0);
+      await context.close();
+    });
+
     await test.step('Write the charter, and the panel comes', async () => {
       await main.getByRole('link', { name: 'Write the charter' }).click();
       await page.waitForURL(new RegExp(`/teams/${slug}/pages/charter$`));
       await panel(page, 'Content').getByRole('button', { name: 'Edit', exact: true }).click();
       const editor = page.locator('.kairos-editor');
-      await editor.locator('textarea.kairos-editor__textarea').fill('## Mission\n\nKeep the lights on.');
+      await editor.locator('textarea.kairos-editor__textarea').fill('## Mission\n\n*Keep the lights on.*');
       await editor.getByRole('button', { name: 'Save' }).click();
       await expect(panel(page, 'Content').locator('.kairos-markdown')).toContainText('Keep the lights on.');
       await page.goto(`/teams/${slug}`);

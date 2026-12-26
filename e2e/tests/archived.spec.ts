@@ -392,7 +392,7 @@ test('search can ask for put-away work, and marks what it finds', async ({
     await expect(toggle.locator('.cl-switch--on')).toHaveCount(1);
     await search.click();
 
-    const row = page.locator('tr.kairos-search__hit--put-away', {
+    const row = page.locator('li.kairos-search__hit--put-away', {
       hasText: task.short_code,
     });
     await expect(row).toBeVisible();
@@ -406,8 +406,8 @@ test('search can ask for put-away work, and marks what it finds', async ({
 
   await test.step('and the hit leads to a real page', async () => {
     await page
-      .locator('tr.kairos-search__hit--put-away', { hasText: task.short_code })
-      .getByRole('link', { name: task.short_code })
+      .locator('li.kairos-search__hit--put-away', { hasText: task.short_code })
+      .getByRole('link', { name: `E2E ${probe} finished and put away` })
       .click();
     await page.waitForURL(new RegExp(`/items/${task.short_code}$`));
     await expect(

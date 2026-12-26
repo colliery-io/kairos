@@ -12,7 +12,7 @@
 //   6. side panel lists the PRD (supports the sign-up initiative)
 //   7. WS live: an API writer transitions the focused task; the open
 //      canvas updates its status text without user action
-//   8. /search: the traverse switch reads as result scoping
+//   8. /search: the traversal is a filter group of the results
 //
 // Conventions match the other specs: visible-text/role selectors plus the
 // stable `.kairos-*` classes. COLLIERY-T-1836: the canvas is the Aurora
@@ -220,13 +220,13 @@ test('graph: badges → canvas → deterministic reload → expand → refocus/b
     });
   });
 
-  // 8. Traverse switch reads as scoping --------------------------------------
-  await test.step('search traverse switch is labeled as result scoping', async () => {
+  // 8. The traversal is a filter group ----------------------------------------
+  await test.step('the search page has a filter group for what an item reaches', async () => {
     // KAIROS-T-0831: the search box of the top bar opens the search page.
     await openSearchPage(page);
     await page.waitForURL(/\/search$/);
     await expect(
-      page.getByText('Limit results to items reachable from…'),
+      page.getByRole('button', { name: 'Reachable from an item' }),
     ).toBeVisible();
   });
 });

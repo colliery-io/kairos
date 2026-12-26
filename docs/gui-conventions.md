@@ -421,6 +421,10 @@ Use these components. Do not make a second one for the same job.
   no card in any lane of its board is narrow. The board decides for
   each column, so the columns of the lanes stay in line. For me uses
   the same class.
+- **The filter rail** (`pages/search/filters.rs` `FilterSection`). The
+  filters of the search page are in groups beside the results. A group
+  with no value is one closed line. A result is a title, then the quiet
+  line of a card.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

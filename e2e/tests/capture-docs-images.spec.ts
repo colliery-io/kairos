@@ -141,8 +141,7 @@ test('capture the documentation screenshots @docs', async ({ page }) => {
       const badge = page.locator('.kairos-archived-badge').first();
       await expect(badge).toBeVisible({ timeout: 30_000 });
 
-      // The marked row sits below the filter panel, so the default viewport shot
-      // captures the toggle and none of the point. Scroll the result into frame.
+      // The marked row can be below the first screen. Scroll it into frame.
       await badge.scrollIntoViewIfNeeded();
       await shot(page, 'search-put-away-results.png');
     });

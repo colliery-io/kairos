@@ -12,14 +12,15 @@
 //! belongs to the board reads. A refusal shows in the notice of the page.
 
 use aurora_dark::components::{
-    Alert, Button, Code, CopyButton, Divider, ErrorState, Group, Loading, Panel, Pill, Select,
-    Stack, Switch, Table, Text, TextInput,
+    Alert, Button, Code, CopyButton, Divider, ErrorState, Group, Loading, Pill, Select, Stack,
+    Switch, Table, Text, TextInput,
 };
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::row_list::About;
 use super::{MutationOutcome, run_mutation};
 use crate::api::{delete_json, get_json, post_empty, post_json, put_json};
 use crate::auth::{Auth, use_auth};
@@ -350,11 +351,6 @@ pub fn DispatchPanel(
     let rule_repository = RwSignal::new(String::new());
 
     view! {
-        <Panel title="Agent dispatch"
-            caption="When a task enters the column of a rule (or its last open blocker \
-                     closes, for a rule on unblocked) and matches its filter, Kairos \
-                     sends one signed delivery to the target of the rule. The runner of the \
-                     target starts the agent.">
             <div data-testid="dispatch-panel">
             <Stack gap="sm">
                 {move || made.get().map(|(name, secret)| {
@@ -470,9 +466,16 @@ pub fn DispatchPanel(
                         }.into_any()
                     }
                 }}
+                <About label="About agent dispatch">
+                    <Text dimmed=true size="xs">
+                        "A rule applies when a task enters its column, or when the last open \
+                         blocker of the task closes, for a rule on unblocked. The task must \
+                         match the filter of the rule. Then Kairos sends one signed delivery \
+                         to the target of the rule. The runner of the target starts the agent."
+                    </Text>
+                </About>
             </Stack>
             </div>
-        </Panel>
     }
 }
 
@@ -769,7 +772,7 @@ fn DeliveryRows(log: Vec<Delivery>) -> impl IntoView {
         .collect_view();
     view! {
         {empty.then(|| view! { <Text size="sm" dimmed=true>"No delivery yet."</Text> })}
-        <Table label="Delivery log">
+        <Table label="Delivery log" min_width="640px">
             <thead><tr><th>"Time"</th><th>"Event"</th><th>"Task"</th><th>"Status"</th>
                 <th class="cl-num">"Tries"</th><th class="cl-num">"Code"</th>
                 <th>"Error"</th><th>"Each try"</th></tr></thead>

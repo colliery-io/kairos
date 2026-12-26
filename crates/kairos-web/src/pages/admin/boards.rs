@@ -8,14 +8,15 @@
 //! message plus the `code:` line — components never inspect statuses.
 
 use aurora_dark::components::{
-    Anchor, Button, Code, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, MenuItem,
-    PageHeader, Panel, Pill, Select, Stack, Text, TextInput,
+    Anchor, Button, Code, ConfirmDialog, Disclosure, Divider, Empty, ErrorState, Group, Loading,
+    MenuItem, PageHeader, Panel, Pill, Select, Stack, Text, TextInput,
 };
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 use leptos_router::hooks::use_params_map;
 
 use super::api;
+use super::board_columns::{ColumnsPanel, ColumnsState};
 use super::capabilities::{CapabilityEditor, CapabilityPills, EditorState};
 use super::gating;
 use super::row_list::{About, AdminLinkRow, NoMatch, RowFilter, RowList};
@@ -402,6 +403,11 @@ pub fn AdminBoardPage() -> impl IntoView {
     // mutation completed (COLLIERY-T-0238).
     let from_name = RwSignal::new(String::new());
     let to_name = RwSignal::new(String::new());
+    // KAIROS-T-0865: an open edit and the open sections stay too.
+    let columns_state = ColumnsState::new();
+    let transitions_open = RwSignal::new(false);
+    let members_open = RwSignal::new(false);
+    let dispatch_open = RwSignal::new(false);
 
     let detail = LocalResource::new(move || {
         auth.track_session();
@@ -424,6 +430,7 @@ pub fn AdminBoardPage() -> impl IntoView {
             .hash()
             .is_ok_and(|hash| hash.strip_prefix('#') == Some(super::MEMBERS_ANCHOR));
         if wanted {
+            members_open.set(true);
             request_animation_frame(|| {
                 if let Some(panel) = document().get_element_by_id(super::MEMBERS_ANCHOR) {
                     panel.scroll_into_view();
@@ -459,262 +466,28 @@ pub fn AdminBoardPage() -> impl IntoView {
                         </Group>
                         <MutationNotice outcome/>
                         <ColumnsPanel board_id=id.clone() columns=detail.columns.clone()
-                            transitions=detail.transitions.clone() busy outcome reload/>
+                            transitions=detail.transitions.clone() state=columns_state
+                            busy outcome reload/>
                         // KAIROS-T-0587, KAIROS-T-0652: the policies of the level.
                         <super::board_policy::BoardPolicyPanel board=policy_board
                             busy outcome reload/>
                         <TransitionsPanel board_id=id.clone() columns=detail.columns.clone()
                             transitions=detail.transitions.clone() busy outcome reload
-                            from_name to_name/>
+                            from_name to_name open=transitions_open/>
                         // KAIROS-T-0412: the board page links here.
                         <div id=super::MEMBERS_ANCHOR>
                             <MembersPanel board_id=id board_level=level
-                                busy outcome reload/>
+                                busy outcome reload open=members_open/>
                         </div>
                         // KAIROS-T-0385: the agent dispatch of the board.
-                        <super::dispatch::DispatchPanel board_id=dispatch_board column_names
-                            busy outcome/>
+                        <Disclosure title="Agent dispatch" open=dispatch_open>
+                            <super::dispatch::DispatchPanel board_id=dispatch_board column_names
+                                busy outcome/>
+                        </Disclosure>
                     </Stack>
                 }.into_any()
             }
         }}
-    }
-}
-
-/// Columns: position-ordered rows with rename / move / remove / done
-/// toggle (KAIROS-T-0080), plus an append form. Non-empty-column removals
-/// surface the server's `COLUMN_NOT_EMPTY` 422 (message includes the live
-/// item count). The dead-end heuristic only ever SUGGESTS the done flag
-/// (a gold "dead end" pill) — marking is an explicit admin click.
-#[component]
-fn ColumnsPanel(
-    board_id: String,
-    columns: Vec<api::BoardColumn>,
-    transitions: Vec<api::BoardTransition>,
-    busy: RwSignal<bool>,
-    outcome: RwSignal<MutationOutcome>,
-    reload: RwSignal<u32>,
-) -> impl IntoView {
-    let auth = use_auth();
-    let last = columns.len().saturating_sub(1) as i32;
-    let new_name = RwSignal::new(String::new());
-    let board = StoredValue::new(board_id);
-
-    let on_add = move |_| {
-        let board_id = board.get_value();
-        let name = new_name.get_untracked();
-        let position = last + 1;
-        run_mutation(
-            busy,
-            outcome,
-            reload,
-            format!("Kairos added the column \"{name}\"."),
-            async move {
-                api::add_column(auth, &board_id, &name, position)
-                    .await
-                    .map(|_| ())
-            },
-        );
-    };
-
-    let rows = columns
-        .into_iter()
-        .map(|column| {
-            let rename = RwSignal::new(column.name.clone());
-            let row_name = column.name.clone();
-            let position = column.position;
-            let is_done = column.is_done;
-            // KAIROS-T-0587: the claim flags, as switches.
-            let claims = api::ColumnFlag::Claims.of(&column);
-            let keeps_claims = api::ColumnFlag::KeepsClaims.of(&column);
-            let flag_ids = (board.get_value(), column.id.clone());
-            // KAIROS-T-0371: the WIP limit, as text; empty is no limit.
-            let wip_limit = column.wip_limit;
-            let wip_text = RwSignal::new(wip_limit.map(|n| n.to_string()).unwrap_or_default());
-            // The heuristic suggestion (KAIROS-T-0080): a column with no
-            // outbound transitions is either terminal or misconfigured —
-            // surface it, never act on it.
-            let is_dead_end = !transitions.iter().any(|t| t.from_column_id == column.id);
-            let column_id = StoredValue::new(column.id);
-            let on_toggle_done = move |_| {
-                let board_id = board.get_value();
-                let column_id = column_id.get_value();
-                run_mutation(
-                    busy,
-                    outcome,
-                    reload,
-                    format!(
-                        "Kairos marked the column as {}.",
-                        if is_done { "not done" } else { "done" }
-                    ),
-                    async move {
-                        api::update_column(auth, &board_id, &column_id, None, None, Some(!is_done))
-                            .await
-                            .map(|_| ())
-                    },
-                );
-            };
-            let on_rename = move |_| {
-                let board_id = board.get_value();
-                let column_id = column_id.get_value();
-                let name = rename.get_untracked();
-                run_mutation(
-                    busy,
-                    outcome,
-                    reload,
-                    format!("Kairos changed the name of the column to \"{name}\"."),
-                    async move {
-                        api::update_column(auth, &board_id, &column_id, Some(&name), None, None)
-                            .await
-                            .map(|_| ())
-                    },
-                );
-            };
-            let move_to = move |target: i32| {
-                if target < 0 || target > last {
-                    return; // already at the edge — nothing to move
-                }
-                let board_id = board.get_value();
-                let column_id = column_id.get_value();
-                run_mutation(
-                    busy,
-                    outcome,
-                    reload,
-                    format!("Kairos moved the column to the position {target}."),
-                    async move {
-                        api::update_column(auth, &board_id, &column_id, None, Some(target), None)
-                            .await
-                            .map(|_| ())
-                    },
-                );
-            };
-            let on_wip_limit = move |_| {
-                let limit = match parse_wip_limit(&wip_text.get_untracked()) {
-                    Ok(limit) => limit,
-                    Err(message) => {
-                        outcome.set(Some(Err(aurora_dark::tokens::ApiError::Unknown(message))));
-                        return;
-                    }
-                };
-                let board_id = board.get_value();
-                let column_id = column_id.get_value();
-                run_mutation(
-                    busy,
-                    outcome,
-                    reload,
-                    match limit {
-                        Some(n) => format!("Kairos set the WIP limit of the column to {n}."),
-                        None => "Kairos removed the WIP limit of the column.".to_string(),
-                    },
-                    async move {
-                        api::set_column_wip_limit(auth, &board_id, &column_id, limit)
-                            .await
-                            .map(|_| ())
-                    },
-                );
-            };
-            let on_remove = move |_| {
-                let board_id = board.get_value();
-                let column_id = column_id.get_value();
-                run_mutation(
-                    busy,
-                    outcome,
-                    reload,
-                    "Kairos removed the column.".to_string(),
-                    async move {
-                        api::remove_column(auth, &board_id, &column_id)
-                            .await
-                            .map(|_| ())
-                    },
-                );
-            };
-            view! {
-                <div data-testid="column-row" data-column=row_name>
-                <Group justify="between" wrap=true>
-                    <Group align="end" gap="sm">
-                        <Pill color=token::ICE>{position}</Pill>
-                        <TextInput value=rename/>
-                        <Button variant="default" size="xs"
-                            on_click=Callback::new(on_rename)>"Rename"</Button>
-                        {is_done.then(|| view! {
-                            <Pill color=token::OK>"done"</Pill>
-                        })}
-                        {(is_dead_end && !is_done).then(|| view! {
-                            <Pill color=token::GOLD>"dead end"</Pill>
-                        })}
-                        {wip_limit.map(|n| view! {
-                            <Pill color=token::VIOLET>{format!("WIP {n}")}</Pill>
-                        })}
-                    </Group>
-                    <Group align="end" gap="xs">
-                        <span data-testid="wip-limit">
-                            <TextInput label="WIP limit" value=wip_text placeholder="none"/>
-                        </span>
-                        <Button variant="default" size="xs"
-                            on_click=Callback::new(on_wip_limit)>"Set limit"</Button>
-                    </Group>
-                    <Group align="end" gap="xs">
-                        <super::board_policy::ColumnFlagSwitch board_id=flag_ids.0.clone()
-                            column_id=flag_ids.1.clone() flag=api::ColumnFlag::Claims on=claims
-                            busy outcome reload/>
-                        <super::board_policy::ColumnFlagSwitch board_id=flag_ids.0
-                            column_id=flag_ids.1 flag=api::ColumnFlag::KeepsClaims
-                            on=keeps_claims busy outcome reload/>
-                    </Group>
-                    <Group gap="xs">
-                        <Button variant="default" size="xs"
-                            on_click=Callback::new(on_toggle_done)>
-                            {if is_done { "Unmark done" } else { "Mark done" }}
-                        </Button>
-                        <Button variant="default" size="xs"
-                            on_click=Callback::new(move |_| move_to(position - 1))>
-                            "Up"
-                        </Button>
-                        <Button variant="default" size="xs"
-                            on_click=Callback::new(move |_| move_to(position + 1))>
-                            "Down"
-                        </Button>
-                        <Button variant="default" size="xs" bad=true
-                            on_click=Callback::new(on_remove)>
-                            "Remove"
-                        </Button>
-                    </Group>
-                </Group>
-                </div>
-            }
-        })
-        .collect_view();
-
-    view! {
-        <Panel title="Columns" caption="The board shows the columns in this order, from \
-                                        left to right. A person who moves a free task into \
-                                        a column that gives claims gets its claim. A task \
-                                        keeps its claim in a column that keeps claims.">
-            <Stack gap="sm">
-                {rows}
-                <Divider/>
-                <Group align="end" gap="sm">
-                    <TextInput value=new_name placeholder="New column name"/>
-                    <Button on_click=Callback::new(on_add)>"Add column"</Button>
-                </Group>
-            </Stack>
-        </Panel>
-    }
-}
-
-/// The WIP limit that a person typed (KAIROS-T-0371): empty removes the
-/// limit; else a whole number above 0. Pure, host-tested.
-pub(crate) fn parse_wip_limit(text: &str) -> Result<Option<i32>, String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    match text.parse::<i32>() {
-        Ok(limit) if limit > 0 => Ok(Some(limit)),
-        _ => Err(format!(
-            "The WIP limit {text:?} is not correct. Type a whole number above 0, or clear the \
-             field to remove the limit."
-        )),
     }
 }
 
@@ -740,6 +513,7 @@ fn TransitionsPanel(
     reload: RwSignal<u32>,
     from_name: RwSignal<String>,
     to_name: RwSignal<String>,
+    open: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = use_auth();
     let board = StoredValue::new(board_id);
@@ -836,8 +610,7 @@ fn TransitionsPanel(
         .collect_view();
 
     view! {
-        <Panel title="Transitions" caption="A card can move only along a transition of \
-                                            this list.">
+        <Disclosure title="Transitions" open>
             <Stack gap="sm">
                 {rows}
                 <Divider/>
@@ -846,8 +619,13 @@ fn TransitionsPanel(
                     <Select label="To" options=names.clone() value=to_name/>
                     <Button on_click=Callback::new(on_add)>"Add transition"</Button>
                 </Group>
+                <About label="About transitions">
+                    <Text dimmed=true size="xs">
+                        "A card can move only along a transition of this list."
+                    </Text>
+                </About>
             </Stack>
-        </Panel>
+        </Disclosure>
     }
 }
 
@@ -865,6 +643,7 @@ fn MembersPanel(
     busy: RwSignal<bool>,
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
+    open: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = use_auth();
     let board = StoredValue::new(board_id);
@@ -928,13 +707,13 @@ fn MembersPanel(
         );
     };
 
-    let (title, caption) = members_panel_words(&board_level);
+    let (title, about) = members_panel_words(&board_level);
     // KAIROS-T-0541: the member grant applies on these two levels only.
     let member_applies = matches!(board_level.as_str(), "strategy" | "initiative");
     let empty_message = no_members_message(&board_level);
 
     view! {
-        <Panel title=title caption=caption>
+        <Disclosure title open>
             <Stack gap="md">
                 {move || match members.get() {
                     None => view! { <Loading/> }.into_any(),
@@ -1052,23 +831,17 @@ fn MembersPanel(
                 <Group>
                     <Button on_click=Callback::new(on_add)>"Add member with grants"</Button>
                 </Group>
+                <About label="About the members">
+                    <Text dimmed=true size="xs">{about}</Text>
+                </About>
             </Stack>
-        </Panel>
+        </Disclosure>
     }
 }
 
 #[cfg(test)]
 mod tests {
 
-    /// KAIROS-T-0371.
-    #[test]
-    fn a_wip_limit_is_empty_or_above_0() {
-        assert_eq!(super::parse_wip_limit(""), Ok(None));
-        assert_eq!(super::parse_wip_limit(" 3 "), Ok(Some(3)));
-        assert!(super::parse_wip_limit("0").is_err());
-        assert!(super::parse_wip_limit("-2").is_err());
-        assert!(super::parse_wip_limit("three").is_err());
-    }
     use super::*;
 
     /// COLLIERY-T-0230: the form does not send a delivery board with no

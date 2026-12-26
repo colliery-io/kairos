@@ -42,7 +42,12 @@ test('the nav marks the owner of a page, and a board fits 1440px', async ({ page
   await test.step('a board with a narrow column does not scroll sideways', async () => {
     await expect(page.locator('.kairos-board__column--narrow').first()).toBeVisible();
     const lanes = page.locator('.kairos-board__lanes');
-    const overflow = await lanes.evaluate((el) => el.scrollWidth - el.clientWidth);
+    // Four wide columns and a narrow one, whatever cards the seed has.
+    const overflow = await lanes.evaluate((el) => {
+      el.style.setProperty('--kairos-columns', '4');
+      el.style.setProperty('--kairos-narrow-columns', '1');
+      return el.scrollWidth - el.clientWidth;
+    });
     expect(overflow).toBe(0);
   });
 
@@ -63,6 +68,13 @@ test('the nav marks the owner of a page, and a board fits 1440px', async ({ page
     await expect(marked(page)).toHaveText([name]);
     await openTeamTab(page, 'Docs');
     await page.waitForURL(/\/teams\/[^/]+\/docs/);
+    // Also after a reload, when the nav knows nothing from the Board tab.
+    // The tabs are there first: the mark comes from the same read.
+    await page.reload();
+    await expect(page.locator('[data-testid="team-tabs"]').getByRole('tab')).toHaveText([
+      'Board',
+      'Docs',
+    ]);
     await expect(marked(page)).toHaveText([name]);
   });
 });

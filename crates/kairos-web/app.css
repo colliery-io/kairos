@@ -561,7 +561,8 @@
    lane. The column is the drop target, so a person can drop a card at
    the height of the card, in each column of the lane. */
 /* KAIROS-T-0328: the columns have a readable floor. KAIROS-T-0858: it is
-   232px, so that four columns and a narrow one fit a screen of 1440px. The board
+   232px, so that four columns and a narrow one fit a screen of 1440px.
+   A row with no lanes (For me) keeps the fallback of 280px. The board
    scrolls sideways as one: each lane (and its column row) is at least as
    wide as its columns at the floor, and one container scrolls all lanes
    together, so the columns of the Support and the Planned lane stay in

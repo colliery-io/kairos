@@ -351,14 +351,16 @@ pub(crate) fn docs_sites_path() -> Option<String> {
 pub(crate) fn NavLink(#[prop(into)] href: String, #[prop(into)] label: String) -> impl IntoView {
     let pathname = use_location().pathname;
     let target = href.clone();
+    let whoami = use_whoami();
+    let opened = pages::use_opened_team();
     let active = Signal::derive(move || {
         let path = pathname.get();
-        let mine: Vec<String> = use_context::<LocalResource<Result<api::Whoami, ApiError>>>()
-            .and_then(|whoami| whoami.get())
+        let mine: Vec<String> = whoami
+            .get()
             .and_then(Result::ok)
             .map(|me| me.teams.into_iter().map(|team| team.slug).collect())
             .unwrap_or_default();
-        if let Some(owner) = pages::nav_owner(&path, pages::opened_team().as_ref(), &mine) {
+        if let Some(owner) = pages::nav_owner(&path, opened.get().as_ref(), &mine) {
             return owner == target;
         }
         path == target || path.starts_with(&format!("{target}/"))

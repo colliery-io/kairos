@@ -291,7 +291,7 @@ mod card;
 // The tabs of the page of a team (KAIROS-T-0833).
 mod team_tabs;
 pub use team_tabs::TeamBoardRedirect;
-pub(crate) use team_tabs::{nav_owner, opened_team, provide_opened_team, team_board_href};
+pub(crate) use team_tabs::{nav_owner, provide_opened_team, team_board_href, use_opened_team};
 
 // The nav links of the level boards and the user menu (KAIROS-T-0831).
 mod shell;

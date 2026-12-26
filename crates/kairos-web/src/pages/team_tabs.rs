@@ -11,6 +11,9 @@
 //! The team of an initiative or a strategy board has the tabs Board and
 //! Docs only: it has no people of its own.
 //!
+//! The nav marks the same owner for each tab: [`nav_owner`]
+//! (KAIROS-T-0858).
+//!
 //! `/teams/<slug>/board` goes to the board of the team: the nav and the
 //! directory use it, so the name of a team opens its Board tab.
 
@@ -86,6 +89,11 @@ pub(crate) fn team_board_href(team_slug: &str) -> String {
     format!("{}/board", about_href(team_slug))
 }
 
+/// The path of a board.
+fn board_href(board_slug: &str) -> String {
+    format!("/boards/{}", encode_component(board_slug))
+}
+
 /// The tabs of a team, in order, each with its path. A team with no board
 /// has no Board tab. The team of an initiative or a strategy board has
 /// Board and Docs only. Pure, host-tested.
@@ -93,10 +101,7 @@ pub(crate) fn tab_items(model: &TabsModel) -> Vec<(TeamTab, String)> {
     let about = about_href(&model.team_slug);
     let mut tabs = Vec::new();
     if let Some(board) = &model.board_slug {
-        tabs.push((
-            TeamTab::Board,
-            format!("/boards/{}", encode_component(board)),
-        ));
+        tabs.push((TeamTab::Board, board_href(board)));
     }
     if model.delivery {
         tabs.push((TeamTab::Standup, format!("{about}/standup")));
@@ -120,9 +125,9 @@ pub(crate) fn provide_opened_team() {
     provide_context(OpenedTeam(RwSignal::new(None)));
 }
 
-/// The team that [`TeamTabs`] opened last. Tracked.
-pub(crate) fn opened_team() -> Option<TabsModel> {
-    use_context::<OpenedTeam>().and_then(|opened| opened.0.get())
+/// The team that [`TeamTabs`] opened last.
+pub(crate) fn use_opened_team() -> Signal<Option<TabsModel>> {
+    expect_context::<OpenedTeam>().0.into()
 }
 
 /// The path of the directory, the nav link "All teams".
@@ -139,22 +144,19 @@ const DIRECTORY: &str = "/teams";
 /// initiative or a strategy board is marked at once. Pure, host-tested.
 pub(crate) fn nav_owner(path: &str, opened: Option<&TabsModel>, mine: &[String]) -> Option<String> {
     let mut parts = path.trim_matches('/').split('/');
-    let kind = parts.next()?;
-    if kind != "teams" && kind != "boards" {
-        return None;
-    }
-    let Some(slug) = parts.next() else {
-        return Some(DIRECTORY.to_string());
+    // The team of the page, and its tabs when they are known.
+    let (team, opened) = match (parts.next()?, parts.next()) {
+        ("teams" | "boards", None) => return Some(DIRECTORY.to_string()),
+        ("teams", Some(team)) => (team, opened.filter(|model| model.team_slug == team)),
+        ("boards", Some(board)) => {
+            match opened.filter(|model| model.board_slug.as_deref() == Some(board)) {
+                Some(model) => (model.team_slug.as_str(), Some(model)),
+                None => return Some(board_href(board)),
+            }
+        }
+        _ => return None,
     };
-    let opened = opened.filter(|model| match kind {
-        "teams" => model.team_slug == slug,
-        _ => model.board_slug.as_deref() == Some(slug),
-    });
-    let team = match kind {
-        "teams" => Some(slug),
-        _ => opened.map(|model| model.team_slug.as_str()),
-    };
-    if let Some(team) = team.filter(|team| mine.iter().any(|m| m == team)) {
+    if mine.iter().any(|slug| slug == team) {
         return Some(team_board_href(team));
     }
     match opened {
@@ -162,10 +164,19 @@ pub(crate) fn nav_owner(path: &str, opened: Option<&TabsModel>, mine: &[String])
             delivery: false,
             board_slug: Some(board),
             ..
-        }) => Some(format!("/boards/{}", encode_component(board))),
-        None if kind == "boards" => Some(format!("/boards/{slug}")),
+        }) => Some(board_href(board)),
         _ => Some(DIRECTORY.to_string()),
     }
+}
+
+/// The initiative or strategy board of a team (KAIROS-T-0858). A team names
+/// its delivery board only, so the list of boards gives this one. Pure,
+/// host-tested.
+fn level_board_of<'a>(boards: &'a [data::Board], team_id: &str) -> Option<&'a data::Board> {
+    boards.iter().find(|board| {
+        board.team_id.as_deref() == Some(team_id)
+            && matches!(board.board_level.as_str(), "initiative" | "strategy")
+    })
 }
 
 async fn load_model(auth: Auth, source: TabsSource) -> Option<TabsModel> {
@@ -187,6 +198,16 @@ async fn load_model(auth: Auth, source: TabsSource) -> Option<TabsModel> {
         }
         TabsSource::Team(slug) => {
             let team = teams_api::team_by_slug(auth, &slug).await.ok()?;
+            if team.delivery_board_id.is_none() {
+                let boards = data::list_boards(auth).await.ok()?;
+                if let Some(board) = level_board_of(&boards, &team.id) {
+                    return Some(TabsModel {
+                        team_slug: team.slug,
+                        board_slug: Some(board.slug.clone()),
+                        delivery: false,
+                    });
+                }
+            }
             let board = match team.delivery_board_id.as_deref() {
                 Some(id) => crate::api::get_json::<data::BoardDetail>(auth, &data::board_path(id))
                     .await
@@ -394,6 +415,30 @@ mod tests {
                 Some("/boards/initiatives")
             );
         }
+    }
+
+    /// KAIROS-T-0858: a team names its delivery board only. The board of an
+    /// initiative or a strategy team comes from the list of boards.
+    #[test]
+    fn the_level_board_of_a_team_comes_from_the_list() {
+        let board = |slug: &str, level: &str, team: Option<&str>| data::Board {
+            id: format!("id-{slug}"),
+            name: slug.into(),
+            slug: slug.into(),
+            board_level: level.into(),
+            team_id: team.map(Into::into),
+            size_warning: None,
+        };
+        let boards = vec![
+            board("web-adrs", "adr", Some("web")),
+            board("orphan", "strategy", None),
+            board("initiatives", "initiative", Some("initiatives-team")),
+        ];
+        assert_eq!(
+            level_board_of(&boards, "initiatives-team").map(|b| b.slug.as_str()),
+            Some("initiatives")
+        );
+        assert_eq!(level_board_of(&boards, "web"), None);
     }
 
     #[test]

@@ -96,7 +96,7 @@ test('drag and drop: a card at the bottom of a long column moves with no scroll,
     });
 
     await test.step('the columns are wide, the board scrolls sideways as one, each column scrolls on its own', async () => {
-      // KAIROS-T-0328: a column has a floor of 232px, and a card is as wide
+      // KAIROS-T-0858: a column has a floor of 232px, and a card is as wide
       // as its column. KAIROS-T-0845: a column with no card in any lane is
       // narrow, in each lane.
       for (const name of columns) {

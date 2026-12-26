@@ -106,6 +106,42 @@ pub(crate) fn next_position(pages: &[api::TeamPageNode], parent: Option<&str>) -
         .max(base)
 }
 
+/// A document or an ADR that nobody placed in the tree: it is at the root
+/// with no position (KAIROS-T-0862).
+pub(crate) fn is_loose(node: &api::TeamPageNode) -> bool {
+    node.item.is_some() && node.position >= api::UNPLACED
+}
+
+/// The groups of the loose items at the end of the root: the documents,
+/// then the ADRs. A team can have more than 100 of them, and as rows of the
+/// root they hid its folders. An empty group is not in the list.
+pub(crate) fn loose_groups(
+    pages: &[api::TeamPageNode],
+) -> Vec<(&'static str, Vec<&api::TeamPageNode>)> {
+    let of = |adr: bool| -> Vec<&api::TeamPageNode> {
+        siblings(pages, None)
+            .into_iter()
+            .filter(|node| is_loose(node) && (node.kind == "adr") == adr)
+            .collect()
+    };
+    [("Documents", of(false)), ("ADRs", of(true))]
+        .into_iter()
+        .filter(|(_, nodes)| !nodes.is_empty())
+        .collect()
+}
+
+/// The pages and the items in a folder, at each depth. A folder in it does
+/// not count.
+pub(crate) fn count_inside(pages: &[api::TeamPageNode], folder: &str) -> usize {
+    siblings(pages, Some(folder))
+        .into_iter()
+        .map(|node| match node.kind.as_str() {
+            "folder" => count_inside(pages, &node.id),
+            _ => 1,
+        })
+        .sum()
+}
+
 /// Whether `candidate` is `node` or a node inside it.
 fn is_self_or_inside(pages: &[api::TeamPageNode], node: &str, candidate: &str) -> bool {
     let mut cursor = Some(candidate.to_string());
@@ -153,6 +189,10 @@ pub(crate) fn plan_drop(
     }
     let mut order: Vec<&str> = siblings(pages, parent.as_deref())
         .into_iter()
+        // KAIROS-T-0862: an item that nobody placed has no position, and a
+        // drop beside it gives it none. The order was of each node, so one
+        // drop at the end of the root placed each loose document and ADR.
+        .filter(|p| !is_loose(p))
         .map(|p| p.id.as_str())
         .filter(|id| *id != dragged)
         .collect();
@@ -402,15 +442,94 @@ fn drag_end(ctx: TreeCtx) {
     ctx.rules.set(false);
 }
 
+/// The row of a document or an ADR: its kind, its title, its code and its
+/// status. It drags as a page does.
+fn item_row(ctx: TreeCtx, node: api::TeamPageNode) -> AnyView {
+    let (id, title) = (node.id, node.title);
+    let Some(item) = node.item else {
+        return ().into_any();
+    };
+    let item_href = format!("/items/{}", item.short_code);
+    let kind = if item.entity_type == "adr" {
+        "ADR"
+    } else {
+        "doc"
+    };
+    view! {
+        <div
+            class="kairos-doctree__page kairos-doctree__item"
+            draggable=if ctx.manage { "true" } else { "false" }
+            on:dragstart=move |ev: web_sys::DragEvent| drag_start(ctx, id.clone(), &ev)
+            on:dragend=move |_| drag_end(ctx)
+        >
+            <Group gap="xs">
+                <Text dimmed=true size="xs">{kind}</Text>
+                <Anchor href=item_href>{title}</Anchor>
+                <Text dimmed=true size="xs">{format!("{} · {}", item.short_code, item.status)}</Text>
+            </Group>
+        </div>
+    }
+    .into_any()
+}
+
+/// The loose items at the end of the root, one closed group for each kind
+/// (KAIROS-T-0862). It is no folder: nothing drops into it. An item drags
+/// out of it to its place.
+fn loose_rows(ctx: TreeCtx) -> Vec<AnyView> {
+    let groups: Vec<(&'static str, Vec<api::TeamPageNode>)> = ctx.pages.with_value(|pages| {
+        loose_groups(pages)
+            .into_iter()
+            .map(|(name, nodes)| (name, nodes.into_iter().cloned().collect()))
+            .collect()
+    });
+    let team_id = ctx.team_id.get_value();
+    groups
+        .into_iter()
+        .map(|(name, nodes)| {
+            let key = format!("loose:{team_id}:{name}");
+            let count = nodes.len();
+            let open = folder_is_open(&key);
+            view! {
+                <details
+                    class="kairos-doctree__folder kairos-doctree__loose"
+                    open=open
+                    on:toggle=move |ev: web_sys::Event| {
+                        use wasm_bindgen::JsCast;
+                        if let Some(details) = ev
+                            .target()
+                            .and_then(|t| t.dyn_into::<web_sys::HtmlDetailsElement>().ok())
+                        {
+                            set_folder_open(&key, details.open());
+                        }
+                    }
+                >
+                    <summary class="kairos-doctree__summary">
+                        <Group gap="xs">
+                            <Text bright=true size="sm">{name}</Text>
+                            <span class="kairos-doctree__count">{count}</span>
+                        </Group>
+                    </summary>
+                    <div class="kairos-doctree__children">
+                        {nodes.into_iter().map(|node| item_row(ctx, node)).collect_view()}
+                    </div>
+                </details>
+            }
+            .into_any()
+        })
+        .collect()
+}
+
 /// One list: the children of `parent`, each with the gap before it, then
 /// the gap at the end. Views are built eagerly (`view!` output is 'static).
 fn render_level(ctx: TreeCtx, parent: Option<String>, path_prefix: String) -> AnyView {
     let nodes: Vec<api::TeamPageNode> = ctx.pages.with_value(|pages| {
         siblings(pages, parent.as_deref())
             .into_iter()
+            .filter(|node| !is_loose(node))
             .cloned()
             .collect()
     });
+    let at_root = parent.is_none();
     let team_slug = ctx.team_slug.get_value();
     let mut rows = Vec::new();
     for node in nodes {
@@ -437,6 +556,7 @@ fn render_level(ctx: TreeCtx, parent: Option<String>, path_prefix: String) -> An
             let team_id = ctx.team_id.get_value();
             let folder_id = node.id.clone();
             let toggle_id = node.id.clone();
+            let inside = ctx.pages.with_value(|pages| count_inside(pages, &node.id));
             let next = ctx
                 .pages
                 .with_value(|pages| next_position(pages, Some(&node.id)));
@@ -476,6 +596,7 @@ fn render_level(ctx: TreeCtx, parent: Option<String>, path_prefix: String) -> An
                         >
                             <Group gap="xs">
                                 <Text bright=true size="sm">{title}</Text>
+                                <span class="kairos-doctree__count">{inside}</span>
                                 <Anchor href=href>
                                     <Text dimmed=true size="xs">"open"</Text>
                                 </Anchor>
@@ -496,32 +617,8 @@ fn render_level(ctx: TreeCtx, parent: Option<String>, path_prefix: String) -> An
                 }
                 .into_any(),
             );
-        } else if let Some(item) = node.item.clone() {
-            // A document or an ADR: it links to its item page; the board shows
-            // where it is in its lifecycle.
-            let item_href = format!("/items/{}", item.short_code);
-            let kind = if item.entity_type == "adr" {
-                "ADR"
-            } else {
-                "doc"
-            };
-            rows.push(
-                view! {
-                    <div
-                        class="kairos-doctree__page kairos-doctree__item"
-                        draggable=if ctx.manage { "true" } else { "false" }
-                        on:dragstart=move |ev: web_sys::DragEvent| drag_start(ctx, id.clone(), &ev)
-                        on:dragend=move |_| drag_end(ctx)
-                    >
-                        <Group gap="xs">
-                            <Text dimmed=true size="xs">{kind}</Text>
-                            <Anchor href=item_href>{title}</Anchor>
-                            <Text dimmed=true size="xs">{format!("{} · {}", item.short_code, item.status)}</Text>
-                        </Group>
-                    </div>
-                }
-                .into_any(),
-            );
+        } else if node.item.is_some() {
+            rows.push(item_row(ctx, node));
         } else {
             rows.push(
                 view! {
@@ -539,6 +636,9 @@ fn render_level(ctx: TreeCtx, parent: Option<String>, path_prefix: String) -> An
         }
     }
     rows.push(gap(ctx, DropTarget::End { parent }));
+    if at_root {
+        rows.extend(loose_rows(ctx));
+    }
     view! { <div class="kairos-doctree__list">{rows}</div> }.into_any()
 }
 
@@ -828,6 +928,73 @@ mod tests {
         assert_eq!(
             plan_drop(&pages, "charter", &DropTarget::Into("a".into())),
             None
+        );
+    }
+
+    fn item(id: &str, kind: &str, parent: Option<&str>, position: i32) -> api::TeamPageNode {
+        let mut node = node(id, parent, kind, position);
+        node.item = Some(api::ItemRef {
+            short_code: id.into(),
+            entity_type: kind.into(),
+            status: "draft".into(),
+        });
+        node
+    }
+
+    /// KAIROS-T-0862: the loose documents and ADRs are two groups after the
+    /// root. An item with a place, also at the root, is not loose.
+    #[test]
+    fn the_items_that_nobody_placed_are_in_groups() {
+        let mut pages = tree();
+        assert!(loose_groups(&pages).is_empty());
+        pages.push(item("ADR-2", "adr", None, api::UNPLACED));
+        pages.push(item("ADR-1", "adr", None, api::UNPLACED));
+        pages.push(item("DOC-1", "document", None, api::UNPLACED));
+        pages.push(item("DOC-2", "document", None, 3));
+        pages.push(item("DOC-3", "document", Some("a"), 4));
+        let groups: Vec<(&str, Vec<&str>)> = loose_groups(&pages)
+            .into_iter()
+            .map(|(name, nodes)| (name, nodes.iter().map(|n| n.id.as_str()).collect()))
+            .collect();
+        assert_eq!(
+            groups,
+            vec![
+                ("Documents", vec!["DOC-1"]),
+                ("ADRs", vec!["ADR-1", "ADR-2"])
+            ]
+        );
+    }
+
+    /// The count of a folder has the pages and the items at each depth.
+    #[test]
+    fn a_folder_counts_what_is_in_it() {
+        let mut pages = tree();
+        // p and q; the folder c in a is empty.
+        assert_eq!(count_inside(&pages, "a"), 2);
+        assert_eq!(count_inside(&pages, "b"), 0);
+        pages.push(item("DOC-1", "document", Some("c"), 0));
+        assert_eq!(count_inside(&pages, "a"), 3);
+    }
+
+    /// A drop at the end of the root writes the dragged node only: the
+    /// loose items get no position from it.
+    #[test]
+    fn a_drop_at_the_root_places_no_loose_item() {
+        let mut pages = tree();
+        pages.push(item("ADR-1", "adr", None, api::UNPLACED));
+        pages.push(item("DOC-1", "document", None, api::UNPLACED));
+        assert_eq!(
+            plan_drop(&pages, "p", &DropTarget::End { parent: None }),
+            Some(vec![step("p", Some(None), 3)])
+        );
+        // A loose item takes its place in the same way.
+        assert_eq!(
+            plan_drop(&pages, "DOC-1", &DropTarget::End { parent: None }),
+            Some(vec![step("DOC-1", None, 3)])
+        );
+        assert_eq!(
+            plan_drop(&pages, "DOC-1", &DropTarget::Into("b".into())),
+            Some(vec![step("DOC-1", Some(Some("b")), 0)])
         );
     }
 }

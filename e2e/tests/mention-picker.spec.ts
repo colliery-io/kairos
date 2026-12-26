@@ -71,7 +71,9 @@ test('alice mentions bob through the picker, and bob is told', async ({ page }) 
 
   await test.step('the team page shows the user names', async () => {
     await page.goto(`/teams/${team.slug}`);
-    const roster = page.locator('.cl-panel', { hasText: 'the roster' });
+    const roster = page.locator('.cl-panel', {
+      has: page.locator('.cl-panel__title', { hasText: 'Members' }),
+    });
     await expect(roster).toContainText(`bob @${bobName}`, { timeout: 30_000 });
     await expect(roster).toContainText(`alice @${aliceName}`);
   });

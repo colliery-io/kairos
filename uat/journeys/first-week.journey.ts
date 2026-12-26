@@ -36,7 +36,8 @@ journey(
       await expect(bands.first()).toBeVisible();
       const tiles = await page.locator('.kairos-board-tile a').count();
       expect(tiles).toBeGreaterThan(0);
-      const headings = await page.locator('body').innerText();
+      // The page only: the nav has "Initiatives" above "Strategy".
+      const headings = await page.locator('.cl-appshell__main').innerText();
       const order = ['Strategy', 'Initiatives', 'Delivery'].map((b) => headings.indexOf(b));
       expect(order[0]).toBeLessThan(order[1]);
       expect(order[1]).toBeLessThan(order[2]);
@@ -87,9 +88,10 @@ journey(
       const repos = panel(page, 'Repositories');
       await expect(repos.locator('[data-repo]').first()).toBeVisible();
       const owned = await repos.locator('[data-repo]').count();
-      const inFlight = panel(page, 'In flight');
+      // With open work it is a panel, and with none it is one line.
+      const inFlight = panel(page, 'In flight').or(page.getByText('Nothing in flight.'));
       await expect(inFlight).toBeVisible();
-      return { repositories_owned: owned, in_flight_panel: 'present' };
+      return { repositories_owned: owned, in_flight: 'present' };
     });
 
     await step(bob, 'asks his agent-side tools the same questions and gets the same answers', async () => {

@@ -428,6 +428,11 @@ Use these components. Do not make a second one for the same job.
   filters of the search page are in groups beside the results. A group
   with no value is one closed line. A result is a title, then the quiet
   line of a card.
+- **A thing with no value** (`pages/teams.rs` `NothingLine`). An empty
+  panel of the About tab is one line, with the link or the button that
+  starts it.
+- **The tree of a team** (`pages/teams/tree.rs`). The documents and the ADRs
+  that nobody placed are in closed groups at the end of the root.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

@@ -281,7 +281,7 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
             let items_for_tree = items.clone();
             let all_pages = format!("/teams/{team_slug}/pages/");
             view! {
-                <Panel title="Documentation" caption="the team's page tree — folders expand, pages open">
+                <Panel title="Documentation">
                     // KAIROS-T-0439: the Pages view holds the tree and the archive.
                     <Anchor href=all_pages>
                         <Text dimmed=true size="xs">"All pages, the archive and restore"</Text>
@@ -301,27 +301,30 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
         })}
         {about.then(|| view! {
         <Stack gap="md">
-            <Panel title="Charter" caption="why this team exists">
-                {match charter {
-                    Some(page) => view! {
+            {match charter.filter(|page| !charter_is_empty(&page.content)) {
+                Some(page) => view! {
+                    <Panel title="Charter">
                         <Stack gap="xs">
                             <div class="kairos-markdown" inner_html=markdown::to_html(&page.content)></div>
                             <Anchor href=charter_href>"Open / edit the charter"</Anchor>
                         </Stack>
-                    }.into_any(),
-                    None => view! {
-                        <Empty message="This team has no charter page."/>
-                    }.into_any(),
-                }}
-            </Panel>
+                    </Panel>
+                }.into_any(),
+                None => view! {
+                    <NothingLine text="No charter yet.">
+                        {move || {
+                            let href = charter_href.clone();
+                            can_author().then(|| view! { <Anchor href=href>"Write the charter"</Anchor> })
+                        }}
+                    </NothingLine>
+                }.into_any(),
+            }}
             <AnnouncementsPanel team_id=team_id.clone() announcements on_changed/>
-            <Panel title="Members" caption="the roster">
-                {if members.is_empty() {
-                    view! {
-                        <Empty message="No members yet — an org admin can add some from Admin → Teams."/>
-                    }.into_any()
-                } else {
-                    view! {
+            {if members.is_empty() {
+                view! { <NothingLine text="No members yet. An organization admin adds one."/> }.into_any()
+            } else {
+                view! {
+                    <Panel title="Members">
                         <Stack gap="xs">
                             {members.into_iter().map(|member| view! {
                                 <Group justify="between">
@@ -332,15 +335,14 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
                                 </Group>
                             }).collect_view()}
                         </Stack>
-                    }.into_any()
-                }}
-            </Panel>
-            <Panel title="Delivery streams" caption="cross-team streams this team works in">
-                {if streams.is_empty() {
-                    view! { <Empty message="This team is not part of any delivery stream."/> }
-                        .into_any()
-                } else {
-                    view! {
+                    </Panel>
+                }.into_any()
+            }}
+            {if streams.is_empty() {
+                view! { <NothingLine text="No delivery streams."/> }.into_any()
+            } else {
+                view! {
+                    <Panel title="Delivery streams">
                         <Stack gap="xs">
                             {streams.into_iter().map(|stream| view! {
                                 <Group justify="between">
@@ -351,16 +353,14 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
                                 </Group>
                             }).collect_view()}
                         </Stack>
-                    }.into_any()
-                }}
-            </Panel>
-            <Panel title="Repositories" caption="the codebases this team owns; open counts cover all boards">
-                {if repositories.is_empty() {
-                    view! {
-                        <Empty message="This team has no repositories. An organization admin adds one on the page Admin, Repositories. A member of this team adds one with the CLI (kairos repos create). An agent adds one with the MCP tool add_repository."/>
-                    }.into_any()
-                } else {
-                    view! {
+                    </Panel>
+                }.into_any()
+            }}
+            {if repositories.is_empty() {
+                view! { <NothingLine text="No repositories."/> }.into_any()
+            } else {
+                view! {
+                    <Panel title="Repositories">
                         <Stack gap="sm">
                             {repositories.into_iter().map(|repo| {
                                 let name = format!("{} · {}", repo.forge, repo.repo_full_name);
@@ -411,16 +411,14 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
                                 }
                             }).collect_view()}
                         </Stack>
-                    }.into_any()
-                }}
-            </Panel>
-            <Panel title="In flight" caption="open work across this team's repos">
-                {if links.is_empty() {
-                    view! {
-                        <Empty message="Nothing open across this team's repos — this counts pull requests and branches on this team's work items, plus repos attributed to the team."/>
-                    }.into_any()
-                } else {
-                    view! {
+                    </Panel>
+                }.into_any()
+            }}
+            {if links.is_empty() && unlinked.is_empty() {
+                view! { <NothingLine text="Nothing in flight."/> }.into_any()
+            } else {
+                view! {
+                    <Panel title="In flight">
                         <Stack gap="sm">
                             {links.into_iter().map(|link| {
                                 let label = if link.kind == "pull_request" {
@@ -457,18 +455,18 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
                                 }
                             }).collect_view()}
                         </Stack>
-                    }.into_any()
-                }}
-                // KAIROS-T-0480: open branches and pull requests with no item.
-                {(!unlinked.is_empty()).then(|| view! {
-                    <Stack gap="xs" attr:data-testid="team-unlinked-refs">
-                        <Text size="sm">"Not linked to an item"</Text>
-                        {unlinked.into_iter().map(|forge_ref| view! {
-                            <crate::pages::repositories::refs::ForgeRefRow forge_ref/>
-                        }).collect_view()}
-                    </Stack>
-                })}
-            </Panel>
+                        // KAIROS-T-0480: open branches and pull requests with no item.
+                        {(!unlinked.is_empty()).then(|| view! {
+                            <Stack gap="xs" attr:data-testid="team-unlinked-refs">
+                                <Text size="sm">"Not linked to an item"</Text>
+                                {unlinked.into_iter().map(|forge_ref| view! {
+                                    <crate::pages::repositories::refs::ForgeRefRow forge_ref/>
+                                }).collect_view()}
+                            </Stack>
+                        })}
+                    </Panel>
+                }.into_any()
+            }}
         </Stack>
         })}
     }
@@ -503,6 +501,8 @@ fn AnnouncementsPanel(
     let whoami = use_context::<LocalResource<Result<crate::api::Whoami, ApiError>>>();
     let team_id = StoredValue::new(team_id);
     let draft = RwSignal::new(String::new());
+    // KAIROS-T-0862: the composer shows on request.
+    let composing = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
 
@@ -533,6 +533,7 @@ fn AnnouncementsPanel(
             match result {
                 Ok(_) => {
                     draft.set(String::new());
+                    composing.set(false);
                     on_changed.run(());
                 }
                 Err(e) => error.set(Some(error_text(&e))),
@@ -556,20 +557,54 @@ fn AnnouncementsPanel(
         });
     };
 
+    let can_post = move || identity().is_some_and(|(_, is_admin, is_member)| is_admin || is_member);
+    let composer = move || {
+        view! {
+            <Stack gap="xs">
+                <Textarea label="Announcement (markdown)" value=draft rows=6 mono=true/>
+                <Group justify="end">
+                    <Button variant="subtle" on_click=Callback::new(move |()| composing.set(false))>
+                        "Cancel"
+                    </Button>
+                    <Button
+                        disabled=move || draft.get().trim().is_empty()
+                        loading=busy
+                        loading_label="Posting…"
+                        on_click=Callback::new(post)
+                    >
+                        "Post"
+                    </Button>
+                </Group>
+            </Stack>
+        }
+    };
+    let new_button = move || {
+        (can_post() && !composing.get()).then(|| view! {
+            <Button variant="default" size="xs" on_click=Callback::new(move |()| composing.set(true))>
+                "New announcement"
+            </Button>
+        })
+    };
+    let none = announcements.is_empty();
+    let feed = StoredValue::new(announcements);
+
     view! {
-        <Panel title="Announcements" caption="one-way — no comments, no reactions">
-            <Stack gap="sm">
-                {move || error.get().map(|message| view! {
-                    <Alert title="Announcement call failed" color=aurora_dark::tokens::token::BAD>
-                        <Text size="sm" dimmed=true>{message}</Text>
-                    </Alert>
-                })}
-                {if announcements.is_empty() {
-                    view! { <Empty message="Nothing announced yet."/> }.into_any()
-                } else {
-                    view! {
+        {move || if none && !composing.get() {
+            view! {
+                <NothingLine text="No announcements.">{new_button}</NothingLine>
+            }.into_any()
+        } else {
+            view! {
+                <Panel title="Announcements">
+                    <Stack gap="sm">
+                        {move || error.get().map(|message| view! {
+                            <Alert title="Announcement call failed" color=aurora_dark::tokens::token::BAD>
+                                <Text size="sm" dimmed=true>{message}</Text>
+                            </Alert>
+                        })}
+                        {move || composing.get().then(composer)}
                         <Stack gap="sm">
-                            {announcements.into_iter().map(|announcement| {
+                            {feed.get_value().into_iter().map(|announcement| {
                                 let api::Announcement { id, body, pinned, created_by, created_at } = announcement;
                                 let delete_id = id.clone();
                                 view! {
@@ -601,41 +636,82 @@ fn AnnouncementsPanel(
                                 }
                             }).collect_view()}
                         </Stack>
-                    }.into_any()
-                }}
-                {move || {
-                    let can_post = identity()
-                        .map(|(_, is_admin, is_member)| is_admin || is_member)
-                        .unwrap_or(false);
-                    can_post.then(|| view! {
-                        <Stack gap="xs">
-                            <Textarea
-                                label="Post an announcement (markdown)"
-                                value=draft
-                                rows=6
-                                mono=true
-                            />
-                            <Group justify="end">
-                                <Button
-                                    disabled=move || draft.get().trim().is_empty()
-                                    loading=busy
-                                    loading_label="Posting…"
-                                    on_click=Callback::new(post)
-                                >
-                                    "Post"
-                                </Button>
-                            </Group>
-                        </Stack>
-                    })
-                }}
-            </Stack>
-        </Panel>
+                        <Group justify="start">{new_button}</Group>
+                    </Stack>
+                </Panel>
+            }.into_any()
+        }}
     }
+}
+
+/// A thing with no value: one line in place of an empty panel
+/// (KAIROS-T-0862, KAIROS-D-0024: empty is closed). `children`: the link or
+/// the button that starts it.
+#[component]
+fn NothingLine(
+    #[prop(into)] text: String,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    view! {
+        <div class="kairos-team__nothing">
+            <Text dimmed=true size="sm">{text}</Text>
+            {children.map(|children| children())}
+        </div>
+    }
+}
+
+/// True for a charter that nobody wrote: headings, the guidance of the
+/// template (a paragraph in italics), its labels and its open checks,
+/// rules and empty list marks. Pure, host-tested.
+fn charter_is_empty(content: &str) -> bool {
+    content.split("\n\n").all(|block| {
+        let text: Vec<&str> = block
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .filter(|line| !matches!(*line, "---" | "-" | "*") && !line.starts_with("- [ ]"))
+            // A label of the template: `**We own:**`.
+            .filter(|line| !(line.starts_with("**") && line.ends_with(":**")))
+            .collect();
+        let text = text.join(" ");
+        let guidance = text.len() > 2
+            && text.starts_with('*')
+            && text.ends_with('*')
+            && !text.starts_with("**")
+            && !text[1..text.len() - 1].contains('*');
+        text.is_empty() || guidance
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TeamTab, tab_of_path};
+    use super::{TeamTab, charter_is_empty, tab_of_path};
+
+    /// KAIROS-T-0862: the charter of a new team has headings only, and the
+    /// template has guidance in italics. One line of text makes it a charter.
+    #[test]
+    fn a_charter_with_no_text_of_a_person_is_empty() {
+        assert!(charter_is_empty(
+            "# Team Charter\n\n## Mission\n\n## Scope\n\n## Ways of Working\n"
+        ));
+        assert!(charter_is_empty(""));
+        assert!(charter_is_empty(
+            "## Mission\n\n*Say in one sentence why\nthe team exists.*\n\n- [ ] \n\n---\n"
+        ));
+        // The template of Kairos as it is.
+        let template = include_str!("../../../kairos-db/default_templates/team_charter.md");
+        assert!(charter_is_empty(template));
+        assert!(!charter_is_empty(&template.replacen(
+            "**We own:**\n\n- ",
+            "**We own:**\n\n- Sign-in",
+            1
+        )));
+        assert!(!charter_is_empty("## Mission\n\nOwn the paved road."));
+        assert!(!charter_is_empty("## Mission\nOwn the paved road."));
+        assert!(!charter_is_empty("## Scope\n\n- Sign-in"));
+        assert!(!charter_is_empty("**Own the paved road.**"));
+        assert!(!charter_is_empty("*Fast* is not *careless*"));
+    }
 
     /// KAIROS-T-0833: the path chooses the tab of the team page.
     #[test]

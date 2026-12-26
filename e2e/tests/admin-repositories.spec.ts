@@ -5,7 +5,9 @@
 //   2. the filter finds a repository by its name and by its team;
 //   3. a click opens the repository in place; a save keeps it open, also when
 //      the save changes the slug, and keeps the filter;
-//   4. "Delete" is in the menu. It asks first, and Cancel deletes nothing.
+//   4. a save that the server refuses after the row closed says so, and a
+//      person who leaves during an import breaks nothing;
+//   5. "Delete" is in the menu. It asks first, and Cancel deletes nothing.
 
 import { test, expect } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
@@ -42,7 +44,7 @@ test('admin repositories: closed lines, a filter, open in place, and a delete th
       await page.goto('/admin/repositories');
       await expect(row(one)).toBeVisible({ timeout: 30_000 });
       await expect(row(one)).toContainText(`github · acme/${one} · owner: platform`);
-      await expect(row(one)).toContainText('0 open · no webhooks');
+      await expect(row(one)).toContainText('0 open · no webhooks · index on');
       await expect(page.locator('.kairos-row__body')).toHaveCount(0);
       await expect(page.locator('.cl-panel__caption')).toHaveCount(0);
       const box = await row(one).boundingBox();
@@ -58,6 +60,10 @@ test('admin repositories: closed lines, a filter, open in place, and a delete th
       await filter.fill(`rows ${run}`);
       await expect(row(one)).toBeVisible();
       await expect(row('payments-api')).toBeHidden();
+      await filter.fill('no such repository');
+      await expect(page.getByText('Nothing agrees with the filter.')).toBeVisible();
+      await filter.fill(`rows ${run}`);
+      await expect(page.getByText('Nothing agrees with the filter.')).toHaveCount(0);
     });
 
     await test.step('a save keeps the row open and the filter', async () => {
@@ -69,6 +75,44 @@ test('admin repositories: closed lines, a filter, open in place, and a delete th
       await expect(row(renamed).locator('.kairos-row__body')).toBeVisible();
       await expect(filter).toHaveValue(`rows ${run}`);
       await expect(row(two).locator('.kairos-row__body')).toHaveCount(0);
+    });
+
+    await test.step('a refusal after the row closed is a notice of the page', async () => {
+      const target = row(renamed);
+      await target.getByRole('button', { name: 'Edit', exact: true }).click();
+      await target.getByLabel('Slug', { exact: true }).fill('under_score');
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => (go = resolve));
+      await page.route(`**/api/repositories/${renamed}`, async (route) => {
+        await wait;
+        await route.continue();
+      });
+      await target.getByRole('button', { name: 'Save', exact: true }).click();
+      await target.locator('.kairos-row__toggle').click();
+      await expect(target.locator('.kairos-row__body')).toHaveCount(0);
+      go();
+      await expect(page.getByText('The repository slug "under_score" is not correct.')).toBeVisible();
+      await page.unroute(`**/api/repositories/${renamed}`);
+    });
+
+    await test.step('a person who leaves during an import breaks nothing', async () => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => (go = resolve));
+      await page.route('**/import-issues*', async (route) => {
+        await wait;
+        await route.continue();
+      });
+      await (await rowAction(row(renamed), 'Import open issues')).click();
+      await page.locator('.cl-appshell__navbar').getByRole('link', { name: 'For me' }).click();
+      await expect(page).toHaveURL(/\/$/);
+      go();
+      await page.locator('[data-testid="notification-bell"]').getByRole('button').click();
+      await expect(page.locator('[data-testid="notification-drawer"]')).toBeVisible();
+      expect(errors).toEqual([]);
+      await page.unroute('**/import-issues*');
+      await page.goto('/admin/repositories');
     });
 
     await test.step('Delete asks, and Cancel deletes nothing', async () => {

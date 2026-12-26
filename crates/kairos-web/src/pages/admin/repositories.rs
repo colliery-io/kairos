@@ -39,7 +39,7 @@ use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{About, AdminRow, RowFilter, RowList};
+use super::row_list::{About, AdminRow, NoMatch, RowFilter, RowList};
 use super::{
     MutationNotice, MutationOutcome, REPOSITORY_SLUG_HINT, refusal_for, run_form_mutation,
     run_mutation,
@@ -174,7 +174,10 @@ const TOKEN_HINT: &str = "Read token: the builder of the code index gives it to 
 /// Pure, host-tested.
 fn attention(repo: &api::Repository) -> Vec<&'static str> {
     [
-        (repo.code_index_breaker.tripped, "index stopped"),
+        (
+            repo.code_index_build == "on" && repo.code_index_breaker.tripped,
+            "index stopped",
+        ),
         (
             repo.credential.set && repo.credential.last_check_ok == Some(false),
             "read token fails",
@@ -195,6 +198,17 @@ fn attention(repo: &api::Repository) -> Vec<&'static str> {
     .into_iter()
     .filter_map(|(is_so, text)| is_so.then_some(text))
     .collect()
+}
+
+/// The texts that the filter reads: the names of the repository and of its
+/// team, and the slug of each. Pure.
+fn filter_texts(repo: &api::Repository) -> Vec<String> {
+    vec![
+        repo.slug.clone(),
+        repo.repo_full_name.clone(),
+        repo.team.slug.clone(),
+        repo.team.name.clone(),
+    ]
 }
 
 /// The owner team that the create form sends (KAIROS-T-0329): the value
@@ -395,18 +409,19 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
                 </Panel>
             </div>
             <Panel title="All repositories">
+                <RowFilter list label="Find a repository by its name or its team"/>
                 {move || match repos.get() {
                     None => view! { <Loading/> }.into_any(),
                     Some(Err(error)) => view! {
                         <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                     }.into_any(),
                     Some(Ok(items)) if items.is_empty() => view! {
-                        <Empty message="No repositories."/>
+                        <Empty message="The organization has no repositories. Select New repository to add one."/>
                     }.into_any(),
                     Some(Ok(items)) => {
                         let team_options = teams.get().and_then(|t| t.ok()).unwrap_or_default();
                         view! {
-                            <RowFilter list label="Find a repository by its name or its team"/>
+                            <NoMatch list texts=items.iter().map(filter_texts).collect()/>
                             {items.into_iter().map(|repo| {
                                 let team_options = team_options.clone();
                                 view! {
@@ -427,7 +442,9 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
             on_confirm=Callback::new(on_delete)
         >
             <Text size="sm">
-                "Kairos refuses the delete while a task links to the repository."
+                "The delete also removes the read token of the repository. Kairos refuses \
+                 it while the webhook is connected, or while a task that is not archived \
+                 links to the repository."
             </Text>
         </ConfirmDialog>
     }
@@ -456,7 +473,7 @@ fn RepositoryRow(
     // ends, then its counts.
     let import_reload = RwSignal::new(0u32);
     let on_import_issues = move |_| {
-        let reference = slug.get_value();
+        let (reference, key) = (slug.get_value(), id.get_value());
         if busy.get_untracked() {
             return;
         }
@@ -472,7 +489,7 @@ fn RepositoryRow(
                     ))));
                     import_reload.update(|n| *n += 1);
                     // The open repository shows the import.
-                    id.with_value(|id| list.show(id));
+                    list.show(key);
                 }
                 Err(error) => outcome.set(Some(Err(error))),
             }
@@ -580,13 +597,18 @@ fn RepositoryRow(
     } else {
         "no webhooks"
     };
-    let facts = vec![format!("{} open", repo.open_tasks), webhook.to_string()];
+    let facts = vec![
+        format!("{} open", repo.open_tasks),
+        webhook.to_string(),
+        format!("index {}", repo.code_index_build),
+    ];
+    let texts = filter_texts(&repo);
     let marks = attention(&repo);
     let title = repo.slug.clone();
     let repo = StoredValue::new(repo);
     let team_options = StoredValue::new(team_options);
     view! {
-        <AdminRow list key=id.get_value() title quiet facts attention=marks menu
+        <AdminRow list key=id.get_value() title quiet texts facts attention=marks menu
             attr:data-repo=row_attr>
             <RepositoryDetail repo=repo.get_value() team_options=team_options.get_value()
                 busy outcome reload import_reload/>
@@ -912,7 +934,6 @@ fn RepositoryDetail(
                         <Text dimmed=true size="xs">{OWNER_HINT}</Text>
                         <Text dimmed=true size="xs">{TOKEN_HINT}</Text>
                         <Text dimmed=true size="xs">{FILTER_HINT}</Text>
-                        <Text dimmed=true size="xs">{CADENCE_HINT}</Text>
                         {has_write_back.then(|| view! {
                             <Text dimmed=true size="xs">{WRITE_TOKEN_HINT}</Text>
                         })}
@@ -1066,6 +1087,9 @@ fn IssueCadence(
                     <Text dimmed=true size="xs">{line}</Text>
                 }).collect_view()}
             </Stack>
+            <About label="About the import">
+                <Text dimmed=true size="xs">{CADENCE_HINT}</Text>
+            </About>
             {move || (!admin()).then(|| view! {
                 <Text dimmed=true size="xs" attr:data-testid="issue-cadence-readonly">
                     "Only an organization admin can change the interval."
@@ -1101,10 +1125,16 @@ fn IssueImportStatus(
         if let Some(Ok(Some(found))) = import.get() {
             if found.open() {
                 was_open.set_value(true);
-                set_timeout(
+                // The row can close before the timer: then no poll goes on.
+                let timer = set_timeout_with_handle(
                     move || reload.update(|n| *n += 1),
                     std::time::Duration::from_secs(2),
                 );
+                on_cleanup(move || {
+                    if let Ok(timer) = timer {
+                        timer.clear();
+                    }
+                });
             } else if was_open.get_value() {
                 was_open.set_value(false);
                 list_reload.update(|n| *n += 1);
@@ -1156,6 +1186,10 @@ mod tests {
         assert_eq!(
             with(r#","credential":{"set":true,"last_check_ok":false}"#),
             vec!["read token fails"]
+        );
+        // The builder is off: a stopped builder is no news.
+        assert!(
+            with(r#","code_index_build":"off","code_index_breaker":{"tripped":true}"#).is_empty()
         );
         // A token that nobody checked, and a token that is gone.
         assert!(with(r#","credential":{"set":true}"#).is_empty());

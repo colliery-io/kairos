@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use aurora_dark::components::{Menu, Pill, TextInput};
+use aurora_dark::components::{Empty, Menu, Pill, TextInput};
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
@@ -39,22 +39,21 @@ impl RowList {
         });
     }
 
-    /// Open an entry, for an action that shows its result in it.
-    pub fn show(&self, key: &str) {
-        self.open.update(|open| {
-            open.insert(key.to_string());
-        });
+    /// Open an entry, for an action that shows its result in it. The page
+    /// can be gone when the action ends.
+    pub fn show(&self, key: String) {
+        self.open.try_update(|open| open.insert(key));
     }
 
     /// Does the filter leave an entry with these texts? Tracked.
-    pub fn shows(&self, texts: &[&str]) -> bool {
+    fn shows(&self, texts: &[String]) -> bool {
         self.filter.with(|filter| matches(filter, texts))
     }
 }
 
 /// Each word of the filter is in one of the texts, in capital or small
 /// letters. An empty filter leaves each entry. Pure, host-tested.
-fn matches(filter: &str, texts: &[&str]) -> bool {
+fn matches(filter: &str, texts: &[String]) -> bool {
     let texts: Vec<String> = texts.iter().map(|text| text.to_lowercase()).collect();
     filter
         .to_lowercase()
@@ -77,6 +76,18 @@ pub(crate) fn RowFilter(list: RowList, #[prop(into)] label: String) -> impl Into
     }
 }
 
+/// What the list says when the filter leaves no entry. `texts`: the texts
+/// of each entry, as [`AdminRow`] has them.
+#[component]
+pub(crate) fn NoMatch(list: RowList, texts: Vec<Vec<String>>) -> impl IntoView {
+    let none = Memo::new(move |_| !texts.iter().any(|texts| list.shows(texts)));
+    move || {
+        none.get().then(|| {
+            view! { <Empty message="Nothing agrees with the filter. Change the words, or clear them."/> }
+        })
+    }
+}
+
 /// One entry: a line, and its content below the line while it is open.
 #[component]
 pub(crate) fn AdminRow(
@@ -88,9 +99,8 @@ pub(crate) fn AdminRow(
     /// The quiet line under the title.
     #[prop(into)]
     quiet: String,
-    /// The texts that the filter reads, with the title and the quiet line.
-    #[prop(optional)]
-    also: Vec<String>,
+    /// The texts that the filter reads.
+    texts: Vec<String>,
     /// The facts at the end of the line.
     #[prop(optional)]
     facts: Vec<String>,
@@ -105,15 +115,7 @@ pub(crate) fn AdminRow(
     let open = Memo::new(move |_| key.with_value(|key| list.is_open(key)));
     let expanded = move || open.get().to_string();
     let menu_name = format!("More for {title}");
-    let texts = {
-        let mut texts = vec![title.clone(), quiet.clone()];
-        texts.extend(also);
-        texts
-    };
-    let hidden = Memo::new(move |_| {
-        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-        !list.shows(&texts)
-    });
+    let hidden = Memo::new(move |_| !list.shows(&texts));
     let children = StoredValue::new(children);
     view! {
         <div
@@ -150,10 +152,13 @@ pub(crate) fn AdminRow(
 
 /// The rules of the fields of a form, closed until a person asks.
 #[component]
-pub(crate) fn About(children: Children) -> impl IntoView {
+pub(crate) fn About(
+    #[prop(default = "About these fields")] label: &'static str,
+    children: Children,
+) -> impl IntoView {
     view! {
         <details class="kairos-about">
-            <summary>"About these fields"</summary>
+            <summary>{label}</summary>
             <div class="kairos-about__text">{children()}</div>
         </details>
     }
@@ -168,7 +173,8 @@ mod tests {
         let texts = [
             "payments-api",
             "github · acme/payments-api · owner: platform",
-        ];
+        ]
+        .map(String::from);
         assert!(matches("", &texts));
         assert!(matches("  ", &texts));
         assert!(matches("PAY", &texts));

@@ -31,8 +31,8 @@ the repository does this once:
 kairos pages on --repo payments
 ```
 
-You can also do this on the page **Admin, Repositories**: set **Site** to
-`on`, then click **Save**.
+You can also do this on the page **Admin, Repositories**: open the
+repository, click **Edit**, set **Site** to `on`, then click **Save**.
 
 ## 2. Get the base path
 

@@ -108,6 +108,66 @@ pub(crate) fn tab_items(model: &TabsModel) -> Vec<(TeamTab, String)> {
     tabs
 }
 
+/// The team whose tabs the page shows (KAIROS-T-0858). The shell provides
+/// it, [`TeamTabs`] writes it, and the nav reads it: the address of a board
+/// does not name its team. It stays after the page closes, so the mark does
+/// not flicker between two tabs; [`nav_owner`] uses it only for its own
+/// addresses.
+#[derive(Clone, Copy)]
+pub(crate) struct OpenedTeam(RwSignal<Option<TabsModel>>);
+
+pub(crate) fn provide_opened_team() {
+    provide_context(OpenedTeam(RwSignal::new(None)));
+}
+
+/// The team that [`TeamTabs`] opened last. Tracked.
+pub(crate) fn opened_team() -> Option<TabsModel> {
+    use_context::<OpenedTeam>().and_then(|opened| opened.0.get())
+}
+
+/// The path of the directory, the nav link "All teams".
+const DIRECTORY: &str = "/teams";
+
+/// The href of the nav link that a page of a team or of a board belongs to
+/// (KAIROS-T-0858). `None` for each other page: its link matches by path.
+///
+/// - A team of the person (`mine`, slugs): the link of the team.
+/// - The team of an initiative or a strategy board: the link of the board.
+/// - Each other team, and the directory: "All teams".
+///
+/// A board that no tabs named yet keeps its own path, so the link of an
+/// initiative or a strategy board is marked at once. Pure, host-tested.
+pub(crate) fn nav_owner(path: &str, opened: Option<&TabsModel>, mine: &[String]) -> Option<String> {
+    let mut parts = path.trim_matches('/').split('/');
+    let kind = parts.next()?;
+    if kind != "teams" && kind != "boards" {
+        return None;
+    }
+    let Some(slug) = parts.next() else {
+        return Some(DIRECTORY.to_string());
+    };
+    let opened = opened.filter(|model| match kind {
+        "teams" => model.team_slug == slug,
+        _ => model.board_slug.as_deref() == Some(slug),
+    });
+    let team = match kind {
+        "teams" => Some(slug),
+        _ => opened.map(|model| model.team_slug.as_str()),
+    };
+    if let Some(team) = team.filter(|team| mine.iter().any(|m| m == team)) {
+        return Some(team_board_href(team));
+    }
+    match opened {
+        Some(TabsModel {
+            delivery: false,
+            board_slug: Some(board),
+            ..
+        }) => Some(format!("/boards/{}", encode_component(board))),
+        None if kind == "boards" => Some(format!("/boards/{slug}")),
+        _ => Some(DIRECTORY.to_string()),
+    }
+}
+
 async fn load_model(auth: Auth, source: TabsSource) -> Option<TabsModel> {
     match source {
         TabsSource::Board {
@@ -154,6 +214,12 @@ pub(crate) fn TeamTabs(source: TabsSource, active: TeamTab) -> impl IntoView {
     let model = LocalResource::new(move || {
         auth.track_session();
         load_model(auth, source.get_value())
+    });
+    let opened = use_context::<OpenedTeam>();
+    Effect::new(move |_| {
+        if let (Some(opened), Some(Some(model))) = (opened, model.get()) {
+            opened.0.set(Some(model));
+        }
     });
     move || {
         model.get().flatten().map(|model| {
@@ -255,6 +321,86 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["Stand-up", "Docs", "About"]
         );
+    }
+
+    fn opened(team: &str, board: &str, delivery: bool) -> TabsModel {
+        TabsModel {
+            team_slug: team.into(),
+            board_slug: Some(board.into()),
+            delivery,
+        }
+    }
+
+    /// KAIROS-T-0858: each tab of a team of the person marks the team, also
+    /// when the slug of the board is not the slug of the team.
+    #[test]
+    fn each_tab_of_my_team_belongs_to_the_team() {
+        let mine = vec!["web".to_string()];
+        let model = opened("web", "web-delivery", true);
+        for path in [
+            "/boards/web-delivery",
+            "/teams/web",
+            "/teams/web/docs",
+            "/teams/web/standup",
+            "/teams/web/pages/charter",
+        ] {
+            assert_eq!(
+                nav_owner(path, Some(&model), &mine).as_deref(),
+                Some("/teams/web/board"),
+                "{path}"
+            );
+        }
+        // The address of a page of the team names it: no tabs are needed.
+        assert_eq!(
+            nav_owner("/teams/web", None, &mine).as_deref(),
+            Some("/teams/web/board")
+        );
+    }
+
+    #[test]
+    fn the_directory_and_each_other_team_belong_to_all_teams() {
+        let mine = vec!["web".to_string()];
+        let model = opened("platform", "platform-delivery", true);
+        for path in [
+            "/teams",
+            "/boards",
+            "/teams/platform",
+            "/teams/platform/docs",
+            "/boards/platform-delivery",
+        ] {
+            assert_eq!(
+                nav_owner(path, Some(&model), &mine).as_deref(),
+                Some("/teams"),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_tabs_of_a_level_board_belong_to_the_board() {
+        let model = opened("initiative-initiatives", "initiatives", false);
+        for path in ["/boards/initiatives", "/teams/initiative-initiatives/docs"] {
+            assert_eq!(
+                nav_owner(path, Some(&model), &[]).as_deref(),
+                Some("/boards/initiatives"),
+                "{path}"
+            );
+        }
+        // Before the tabs load, and with the tabs of a different team.
+        let other = opened("web", "web-delivery", true);
+        for before in [None, Some(&other)] {
+            assert_eq!(
+                nav_owner("/boards/initiatives", before, &[]).as_deref(),
+                Some("/boards/initiatives")
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_of_no_team_has_no_owner() {
+        for path in ["/", "/standups", "/items/WEB-T-0001", "/admin/teams"] {
+            assert_eq!(nav_owner(path, None, &[]), None, "{path}");
+        }
     }
 
     /// The team of an initiative or a strategy board has no people of its

@@ -158,6 +158,8 @@ fn Shell() -> impl IntoView {
     pages::provide_code_peek_mode();
     // KAIROS-T-0837: whether the panels of an item page start open.
     pages::provide_panels_setting();
+    // KAIROS-T-0858: the team that the nav marks.
+    pages::provide_opened_team();
     view! {
         <Show when=move || auth.is_authenticated() fallback=GuardFallback>
             <AppShell
@@ -342,13 +344,23 @@ pub(crate) fn docs_sites_path() -> Option<String> {
 
 /// One left-nav entry: an Aurora `SideNavLink`. Plain anchors are fine:
 /// the leptos router intercepts same-origin clicks. The link is active on
-/// its own path and on each path under it (`aria-current="page"`).
+/// its own path and on each path under it (`aria-current="page"`). A page
+/// of a team or of a board has one owner, so one link is active
+/// (KAIROS-T-0858, `pages::nav_owner`).
 #[component]
 pub(crate) fn NavLink(#[prop(into)] href: String, #[prop(into)] label: String) -> impl IntoView {
     let pathname = use_location().pathname;
     let target = href.clone();
     let active = Signal::derive(move || {
         let path = pathname.get();
+        let mine: Vec<String> = use_context::<LocalResource<Result<api::Whoami, ApiError>>>()
+            .and_then(|whoami| whoami.get())
+            .and_then(Result::ok)
+            .map(|me| me.teams.into_iter().map(|team| team.slug).collect())
+            .unwrap_or_default();
+        if let Some(owner) = pages::nav_owner(&path, pages::opened_team().as_ref(), &mine) {
+            return owner == target;
+        }
         path == target || path.starts_with(&format!("{target}/"))
     });
     view! {

@@ -409,6 +409,9 @@ Use these components. Do not make a second one for the same job.
 - **The tabs of a team** (`pages/team_tabs.rs` `TeamTabs`): Board,
   Stand-up, Docs, About. A page of a team shows these tabs below its
   title.
+- **The mark of the nav** (`pages/team_tabs.rs` `nav_owner`). Each page
+  of a team or of a board has one owner link in the nav: the team of the
+  person, the initiative or strategy board, or "All teams".
 - **The rail of the item page** (`pages/item/rail.rs` `FactList`,
   `RailSection`). The facts are a list. Each thing that the person can
   change is a closed section.

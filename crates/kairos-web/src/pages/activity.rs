@@ -1,23 +1,15 @@
-//! Activity feed + item content history (KAIROS-T-0044).
+//! Activity feed (KAIROS-T-0044).
 //!
-//! Two pages, both under this task's `/activity` route segment:
+//! [`ActivityPage`] (`/activity`) is the tenant-wide `activity_log` feed
+//! (KAIROS-A-0004): filterable by entity short code, actor, action, team and
+//! `since` timestamp (all combinable, S-0005), paginated, entity cells
+//! linking to the `/items/{short_code}` detail route.
 //!
-//! - [`ActivityPage`] (`/activity`) — the tenant-wide `activity_log` feed
-//!   (KAIROS-A-0004): filterable by entity short code, actor, action, team
-//!   and `since` timestamp (all combinable, S-0005), paginated, entity
-//!   cells linking to the `/items/{short_code}` detail route.
-//! - [`ItemHistoryPage`] (`/activity/history/:code`) — one item's
-//!   append-only content history: the version list (version / editor /
-//!   edited-at), any version's full snapshot, a client-side line diff
-//!   between two selected versions (the `similar` crate — pure Rust,
-//!   wasm-clean), and rollback via the A-0004 copy-forward flow: fetch the
-//!   old snapshot, save it as a NEW version through the standard
-//!   optimistic-concurrency PATCH, based on the version that the page
-//!   loaded (KAIROS-T-0578; a 409 is surfaced and the list refreshed, per
-//!   the conventions' conflict handling).
+//! KAIROS-T-0861: each change is a sentence ([`sentence`]) under the title of
+//! its item: who, what and when. The changes that follow each other on one
+//! item are under one title.
 //!
-//! **Route contract for KAIROS-T-0041 (item detail's "history link"):**
-//! `/activity/history/{short_code}`.
+//! The content history of one item is in [`history`].
 //!
 //! # Data-layer notes (docs/gui-conventions.md § Data layer)
 //!
@@ -31,35 +23,42 @@
 //!   could show no entry of a team that had entries on the next page.
 //! - Entity *links* come from the entry (COLLIERY-T-0262): the server
 //!   gives the short code and the title of the item of each entry, so the
-//!   page reads no list of items. [`entity_cell`] makes the cell. An entry
-//!   with no item says why it has no link.
+//!   page reads no list of items. [`entity_cell`] makes the title. An entry
+//!   with no item names the type of its thing.
 //! - The item filter has a picker (KAIROS-T-0584): after a short pause in
 //!   the typing, the page sends the text to `POST /api/search` and shows
 //!   the matches. A click on a match puts its code in the field. A typed
 //!   code works as before. "Since" is a date field: the filter starts at
 //!   00:00 UTC of the date.
-//! - Rollback writes through `api::patch_json` — the standard versioned
-//!   save path (conventions § Data layer), so the A-0004 409 contract is
-//!   handled exactly like any other content edit.
+
+mod history;
+mod sentence;
 
 use std::collections::HashMap;
 
 use aurora_dark::components::{
-    Alert, Anchor, Button, Combobox, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill,
-    Select, Stack, Table, Text, TextInput,
+    Anchor, Button, Combobox, Empty, ErrorState, Group, Loading, PageHeader, Pill, Select, Stack,
+    Text, TextInput,
 };
-use aurora_dark::data::{CodeBlock, Pagination, RelativeTime};
-use aurora_dark::frame::{ConfirmDialog, use_toaster};
+use aurora_dark::data::{Pagination, RelativeTime};
 use aurora_dark::tokens::{ApiError, token};
-use aurora_dark::widgets::Banner;
 use leptos::prelude::*;
-use leptos_router::hooks::use_params_map;
 use serde::Deserialize;
 
 use crate::api;
 use crate::auth::{Auth, use_auth};
-use crate::pages::search::data::{SearchFilter, SearchRequest, SearchResponse, search};
+use crate::pages::card::CardCode;
+use crate::pages::item::api::Family;
+use crate::pages::level_mark::LevelMark;
+use crate::pages::search::data::{
+    self as search_data, SearchFilter, SearchRequest, SearchResponse, search,
+};
 use crate::pages::teams::api as teams_api;
+
+use sentence::{Names, action_words, sentence};
+
+pub use history::ItemHistoryPage;
+pub(crate) use history::{DiffLines, diff_lines};
 
 /// Feed page size. Deliberately below the server default (50) so
 /// pagination is exercised on modest datasets.
@@ -85,32 +84,6 @@ pub struct ListEnvelope<T> {
     pub total: i64,
     pub limit: i64,
     pub offset: i64,
-}
-
-/// mirror of: `kairos_client::types_meta::HistoryVersion`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct HistoryVersion {
-    pub version: i32,
-    pub edited_by: String,
-    pub edited_at: String,
-    /// The agent key of the change, when an agent made it with the agent
-    /// key of a person (KAIROS-T-0359). Absent from an older server.
-    #[serde(default)]
-    pub agent_key_id: Option<String>,
-}
-
-/// mirror of: `kairos_client::types_meta::HistorySnapshot`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct HistorySnapshot {
-    pub version: i32,
-    pub title: String,
-    pub content: String,
-    pub edited_by: String,
-    pub edited_at: String,
-    /// The agent key of the change, when an agent made it with the agent
-    /// key of a person (KAIROS-T-0359). Absent from an older server.
-    #[serde(default)]
-    pub agent_key_id: Option<String>,
 }
 
 /// mirror of: `kairos_client::types_meta::ActivityRepository`.
@@ -208,6 +181,10 @@ const ACTIONS: &[&str] = &[
     "release",
     "cancel",
     "purge",
+    "publish",
+    "unpublish",
+    "retention_sweep",
+    "forge_event",
 ];
 
 /// Map a `{PREFIX}-{LETTER}-{NNNN}` short code (S-0004) onto its API
@@ -237,39 +214,11 @@ fn encode_query(value: &str) -> String {
     api::encode_component(value)
 }
 
-/// `2026-07-14T23:10:11.123456Z` → `2026-07-14 23:10:11` (display only;
-/// unparseable input passes through untouched).
-fn format_when(rfc3339: &str) -> String {
-    match rfc3339.split_once('T') {
-        Some((date, time)) => {
-            let clock = time.get(..8).unwrap_or(time);
-            format!("{date} {clock}")
-        }
-        None => rfc3339.to_string(),
-    }
-}
-
-/// Accent token for an activity action pill (data-driven color per the
-/// aurora token rule).
-fn action_color(action: &str) -> &'static str {
-    match action {
-        "create" | "restore" => token::OK,
-        "delete" | "purge" => token::BAD,
-        "cancel" => token::GOLD,
-        "transition" | "board_move" | "rename" => token::ICE,
-        "update" => token::GOLD,
-        "claim" | "hand_off" | "release" => token::OK,
-        "relationship_add" | "relationship_remove" => token::VIOLET,
-        "capability_grant" | "capability_revoke" => token::GOLD,
-        _ => token::MUTED,
-    }
-}
-
 /// The entity types of the activity log that are item types
 /// (`kairos_core::items::ItemType::entity_type`).
 const ITEM_TYPES: &[&str] = &["strategy", "initiative", "task", "document", "adr"];
 
-/// What the cell `Entity` of one entry shows (COLLIERY-T-0262).
+/// What the title of one entry shows (COLLIERY-T-0262).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EntityCell {
     /// The entry is about an item that a person can open, live or
@@ -334,7 +283,7 @@ const REASON_NO_ITEM: &str = "Kairos does not have this item.";
 /// Why an entry about a board, a team or a member has no link.
 const REASON_NOT_AN_ITEM: &str = "This entry is not about an item.";
 
-/// The cell `Entity` of one entry, from the entry only (COLLIERY-T-0262).
+/// The title of one entry, from the entry only (COLLIERY-T-0262).
 /// The page reads no list of items, so an item after the first 200 of its
 /// type gets its link. Pure, host-tested.
 pub fn entity_cell(entry: &ActivityEntry) -> EntityCell {
@@ -368,42 +317,49 @@ pub fn entity_cell(entry: &ActivityEntry) -> EntityCell {
     EntityCell::NoLink { label, reason }
 }
 
-/// One rendered diff line: `+` inserted, `-` deleted, ` ` unchanged.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DiffLine {
-    pub sign: char,
-    pub text: String,
+/// The entries that follow each other about the same thing are one group.
+/// The order of the feed stays: a later change of the same item, after a
+/// change of another one, starts a new group. Pure, host-tested.
+fn feed_groups(items: Vec<ActivityEntry>) -> Vec<Vec<ActivityEntry>> {
+    let mut out: Vec<Vec<ActivityEntry>> = Vec::new();
+    for entry in items {
+        match out.last_mut() {
+            Some(group) if entry.entity_id.is_some() && group[0].entity_id == entry.entity_id => {
+                group.push(entry);
+            }
+            _ => out.push(vec![entry]),
+        }
+    }
+    out
 }
 
-/// Client-side line diff (KAIROS-T-0044 AC). `similar`'s `TextDiff` —
-/// pure-Rust Myers/LCS, compiles to wasm32 — over full snapshots
-/// (A-0004 stores full snapshots precisely so diffing is a comparison,
-/// not a replay).
-pub fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
-    similar::TextDiff::from_lines(old, new)
-        .iter_all_changes()
-        .map(|change| DiffLine {
-            sign: match change.tag() {
-                similar::ChangeTag::Delete => '-',
-                similar::ChangeTag::Insert => '+',
-                similar::ChangeTag::Equal => ' ',
-            },
-            text: change.value().trim_end_matches('\n').to_string(),
-        })
-        .collect()
+/// The entry has the id of a board: in its details, or as its thing. Pure,
+/// host-tested.
+fn names_a_board(entry: &ActivityEntry) -> bool {
+    entry.entity_type.as_deref() == Some("board")
+        || entry.action == "board_move"
+        || entry.details.starts_with("agent_triage:board:")
 }
 
-/// Style + color for one diff line (inline `var(--…)` per the token rule).
-fn diff_line_style(sign: char) -> String {
-    let color = match sign {
-        '+' => "--ok",
-        '-' => "--bad",
-        _ => "--muted",
+/// The entry has the id of a repository in its details. Pure, host-tested.
+fn names_a_repository(entry: &ActivityEntry) -> bool {
+    entry.action == "repository" && entry.details.starts_with("repository:")
+}
+
+/// The title of a thing that is not an item: `team` with the name gives
+/// "Team Platform", `delivery_stream` with no name gives "Delivery stream".
+/// Pure, host-tested.
+fn thing_title(entity_type: &str, name: Option<&str>) -> String {
+    let words = entity_type.replace('_', " ");
+    let mut letters = words.chars();
+    let title = match letters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + letters.as_str(),
+        None => String::new(),
     };
-    format!(
-        "margin:0;white-space:pre-wrap;font-family:var(--font-mono);\
-         font-size:var(--fs-xs);line-height:1.5;color:var({color});"
-    )
+    match name {
+        Some(name) => format!("{title} {name}"),
+        None => title,
+    }
 }
 
 /// Resolve an actor id to a display name via the members map, falling
@@ -440,43 +396,6 @@ async fn fetch_item_head(auth: Auth, code: String) -> Result<(ItemHead, &'static
     })?;
     let head = api::get_json::<ItemHead>(auth, &format!("/api/{family}/{code}")).await?;
     Ok((head, family))
-}
-
-/// The versions of a page of the history (KAIROS-T-0584).
-const HISTORY_PAGE: usize = 50;
-
-/// The query of a page of the history. Pure, host-tested.
-fn history_query(offset: usize) -> String {
-    format!("limit={HISTORY_PAGE}&offset={offset}")
-}
-
-/// `GET /api/{family}/{code}/history` — a page of the version list, newest
-/// first (KAIROS-T-0584).
-async fn fetch_versions(
-    auth: Auth,
-    code: String,
-    offset: usize,
-) -> Result<ListEnvelope<HistoryVersion>, ApiError> {
-    let (_, family) = fetch_item_head(auth, code.clone()).await?;
-    api::get_json(
-        auth,
-        &format!("/api/{family}/{code}/history?{}", history_query(offset)),
-    )
-    .await
-}
-
-/// `GET /api/{family}/{code}/history?version=N` — one full snapshot.
-async fn fetch_snapshot(
-    auth: Auth,
-    code: String,
-    version: i32,
-) -> Result<HistorySnapshot, ApiError> {
-    let family = family_of_short_code(&code).ok_or(ApiError::Network)?;
-    api::get_json(
-        auth,
-        &format!("/api/{family}/{code}/history?version={version}"),
-    )
-    .await
 }
 
 /// `GET /api/members` → actor_id → display name map (+ the raw list for
@@ -574,10 +493,6 @@ impl FeedFilters {
     }
 }
 
-/// The meaning of the filter `team`, below the filters (COLLIERY-T-0265).
-const TEAM_FILTER_RULE: &str = "The filter Team shows the entries by the members of the team. \
-                                The members are those that the team has now.";
-
 /// What the page says when the feed has no entry. Pure, host-tested.
 fn empty_feed_message(filters: &FeedFilters) -> &'static str {
     if filters.is_clear() {
@@ -593,7 +508,7 @@ fn empty_feed_message(filters: &FeedFilters) -> &'static str {
 fn team_filter_note(filters: &FeedFilters) -> Option<String> {
     (!filters.team_slug.is_empty()).then(|| {
         format!(
-            "The list shows the entries by the members of {}.",
+            "The list shows the entries by the members that {} has now.",
             filters.team_name
         )
     })
@@ -702,6 +617,58 @@ pub fn ActivityPage() -> impl IntoView {
         fetch_feed(auth, filters)
     });
 
+    // The names of the boards and the repositories, only when an entry of
+    // the page has the id of one.
+    let any_entry = move |test: fn(&ActivityEntry) -> bool| {
+        feed.get()
+            .and_then(Result::ok)
+            .is_some_and(|page| page.items.iter().any(test))
+    };
+    let needs_boards = Memo::new(move |_| any_entry(names_a_board));
+    let needs_repositories = Memo::new(move |_| any_entry(names_a_repository));
+    let boards = LocalResource::new(move || {
+        auth.track_session();
+        let needed = needs_boards.get();
+        async move {
+            match needed {
+                true => search_data::boards(auth).await.unwrap_or_default(),
+                false => Vec::new(),
+            }
+        }
+    });
+    let repositories = LocalResource::new(move || {
+        auth.track_session();
+        let needed = needs_repositories.get();
+        async move {
+            match needed {
+                true => search_data::repositories(auth).await.unwrap_or_default(),
+                false => Vec::new(),
+            }
+        }
+    });
+    let names = Memo::new(move |_| Names {
+        people: sentence::people(&members.get().and_then(Result::ok).unwrap_or_default()),
+        teams: teams
+            .get()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|team| (team.id, team.name))
+            .collect(),
+        boards: boards
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|board| (board.id, board.slug))
+            .collect(),
+        repositories: repositories
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|repository| (repository.id, repository.slug))
+            .collect(),
+    });
+
     // actor option label → user_id, resolved from the loaded members at
     // Apply time (the option list only exists once members have loaded).
     let actor_id_of = move |label: &str| -> String {
@@ -754,76 +721,67 @@ pub fn ActivityPage() -> impl IntoView {
 
     let retry = Callback::new(move |()| applied.set(applied.get_untracked()));
 
-    let mut action_options = vec![ALL.to_string()];
-    action_options.extend(ACTIONS.iter().map(|a| a.to_string()));
+    let mut action_options = vec![(ALL.to_string(), ALL.to_string())];
+    action_options.extend(ACTIONS.iter().map(|action| {
+        let words = action_words(action).map_or(*action, |(words, _)| words);
+        (action.to_string(), words.to_string())
+    }));
 
     view! {
-        <PageHeader
-            title="Activity"
-            sub="The changes in the organization, with the person and the time of each change."
-        />
+        <PageHeader title="Activity"/>
         <Stack gap="md">
-            <Panel title="Filters" caption="You can use 2 or more filters at the same time.">
-                <Stack gap="xs">
-                    <Group align="end" gap="sm" wrap=true>
-                        <TextInput
-                            label="Item (code or words)"
-                            placeholder="PLATFORM-T-0001, or words of the title"
-                            value=entity_input
-                        />
-                        {move || {
-                            let loaded = members.get().and_then(|r| r.ok()).unwrap_or_default();
-                            let mut options = vec![ALL.to_string()];
-                            options.extend(loaded.iter().map(member_option));
-                            // KAIROS-T-0808: the list filters as the user types.
-                            let options: Vec<(String, String)> =
-                                options.into_iter().map(|o| (o.clone(), o)).collect();
-                            view! { <Combobox label="Actor" options=options value=actor_input/> }
-                        }}
-                        <Select label="Action" options=action_options value=action_input/>
-                        {move || {
-                            let loaded = teams.get().and_then(|r| r.ok()).unwrap_or_default();
-                            let mut options = vec![ALL.to_string()];
-                            options.extend(loaded.into_iter().map(|team| team.name));
-                            view! { <Select label="Team (by members)" options=options value=team_input/> }
-                        }}
-                        <TextInput
-                            label="Since (UTC)"
-                            input_type="date"
-                            value=since_input
-                        />
-                        <Button on_click=Callback::new(move |()| apply())>"Apply"</Button>
-                        <Button variant="default" on_click=Callback::new(move |()| clear())>
-                            "Clear"
-                        </Button>
-                    </Group>
-                    {move || match picks.get() {
-                        Some(Ok(matches)) if !matches.is_empty() => view! {
-                            <div data-testid="activity-item-picks">
-                                <Group gap="xs" wrap=true>
-                                    <Text dimmed=true size="xs">"Select an item:"</Text>
-                                    {matches.into_iter().map(|(code, label)| {
-                                        let picked = code.clone();
-                                        view! {
-                                            <Button variant="subtle" size="xs"
-                                                attr:data-code=code
-                                                on_click=Callback::new(move |_| {
-                                                    entity_input.set(picked.clone());
-                                                })>
-                                                {label}
-                                            </Button>
-                                        }
-                                    }).collect_view()}
-                                </Group>
-                            </div>
-                        }.into_any(),
-                        _ => ().into_any(),
-                    }}
-                    <Text dimmed=true size="xs" attr:data-testid="activity-team-rule">
-                        {TEAM_FILTER_RULE}
-                    </Text>
-                </Stack>
-            </Panel>
+            <div class="kairos-activity__filters" role="group" aria-label="Filters">
+                <TextInput
+                    label="Item (code or words)"
+                    placeholder="PLATFORM-T-0001"
+                    value=entity_input
+                />
+                {move || {
+                    let loaded = members.get().and_then(|r| r.ok()).unwrap_or_default();
+                    let mut options = vec![ALL.to_string()];
+                    options.extend(loaded.iter().map(member_option));
+                    // KAIROS-T-0808: the list filters as the user types.
+                    let options: Vec<(String, String)> =
+                        options.into_iter().map(|o| (o.clone(), o)).collect();
+                    view! { <Combobox label="Actor" options=options value=actor_input/> }
+                }}
+                <Select label="Action" option_pairs=action_options value=action_input/>
+                {move || {
+                    let loaded = teams.get().and_then(|r| r.ok()).unwrap_or_default();
+                    let mut options = vec![ALL.to_string()];
+                    options.extend(loaded.into_iter().map(|team| team.name));
+                    view! { <Select label="Team (by members)" options=options value=team_input/> }
+                }}
+                <TextInput label="Since (UTC)" input_type="date" value=since_input/>
+                <Group gap="sm">
+                    <Button on_click=Callback::new(move |()| apply())>"Apply"</Button>
+                    <Button variant="default" on_click=Callback::new(move |()| clear())>
+                        "Clear"
+                    </Button>
+                </Group>
+            </div>
+            {move || match picks.get() {
+                Some(Ok(matches)) if !matches.is_empty() => view! {
+                    <div data-testid="activity-item-picks">
+                        <Group gap="xs" wrap=true>
+                            <Text dimmed=true size="xs">"Select an item:"</Text>
+                            {matches.into_iter().map(|(code, label)| {
+                                let picked = code.clone();
+                                view! {
+                                    <Button variant="subtle" size="xs"
+                                        attr:data-code=code
+                                        on_click=Callback::new(move |_| {
+                                            entity_input.set(picked.clone());
+                                        })>
+                                        {label}
+                                    </Button>
+                                }
+                            }).collect_view()}
+                        </Group>
+                    </div>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
             {move || match feed.get() {
                 None => view! { <Loading label="Loading activity…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
@@ -832,24 +790,15 @@ pub fn ActivityPage() -> impl IntoView {
                     view! { <Empty message=message/> }.into_any()
                 }
                 Some(Ok(page)) => {
-                    let names = members
-                        .get()
-                        .and_then(|r| r.ok())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|m| (m.user_id, m.display_name))
-                        .collect::<HashMap<_, _>>();
                     let team_note = team_filter_note(&applied.get());
                     view! {
-                        <Panel title="Feed" caption="The newest entry is first.">
-                            {team_note.map(|note| view! {
-                                <Text dimmed=true size="xs" attr:data-testid="activity-team-note">
-                                    {note}
-                                </Text>
-                            })}
-                            <FeedTable page=page.clone() names=names/>
-                            <FeedPager page=page applied=applied/>
-                        </Panel>
+                        {team_note.map(|note| view! {
+                            <Text dimmed=true size="xs" attr:data-testid="activity-team-note">
+                                {note}
+                            </Text>
+                        })}
+                        <Feed items=page.items.clone() names/>
+                        <FeedPager page=page applied=applied/>
                     }.into_any()
                 }
             }}
@@ -862,96 +811,119 @@ fn member_option(member: &Member) -> String {
     format!("{} <{}>", member.display_name, member.email)
 }
 
-/// The feed table (extracted so the async-state match stays readable).
+/// The feed: a title for each thing, and the sentence of each of its changes
+/// (KAIROS-T-0861). The names can come after the entries.
 #[component]
-fn FeedTable(page: ListEnvelope<ActivityEntry>, names: HashMap<String, String>) -> impl IntoView {
-    let rows = page
-        .items
-        .into_iter()
-        .map(|entry| {
-            let color = action_color(&entry.action).to_string();
-            let actor = with_agent_mark(
-                actor_label(&names, &entry.actor_id),
-                entry.agent_key_id.as_deref(),
-            );
-            let when = entry.occurred_at.clone();
-            // COLLIERY-T-0262: the link comes from the entry. An entry
-            // with no item says why it has no link.
-            let entity = match entity_cell(&entry) {
-                EntityCell::Link {
-                    href,
-                    short_code,
-                    title,
-                    archived,
-                } => view! {
-                    <Group gap="xs" wrap=true>
-                        <span class="kairos-code"><Anchor href=href>{short_code}</Anchor></span>
-                        {archived.then(|| view! {
-                            <span class="kairos-archived-badge">
-                                <Pill color=token::GOLD>"put away"</Pill>
-                            </span>
-                        })}
-                        <Text dimmed=true size="xs">{title}</Text>
-                    </Group>
-                }
-                .into_any(),
-                EntityCell::Repository {
-                    name,
-                    href,
-                    forge_ref,
-                } => view! {
-                    <Group gap="xs" wrap=true>
-                        <Anchor href=href attr:target="_blank" attr:rel="noopener noreferrer">
-                            {name}
-                        </Anchor>
-                        {forge_ref.map(|link| view! {
-                            <Anchor
-                                href=link.href
-                                attr:target="_blank"
-                                attr:rel="noopener noreferrer"
-                            >
-                                {link.label}
-                            </Anchor>
-                        })}
-                    </Group>
-                }
-                .into_any(),
-                EntityCell::NoLink { label, reason } => view! {
-                    <span data-testid="activity-no-link" title=reason>
-                        <Text dimmed=true size="xs">{format!("{label}. {reason}")}</Text>
-                    </span>
-                }
-                .into_any(),
-                EntityCell::Empty => view! { <Text dimmed=true size="xs">"—"</Text> }.into_any(),
-            };
-            view! {
-                <tr>
-                    <td><Text size="xs"><RelativeTime iso=when/></Text></td>
-                    <td><Text size="sm">{actor}</Text></td>
-                    <td><Pill color=color>{entry.action}</Pill></td>
-                    <td>{entity}</td>
-                    <td><Text mono=true dimmed=true size="xs">{entry.details}</Text></td>
-                </tr>
-            }
-        })
-        .collect_view();
+fn Feed(items: Vec<ActivityEntry>, #[prop(into)] names: Signal<Names>) -> impl IntoView {
     view! {
-        <Table label="Activity feed" min_width="720px">
-            <thead>
-                <tr>
-                    <th>"When"</th>
-                    <th>"Actor"</th>
-                    <th>"Action"</th>
-                    <th>"Entity"</th>
-                    <th>"Details"</th>
-                </tr>
-            </thead>
-            <tbody>{rows}</tbody>
-        </Table>
+        <ol class="kairos-feed" aria-label="Activity feed">
+            {feed_groups(items).into_iter().map(|group| view! {
+                <li class="kairos-feed__group">
+                    <FeedTitle entry=group[0].clone() names/>
+                    <ul class="kairos-feed__entries">
+                        {group.into_iter().map(|entry| view! { <FeedEntry entry names/> }).collect_view()}
+                    </ul>
+                </li>
+            }).collect_view()}
+        </ol>
     }
 }
 
-/// Offset pagination under the feed table: the Aurora `Pagination`
+/// The title of a group: the item with its quiet line, the repository, or
+/// the type of a thing that has no page here.
+#[component]
+fn FeedTitle(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
+    // COLLIERY-T-0262: the link comes from the entry.
+    match entity_cell(&entry) {
+        EntityCell::Link {
+            href,
+            short_code,
+            title,
+            archived,
+        } => {
+            let title = if title.is_empty() {
+                short_code.clone()
+            } else {
+                title
+            };
+            view! {
+                <div class="kairos-feed__title">
+                    <a class="kairos-card__title" href=href>{title}</a>
+                    <span class="kairos-card__line">
+                        {Family::of_short_code(&short_code).map(|family| view! { <LevelMark family/> })}
+                        <CardCode code=short_code/>
+                    </span>
+                    {archived.then(|| view! {
+                        <span class="kairos-archived-badge">
+                            <Pill color=token::GOLD>"put away"</Pill>
+                        </span>
+                    })}
+                </div>
+            }
+            .into_any()
+        }
+        EntityCell::Repository { name, href, .. } => view! {
+            <div class="kairos-feed__title">
+                <Anchor href=href attr:target="_blank" attr:rel="noopener noreferrer">{name}</Anchor>
+            </div>
+        }
+        .into_any(),
+        EntityCell::NoLink { label, reason } => {
+            let id = entry.entity_id.clone().unwrap_or_default();
+            let title = move || {
+                names.with(|names| {
+                    let name = match label.as_str() {
+                        "team" => names.teams.get(&id),
+                        "board" => names.boards.get(&id),
+                        _ => None,
+                    };
+                    thing_title(&label, name.map(String::as_str))
+                })
+            };
+            view! {
+                <div class="kairos-feed__title" data-testid="activity-no-link" title=reason>
+                    <Text dimmed=true size="sm">{title}</Text>
+                </div>
+            }
+            .into_any()
+        }
+        EntityCell::Empty => ().into_any(),
+    }
+}
+
+/// One change: who, what and when. The hover text has the details of the
+/// log as they are, so that the page hides nothing from an auditor.
+#[component]
+fn FeedEntry(entry: ActivityEntry, names: Signal<Names>) -> impl IntoView {
+    let who = {
+        let (id, key) = (entry.actor_id.clone(), entry.agent_key_id.clone());
+        move || with_agent_mark(names.with(|names| names.person(&id)), key.as_deref())
+    };
+    let forge_ref = match entity_cell(&entry) {
+        EntityCell::Repository { forge_ref, .. } => forge_ref,
+        _ => None,
+    };
+    let when = entry.occurred_at.clone();
+    let action = entry.action.clone();
+    let code = entry.entity_short_code.clone().unwrap_or_default();
+    let details = entry.details.clone();
+    view! {
+        <li data-testid="activity-entry" data-action=action data-code=code title=details>
+            <span class="kairos-feed__who">{who}</span>
+            " "
+            {move || names.with(|names| sentence(&entry, names))}
+            {forge_ref.map(|link| view! {
+                " "
+                <Anchor href=link.href attr:target="_blank" attr:rel="noopener noreferrer">
+                    {link.label}
+                </Anchor>
+            })}
+            <span class="kairos-feed__when">" · "<RelativeTime iso=when/></span>
+        </li>
+    }
+}
+
+/// Offset pagination under the feed: the Aurora `Pagination`
 /// (COLLIERY-T-1836), and the sentence of COLLIERY-T-0258 that says which
 /// part of the feed the page shows.
 #[component]
@@ -974,523 +946,6 @@ fn FeedPager(page: ListEnvelope<ActivityEntry>, applied: RwSignal<FeedFilters>) 
                 Some(bound) => api::capped_range_text(&range, bound),
                 None => api::page_range_text(&range),
             })/>
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Item history page
-// ---------------------------------------------------------------------------
-
-/// A computed two-version diff, ready to render.
-#[derive(Clone, Debug, PartialEq)]
-struct DiffView {
-    from: i32,
-    to: i32,
-    title_lines: Vec<DiffLine>,
-    content_lines: Vec<DiffLine>,
-}
-
-/// The outcome banner state after a rollback attempt that did not work.
-/// A rollback that works is a toast (COLLIERY-T-1836).
-#[derive(Clone, Debug, PartialEq)]
-enum RollbackNotice {
-    Conflict(String),
-    Failed(String),
-}
-
-/// `/activity/history/:code` — version list, snapshot viewer, two-version
-/// diff, and A-0004 copy-forward rollback. KAIROS-T-0041's item detail
-/// links here.
-#[component]
-pub fn ItemHistoryPage() -> impl IntoView {
-    let auth = use_auth();
-    let params = use_params_map();
-    let code = Memo::new(move |_| params.read().get("code").unwrap_or_default());
-
-    // Bumped after a successful rollback so the head + version list refetch.
-    let refresh = RwSignal::new(0u32);
-
-    let head = LocalResource::new(move || {
-        auth.track_session();
-        let _ = refresh.get();
-        fetch_item_head(auth, code.get())
-    });
-    // KAIROS-T-0584: the page of the versions. A new item starts at the
-    // first page.
-    let history_offset = RwSignal::new(0usize);
-    let history_limit = RwSignal::new(HISTORY_PAGE);
-    Effect::new(move |previous: Option<String>| {
-        let now = code.get();
-        if previous.is_some_and(|previous| previous != now) {
-            history_offset.set(0);
-        }
-        now
-    });
-    let versions = LocalResource::new(move || {
-        auth.track_session();
-        let _ = refresh.get();
-        fetch_versions(auth, code.get(), history_offset.get())
-    });
-    let members = LocalResource::new(move || {
-        auth.track_session();
-        fetch_members(auth)
-    });
-
-    // Snapshot viewer ("View" on a row).
-    let viewing = RwSignal::new(None::<i32>);
-    let snapshot = LocalResource::new(move || {
-        auth.track_session();
-        let code = code.get();
-        let wanted = viewing.get();
-        async move {
-            match wanted {
-                Some(version) => fetch_snapshot(auth, code, version).await.map(Some),
-                None => Ok(None),
-            }
-        }
-    });
-
-    // Diff selection: "from" (A) and "to" (B) radio columns.
-    let diff_from = RwSignal::new(None::<i32>);
-    let diff_to = RwSignal::new(None::<i32>);
-    let diff = LocalResource::new(move || {
-        auth.track_session();
-        let code = code.get();
-        let pair = (diff_from.get(), diff_to.get());
-        async move {
-            match pair {
-                (Some(from), Some(to)) if from != to => {
-                    let old = fetch_snapshot(auth, code.clone(), from).await?;
-                    let new = fetch_snapshot(auth, code, to).await?;
-                    Ok(Some(DiffView {
-                        from,
-                        to,
-                        title_lines: if old.title == new.title {
-                            Vec::new()
-                        } else {
-                            diff_lines(&old.title, &new.title)
-                        },
-                        content_lines: diff_lines(&old.content, &new.content),
-                    }))
-                }
-                _ => Ok(None),
-            }
-        }
-    });
-
-    // Rollback confirm + outcome.
-    let confirm_open = RwSignal::new(false);
-    let rollback_target = RwSignal::new(None::<i32>);
-    let rollback_busy = RwSignal::new(false);
-    let notice = RwSignal::new(None::<RollbackNotice>);
-    let toaster = use_toaster();
-    let run_rollback = move || {
-        if rollback_busy.get_untracked() {
-            return; // re-entrancy guard (the confirm button stays visible)
-        }
-        let Some(version) = rollback_target.get_untracked() else {
-            return;
-        };
-        // KAIROS-T-0578: the version of the item that the page shows.
-        let Some(loaded) = head.with_untracked(|head| match head {
-            Some(Ok((item, _))) => Some(item.version),
-            _ => None,
-        }) else {
-            return;
-        };
-        let code = code.get_untracked();
-        rollback_busy.set(true);
-        notice.set(None);
-        leptos::task::spawn_local(async move {
-            let outcome = rollback(auth, code, version, loaded).await;
-            rollback_busy.set(false);
-            confirm_open.set(false);
-            match outcome {
-                Ok(new_version) => {
-                    toaster.success(format!(
-                        "Kairos copied version v{version} to the new version v{new_version}."
-                    ));
-                    // Server state is the source of truth: refetch.
-                    refresh.update(|n| *n += 1);
-                }
-                Err(ApiError::Http {
-                    status: 409,
-                    message,
-                    ..
-                }) => {
-                    notice.set(Some(RollbackNotice::Conflict(message)));
-                    refresh.update(|n| *n += 1);
-                }
-                Err(error) => {
-                    let message = match error {
-                        ApiError::Http { message, .. } => message,
-                        ApiError::Network => "The page cannot connect to the server.".to_string(),
-                        ApiError::Unknown(message) => message,
-                    };
-                    notice.set(Some(RollbackNotice::Failed(message)));
-                }
-            }
-        });
-    };
-
-    let retry = Callback::new(move |()| refresh.update(|n| *n += 1));
-
-    view! {
-        {move || view! {
-            <PageHeader
-                title=code.get()
-                sub="The history of the content: each version, its editor and its time."
-            />
-        }}
-        <Stack gap="md">
-            {move || match head.get() {
-                None => view! { <Loading label="Loading item…"/> }.into_any(),
-                Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
-                Some(Ok((item, _))) => {
-                    let archived_at = item.archived_at.clone();
-                    let is_archived = archived_at.is_some();
-                    view! {
-                        <Group justify="between">
-                            <Group gap="sm">
-                                <Text bright=true bold=true>{item.title.clone()}</Text>
-                                <Pill color=token::ICE>{format!("v{} current", item.version)}</Pill>
-                                {is_archived.then(|| view! {
-                                    <span class="kairos-archived-badge">
-                                        <Pill color=token::GOLD>"put away"</Pill>
-                                    </span>
-                                })}
-                            </Group>
-                            <Anchor href=format!("/items/{}", item.short_code)>"Open the item"</Anchor>
-                        </Group>
-                        // KAIROS-T-0164 / ADR-20: an archived item's history
-                        // is the audit answer this initiative exists for, and
-                        // it reads exactly like a live item's — so it carries
-                        // the same unmistakable marker the item page does.
-                        // (Note for whoever renames things: a DOCUMENT's
-                        // editorial "lifecycle: archived" is a different
-                        // state entirely — KAIROS-T-0078 — and never appears
-                        // on this page.)
-                        {archived_at.map(|when| view! {
-                            <div class="kairos-item__archived" data-testid="archived-banner">
-                                <Banner color=token::GOLD icon="⧉">
-                                    <Stack gap="xs">
-                                        <Text bright=true bold=true>
-                                            {format!("Put away on {}", format_when(&when))}
-                                        </Text>
-                                        <Text size="sm">
-                                            "This item is archived. The boards, the queues and \
-                                             the default searches do not show it, and you \
-                                             cannot change it. The history is complete: each \
-                                             version below shows the content at that time. To \
-                                             edit the item or to roll back, restore it from \
-                                             the item page."
-                                        </Text>
-                                    </Stack>
-                                </Banner>
-                            </div>
-                        })}
-                    }.into_any()
-                }
-            }}
-            {move || notice.get().map(|state| match state {
-                RollbackNotice::Conflict(message) => view! {
-                    <Alert title="Version conflict (409)" color=token::GOLD>
-                        <Text size="sm">
-                            {format!(
-                                "Someone saved a newer version after this page loaded. {message} \
-                                 Kairos did not roll back. The list below has the new versions. \
-                                 Read them, then roll back again if necessary."
-                            )}
-                        </Text>
-                    </Alert>
-                }.into_any(),
-                RollbackNotice::Failed(message) => view! {
-                    <Alert title="Rollback failed" color=token::BAD>
-                        <Text size="sm">{message}</Text>
-                    </Alert>
-                }.into_any(),
-            })}
-            {move || match versions.get() {
-                None => view! { <Loading label="Loading history…"/> }.into_any(),
-                Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
-                Some(Ok(page)) if page.items.is_empty() => view! {
-                    <Empty message="This item has no version in its history. An item from an old data set can have no version."/>
-                }.into_any(),
-                Some(Ok(page)) => {
-                    let names = members
-                        .get()
-                        .and_then(|r| r.ok())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|m| (m.user_id, m.display_name))
-                        .collect::<HashMap<_, _>>();
-                    let head_now = head.get().and_then(|r| r.ok());
-                    let current = head_now.as_ref().map(|(item, _)| item.version);
-                    // Rollback is a versioned WRITE (copy-forward, A-0004)
-                    // and every write path resolves live-only, so it is
-                    // disabled — with the reason — rather than left to 404.
-                    let archived = head_now
-                        .as_ref()
-                        .is_some_and(|(item, _)| item.archived_at.is_some());
-                    // KAIROS-T-0584: the versions have pages. The count of
-                    // the history is exact.
-                    let total = usize::try_from(page.total).unwrap_or(0);
-                    view! {
-                        <Panel title="Versions" caption="The newest version is first. Select A and B to compare 2 versions.">
-                            {archived.then(|| view! {
-                                <Text size="xs" dimmed=true>
-                                    "You can read and compare the versions. You cannot roll back \
-                                     an archived item. Restore the item first."
-                                </Text>
-                            })}
-                            <VersionsTable
-                                page=page
-                                names=names
-                                current=current
-                                archived=archived
-                                viewing=viewing
-                                diff_from=diff_from
-                                diff_to=diff_to
-                                on_rollback=Callback::new(move |version: i32| {
-                                    rollback_target.set(Some(version));
-                                    confirm_open.set(true);
-                                })
-                            />
-                            {(total > HISTORY_PAGE).then(|| view! {
-                                <div data-testid="history-pager">
-                                    <Pagination offset=history_offset limit=history_limit
-                                        total=total
-                                        range_label=Callback::new(|range| api::page_range_text(&range))/>
-                                </div>
-                            })}
-                        </Panel>
-                    }.into_any()
-                }
-            }}
-            {move || match diff.get() {
-                None => ().into_any(),
-                Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
-                Some(Ok(None)) => ().into_any(),
-                Some(Ok(Some(view_model))) => view! { <DiffPanel view_model/> }.into_any(),
-            }}
-            {move || match snapshot.get() {
-                None => ().into_any(),
-                Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
-                Some(Ok(None)) => ().into_any(),
-                Some(Ok(Some(snap))) => {
-                    let names = members
-                        .get()
-                        .and_then(|r| r.ok())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|m| (m.user_id, m.display_name))
-                        .collect::<HashMap<_, _>>();
-                    let caption = format!(
-                        "The version of {} by {}.",
-                        format_when(&snap.edited_at),
-                        with_agent_mark(
-                            actor_label(&names, &snap.edited_by),
-                            snap.agent_key_id.as_deref(),
-                        )
-                    );
-                    view! {
-                        <Panel title=format!("Snapshot v{}: {}", snap.version, snap.title) caption=caption>
-                            <CodeBlock
-                                code=snap.content.clone()
-                                wrap=true
-                                max_height="480px"
-                                label=format!("Snapshot v{}", snap.version)
-                            />
-                        </Panel>
-                    }.into_any()
-                }
-            }}
-        </Stack>
-        // COLLIERY-T-1836: an Aurora `ConfirmDialog` (not a danger: a
-        // rollback deletes nothing).
-        <ConfirmDialog
-            open=confirm_open
-            title="Roll back?"
-            confirm_label="Roll back"
-            danger=false
-            busy=rollback_busy
-            on_confirm=Callback::new(move |()| run_rollback())
-        >
-            <Text size="sm">
-                {move || format!(
-                    "A rollback copies the snapshot v{} to a new version. The history \
-                     keeps each version, and Kairos deletes nothing.",
-                    rollback_target.get().unwrap_or_default()
-                )}
-            </Text>
-        </ConfirmDialog>
-    }
-}
-
-/// The A-0004 copy-forward rollback: old snapshot → standard versioned
-/// PATCH. KAIROS-T-0578: the PATCH carries `loaded`, the version of the
-/// item that the page loaded, and not a version read just before. An edit
-/// after the page loaded thus gives a 409, which the page shows; before,
-/// the rollback overwrote it.
-async fn rollback(auth: Auth, code: String, version: i32, loaded: i32) -> Result<i32, ApiError> {
-    let family = family_of_short_code(&code).ok_or(ApiError::Network)?;
-    let snapshot = fetch_snapshot(auth, code.clone(), version).await?;
-    let body = rollback_body(&snapshot, loaded);
-    let updated: ItemHead = api::patch_json(auth, &format!("/api/{family}/{code}"), &body).await?;
-    Ok(updated.version)
-}
-
-/// The body of the rollback PATCH: the old snapshot, based on the version
-/// that the page loaded (KAIROS-T-0578). Pure, host-tested.
-fn rollback_body(snapshot: &HistorySnapshot, loaded: i32) -> serde_json::Value {
-    serde_json::json!({
-        "title": snapshot.title,
-        "content": snapshot.content,
-        "version": loaded,
-    })
-}
-
-/// The version-list table: view / diff-select / rollback per row.
-#[component]
-fn VersionsTable(
-    page: ListEnvelope<HistoryVersion>,
-    names: HashMap<String, String>,
-    current: Option<i32>,
-    /// The item is archived (ADR-20): rollback is disabled per row.
-    archived: bool,
-    viewing: RwSignal<Option<i32>>,
-    diff_from: RwSignal<Option<i32>>,
-    diff_to: RwSignal<Option<i32>>,
-    on_rollback: Callback<i32>,
-) -> impl IntoView {
-    let rows = page
-        .items
-        .into_iter()
-        .map(|row| {
-            let version = row.version;
-            let is_current = current == Some(version);
-            let editor = with_agent_mark(
-                actor_label(&names, &row.edited_by),
-                row.agent_key_id.as_deref(),
-            );
-            let when = row.edited_at.clone();
-            view! {
-                <tr>
-                    <td>
-                        <Group gap="xs">
-                            <Text mono=true bright=true size="sm">{format!("v{version}")}</Text>
-                            {is_current.then(|| view! { <Pill color=token::ICE>"current"</Pill> })}
-                        </Group>
-                    </td>
-                    <td><Text size="sm">{editor}</Text></td>
-                    <td><Text size="xs"><RelativeTime iso=when/></Text></td>
-                    <td>
-                        <input
-                            type="radio"
-                            name="kairos-diff-from"
-                            aria-label=format!("diff from v{version}")
-                            prop:checked=move || diff_from.get() == Some(version)
-                            on:change=move |_| diff_from.set(Some(version))
-                        />
-                    </td>
-                    <td>
-                        <input
-                            type="radio"
-                            name="kairos-diff-to"
-                            aria-label=format!("diff to v{version}")
-                            prop:checked=move || diff_to.get() == Some(version)
-                            on:change=move |_| diff_to.set(Some(version))
-                        />
-                    </td>
-                    <td>
-                        <Group gap="xs">
-                            <Button
-                                variant="default"
-                                size="xs"
-                                on_click=Callback::new(move |()| viewing.set(Some(version)))
-                            >
-                                "View"
-                            </Button>
-                            <Button
-                                variant="default"
-                                size="xs"
-                                disabled=is_current || archived
-                                on_click=Callback::new(move |()| on_rollback.run(version))
-                            >
-                                "Roll back"
-                            </Button>
-                        </Group>
-                    </td>
-                </tr>
-            }
-        })
-        .collect_view();
-    view! {
-        <Table label="Versions">
-            <thead>
-                <tr>
-                    <th>"Version"</th>
-                    <th>"Editor"</th>
-                    <th>"Edited at"</th>
-                    <th>"A"</th>
-                    <th>"B"</th>
-                    <th>"Actions"</th>
-                </tr>
-            </thead>
-            <tbody>{rows}</tbody>
-        </Table>
-    }
-}
-
-/// The lines of one diff, each with its sign and its color. The history
-/// page and the merge dialog of the editor (KAIROS-T-0578) show a diff
-/// the same way.
-#[component]
-pub(crate) fn DiffLines(lines: Vec<DiffLine>) -> impl IntoView {
-    lines
-        .into_iter()
-        .map(|line| {
-            let style = diff_line_style(line.sign);
-            view! { <pre style=style>{format!("{} {}", line.sign, line.text)}</pre> }
-        })
-        .collect_view()
-}
-
-/// Rendered diff between the two selected versions.
-#[component]
-fn DiffPanel(view_model: DiffView) -> impl IntoView {
-    let DiffView {
-        from,
-        to,
-        title_lines,
-        content_lines,
-    } = view_model;
-    let render = |lines: Vec<DiffLine>| view! { <DiffLines lines/> };
-    let changed = title_lines
-        .iter()
-        .chain(content_lines.iter())
-        .any(|line| line.sign != ' ');
-    view! {
-        <Panel
-            title=format!("Diff v{from} → v{to}")
-            caption="The differences between the 2 versions, line by line."
-        >
-            <Stack gap="sm">
-                {(!changed).then(|| view! {
-                    <Text dimmed=true size="sm">"The 2 versions have the same title and the same content."</Text>
-                })}
-                {(!title_lines.is_empty()).then(|| view! {
-                    <Stack gap="xs">
-                        <Text dimmed=true size="xs" bold=true>"Title"</Text>
-                        {render(title_lines.clone())}
-                    </Stack>
-                })}
-                <Stack gap="xs">
-                    <Text dimmed=true size="xs" bold=true>"Content"</Text>
-                    {render(content_lines.clone())}
-                </Stack>
-            </Stack>
-        </Panel>
     }
 }
 
@@ -1554,17 +1009,6 @@ mod tests {
             since_param("14/07/2026"),
             "14/07/2026",
             "the server refuses it"
-        );
-    }
-
-    /// KAIROS-T-0584: a page of the history sends its offset.
-    #[test]
-    fn a_page_of_the_history_sends_its_offset() {
-        assert_eq!(history_query(0), "limit=50&offset=0");
-        assert_eq!(history_query(100), "limit=50&offset=100");
-        assert_eq!(
-            api::page_range_text(&aurora_dark::data::page_range(50, 50, 120)),
-            "The list shows items 51 to 100 of 120."
         );
     }
 
@@ -1668,100 +1112,8 @@ mod tests {
         );
         assert_eq!(
             team_filter_note(&team).as_deref(),
-            Some("The list shows the entries by the members of Platform.")
+            Some("The list shows the entries by the members that Platform has now.")
         );
-    }
-
-    /// COLLIERY-T-0265: the filter by action has each action of the
-    /// server (`kairos_db::models::enums::ActivityAction`).
-    #[test]
-    fn the_filter_has_each_action() {
-        assert_eq!(ACTIONS.len(), 21);
-        for action in [
-            "update",
-            "restore",
-            "board_move",
-            "repository",
-            "complexity",
-            "rename",
-            "claim",
-            "hand_off",
-            "release",
-            "cancel",
-            "purge",
-        ] {
-            assert!(ACTIONS.contains(&action), "{action}");
-        }
-    }
-
-    /// Timestamps render as date + clock; non-timestamps pass through.
-    #[test]
-    fn when_formatting() {
-        assert_eq!(
-            format_when("2026-07-14T23:10:11.123456Z"),
-            "2026-07-14 23:10:11"
-        );
-        assert_eq!(format_when("2026-07-14T23:10:11Z"), "2026-07-14 23:10:11");
-        assert_eq!(format_when("not a timestamp"), "not a timestamp");
-    }
-
-    /// Every documented activity action gets a deliberate accent; unknown
-    /// values (future actions like retention_sweep) fall back to muted.
-    #[test]
-    fn action_colors_cover_the_vocabulary() {
-        for action in ACTIONS {
-            assert!(!action_color(action).is_empty());
-        }
-        assert_eq!(action_color("retention_sweep"), token::MUTED);
-    }
-
-    /// The `similar` line diff marks inserts/deletes/context the way the
-    /// panel renders them.
-    #[test]
-    fn diff_lines_marks_changes() {
-        let old = "alpha\nbravo\ncharlie\n";
-        let new = "alpha\nBRAVO\ncharlie\ndelta\n";
-        let lines = diff_lines(old, new);
-        let rendered: Vec<(char, &str)> = lines.iter().map(|l| (l.sign, l.text.as_str())).collect();
-        assert_eq!(
-            rendered,
-            vec![
-                (' ', "alpha"),
-                ('-', "bravo"),
-                ('+', "BRAVO"),
-                (' ', "charlie"),
-                ('+', "delta"),
-            ]
-        );
-        assert!(diff_lines("same\n", "same\n").iter().all(|l| l.sign == ' '));
-    }
-
-    /// mirror decode lock: history version list envelope (server shape from
-    /// `GET /api/{family}/{code}/history`).
-    #[test]
-    fn history_mirrors_decode_server_shape() {
-        let body = serde_json::json!({
-            "items": [
-                {"version": 2, "edited_by": "6e4ff04d-1c92-4c66-9e46-94e0d9e0f70f",
-                 "edited_at": "2026-07-14T10:00:00.000000Z"},
-                {"version": 1, "edited_by": "6e4ff04d-1c92-4c66-9e46-94e0d9e0f70f",
-                 "edited_at": "2026-07-13T09:00:00.000000Z"}
-            ],
-            "total": 2, "limit": 200, "offset": 0
-        });
-        let envelope: ListEnvelope<HistoryVersion> =
-            serde_json::from_value(body).unwrap_or_else(|e| panic!("mirror decodes: {e}"));
-        assert_eq!(envelope.items[0].version, 2);
-        assert_eq!(envelope.total, 2);
-
-        let snapshot = serde_json::json!({
-            "version": 1, "title": "T", "content": "C",
-            "edited_by": "6e4ff04d-1c92-4c66-9e46-94e0d9e0f70f",
-            "edited_at": "2026-07-13T09:00:00.000000Z"
-        });
-        let snapshot: HistorySnapshot =
-            serde_json::from_value(snapshot).unwrap_or_else(|e| panic!("mirror decodes: {e}"));
-        assert_eq!((snapshot.version, snapshot.title.as_str()), (1, "T"));
     }
 
     /// mirror decode lock: activity entries (nullable entity fields) and
@@ -1974,6 +1326,75 @@ mod tests {
         assert_eq!(cell("github", "something else"), None);
     }
 
+    /// KAIROS-T-0861: the changes that follow each other on one item are one
+    /// group, and the order of the feed stays.
+    #[test]
+    fn the_changes_of_one_item_in_a_row_are_one_group() {
+        let on = |id: &str, entity: Option<&str>| {
+            entry(serde_json::json!({
+                "id": id, "actor_id": "u", "action": "update", "entity_id": entity,
+                "entity_type": entity.map(|_| "task"), "details": "",
+                "occurred_at": "2026-07-14T10:00:00Z"
+            }))
+        };
+        let groups: Vec<Vec<String>> = feed_groups(vec![
+            on("1", Some("a")),
+            on("2", Some("a")),
+            on("3", Some("b")),
+            on("4", Some("a")),
+            on("5", None),
+            on("6", None),
+        ])
+        .into_iter()
+        .map(|group| group.into_iter().map(|entry| entry.id).collect())
+        .collect();
+        assert_eq!(
+            groups,
+            vec![vec!["1", "2"], vec!["3"], vec!["4"], vec!["5"], vec!["6"]]
+        );
+    }
+
+    /// The page reads the boards and the repositories only for an entry
+    /// that names one by its id.
+    #[test]
+    fn the_names_are_read_only_when_an_entry_needs_them() {
+        let of = |action: &str, entity_type: &str, details: &str| {
+            entry(serde_json::json!({
+                "id": "1", "actor_id": "u", "action": action, "entity_id": "x",
+                "entity_type": entity_type, "details": details,
+                "occurred_at": "2026-07-14T10:00:00Z"
+            }))
+        };
+        assert!(names_a_board(&of(
+            "board_move",
+            "task",
+            "board:a->b column:c->d"
+        )));
+        assert!(names_a_board(&of("update", "task", "agent_triage:board:a")));
+        assert!(names_a_board(&of(
+            "board_config",
+            "board",
+            "column_add:X@1"
+        )));
+        assert!(!names_a_board(&of("transition", "task", "column:A->B")));
+        assert!(names_a_repository(&of(
+            "repository",
+            "task",
+            "repository:none->a"
+        )));
+        assert!(!names_a_repository(&of(
+            "repository",
+            "repository",
+            "repository_created:web"
+        )));
+    }
+
+    #[test]
+    fn a_thing_with_no_page_has_a_title_in_words() {
+        assert_eq!(thing_title("team", Some("Platform")), "Team Platform");
+        assert_eq!(thing_title("delivery_stream", None), "Delivery stream");
+    }
+
     /// KAIROS-T-0359: a change made by an agent has the mark, and an entry
     /// of an older server (no field) has none.
     #[test]
@@ -2007,25 +1428,27 @@ mod tests {
         );
     }
 
-    /// KAIROS-T-0578: the rollback sends the version that the page loaded,
-    /// so an edit after the load gives a 409 and overwrites nothing.
+    /// COLLIERY-T-0265: the filter by action has each action of the
+    /// server (`kairos_db::models::enums::ActivityAction`).
     #[test]
-    fn the_rollback_sends_the_loaded_version() {
-        let snapshot = HistorySnapshot {
-            version: 2,
-            title: "Old title".to_string(),
-            content: "Old content".to_string(),
-            edited_by: "u".to_string(),
-            edited_at: "2026-10-17T00:00:00Z".to_string(),
-            agent_key_id: None,
-        };
-        assert_eq!(
-            rollback_body(&snapshot, 5),
-            serde_json::json!({
-                "title": "Old title",
-                "content": "Old content",
-                "version": 5,
-            })
-        );
+    fn the_filter_has_each_action() {
+        assert_eq!(ACTIONS.len(), 25);
+        for action in [
+            "update",
+            "restore",
+            "board_move",
+            "repository",
+            "complexity",
+            "rename",
+            "claim",
+            "hand_off",
+            "release",
+            "cancel",
+            "purge",
+            "publish",
+            "forge_event",
+        ] {
+            assert!(ACTIONS.contains(&action), "{action}");
+        }
     }
 }

@@ -665,6 +665,58 @@
   font-size: var(--fs-xs);
 }
 
+/* The activity page (KAIROS-T-0861): the filters on one line, then a title
+   for each thing with its changes under it. */
+.kairos-activity__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-sm);
+}
+
+.kairos-activity__filters > * {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.kairos-activity__filters > :last-child {
+  flex: none;
+}
+
+.kairos-feed,
+.kairos-feed__entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kairos-feed__group {
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-feed__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.kairos-feed__entries > li {
+  color: var(--fg-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.kairos-feed__who {
+  color: var(--fg-bright);
+}
+
+.kairos-feed__when {
+  color: var(--faint);
+  font-size: var(--fs-xs);
+}
+
 /* KAIROS-T-0839: a row of the Stand-ups page: the name, then Start. */
 .kairos-standups__row {
   align-items: center;

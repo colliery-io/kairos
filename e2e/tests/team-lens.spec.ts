@@ -215,16 +215,9 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     await (await userMenuItem(page, 'Activity')).click();
     await page.waitForURL(/\/activity$/);
 
-    // The page gives the meaning of the filter before the person uses it.
-    await expect(page.getByTestId('activity-team-rule')).toHaveText(
-      'The filter Team shows the entries by the members of the team. ' +
-        'The members are those that the team has now.',
-    );
     // Apply the filter for Platform (aurora Select: label + sibling select
     // inside one .cl-field).
-    const filters = page.locator('.cl-panel', {
-      has: page.locator('.cl-panel__title', { hasText: 'Filters' }),
-    });
+    const filters = page.getByRole('group', { name: 'Filters' });
     const teamField = filters.locator('.cl-field', {
       has: page.locator('.cl-field__label', { hasText: 'Team (by members)' }),
     });
@@ -233,7 +226,7 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
 
     // The note names the team.
     await expect(page.getByTestId('activity-team-note')).toHaveText(
-      'The list shows the entries by the members of Platform.',
+      'The list shows the entries by the members that Platform has now.',
       { timeout: 15_000 },
     );
 
@@ -259,12 +252,10 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
       expect(ofTeam.total).toBeLessThanOrEqual(all.total);
     }
     const shown = Math.min(25, ofTeam.total);
-    const feed = page.locator('.cl-panel', {
-      has: page.locator('.cl-panel__title', { hasText: 'Feed' }),
-    });
+    const feed = page.locator('.cl-appshell__main');
     const of = ofTeam.total > COUNT_CAP ? `more than ${COUNT_CAP}` : `${ofTeam.total}`;
     await expect(feed.getByText(`The list shows items 1 to ${shown} of ${of}.`)).toBeVisible();
-    await expect(feed.locator('tbody tr')).toHaveCount(shown);
+    await expect(feed.locator('[data-testid="activity-entry"]')).toHaveCount(shown);
     // Each entry of the page is by a member of the team.
     const members = new Set<string>(
       (ofTeam.items as any[]).map((entry) => entry.actor_id as string),

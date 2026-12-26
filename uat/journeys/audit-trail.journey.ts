@@ -190,16 +190,16 @@ journey(
     await step(bob, 'finds the episode in the activity feed, filtered to the item', async () => {
       const page = await bob.gui();
       await page.goto('/activity');
-      const filters = panel(page, 'Filters');
+      const filters = page.getByRole('group', { name: 'Filters' });
       // KAIROS-T-0584: the field is an item picker now. A full short code
       // opens no picker; Apply resolves the code to the item.
       await filters.getByLabel('Item (code or words)').fill(code);
       await filters.getByRole('button', { name: 'Apply' }).click();
-      await expect(page.getByRole('link', { name: code }).first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('button', { name: code }).first()).toBeVisible({ timeout: 15_000 });
       // The new item is near the top of the whole feed too: wait until the
-      // filter has applied, so that the feed has rows and each row is about
-      // the item.
-      const feedRows = page.locator('tbody tr');
+      // filter has applied, so that the feed has titles and each title is the
+      // item.
+      const feedRows = page.locator('.kairos-feed__group');
       await expect
         .poll(async () => {
           const all = await feedRows.count();
@@ -207,7 +207,7 @@ journey(
           return all > 0 && other === 0;
         })
         .toBe(true);
-      const rows = await feedRows.count();
+      const rows = await page.locator('.kairos-feed__entries > li').count();
       return { filtered_to: code, entries: rows };
     });
   },

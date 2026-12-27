@@ -9,6 +9,8 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
+import { placeLostNodes } from './places.js';
+
 const parser = unified().use(remarkParse).use(remarkGfm);
 
 export const startOf = (node) => node.position.start.offset;
@@ -21,6 +23,7 @@ export const endOf = (node) => node.position.end.offset;
  */
 export function parse(text) {
   const root = parser.parse(text);
+  placeLostNodes(text, root);
   const targets = new Map();
   const definitions = [];
   visit(root, (node) => {
@@ -90,11 +93,13 @@ function meaningOfAttribute(node, name) {
   if (name === 'align') return usedAlignments(value);
   if (name !== 'value') return value;
   const text = value.replace(/\r\n?/g, '\n');
-  // A line break inside inline code is a space.
-  if (node.type === 'inlineCode') return text.replace(/\n/g, ' ');
+  if (node.type === 'inlineCode') return codeValue(node);
   if (node.type === 'text') return text.replace(/[ \t]*\n[ \t]*/g, '\n');
   return text;
 }
+
+/** The value of inline code. A line break in it is a space. */
+export const codeValue = (node) => node.value.replace(/[ \t]*(?:\r\n|\n|\r)[ \t]*/g, ' ');
 
 // The editor shows a column with no alignment as a left column. It also
 // widens a table that has a row with too many cells.
@@ -110,11 +115,14 @@ export function meaning(node) {
   let known = meanings.get(node);
   if (known === undefined) {
     known = ownMeaning(node);
-    if (node.children) known += `[${childMeanings(node).join()}]`;
+    if (node.children) known += `[${contentMeaning(node)}]`;
     meanings.set(node, known);
   }
   return known;
 }
+
+/** The meaning of what is in a node, without the node itself. */
+export const contentMeaning = (node) => childMeanings(node).join();
 
 function childMeanings(node) {
   if (node.type === 'tableRow') {

@@ -5,44 +5,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parse } from '../../src/restore/tree.js';
-import { cellContent } from '../../src/restore/table.js';
 import { randomDocument } from '../documents.mjs';
 import { findForbiddenChange } from '../edits.mjs';
+import { markedBlock, withMark } from '../marks.mjs';
 import { randomFrom } from '../random.mjs';
 import { openPage } from './chromium.mjs';
 
 const FIRST_SEED = Number(process.env.KAIROS_EDITOR_SEED ?? 1);
 const CASES = Number(process.env.KAIROS_EDITOR_BROWSER_CASES ?? 600);
 const MOST_UNSURE = 0.06;
+const MOST_UNSURE_TYPING = 0.02;
 
-const TEXT_BLOCKS = ['paragraph', 'heading', 'tableCell'];
-const startOf = (node) => node.position.start.offset;
-const endOf = (node) => node.position.end.offset;
-
-/** Put MARK after a word of a random text block. */
-function withMark(random, text) {
-  const places = [];
-  const visit = (node, block) => {
-    const inside = TEXT_BLOCKS.includes(node.type) ? node : block;
-    if (node.type === 'text' && inside && /[a-z]$/.test(text.slice(startOf(node), endOf(node)))) places.push(endOf(node));
-    for (const child of node.children ?? []) visit(child, inside);
-  };
-  visit(parse(text), null);
-  if (!places.length) return null;
-  const at = random.pick(places);
-  return `${text.slice(0, at)} MARK${text.slice(at)}`;
-}
-
-function markedBlock(text) {
-  let found = null;
-  const visit = (node) => {
-    if (TEXT_BLOCKS.includes(node.type) && text.slice(startOf(node), endOf(node)).includes('MARK')) found ??= node;
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(parse(text));
-  if (found?.type === 'tableCell') return cellContent(text, found);
-  return found && { from: startOf(found), to: endOf(found) };
+// The editor puts text that a person types at the end of a link after the link.
+function typedTexts(stored) {
+  const inside = stored.replace('MARK', 'MARK new');
+  const after = stored.replace(/MARK\](?:\([^)]*\)|\[[^\]]*\])/, '$& new');
+  return after === stored ? [inside] : [after];
 }
 
 function allowedChange(name, stored) {
@@ -95,6 +73,9 @@ test(`${CASES} random edits in the editor from seed ${FIRST_SEED}`, async (conte
     else if (!shown && result.sure) problem = 'a new editor shows another document';
     else if (result.sure && allowed) problem = findForbiddenChange(stored, result.text, allowed);
     if (!shown && !result.sure) notShown.push(seed);
+    if (!problem && name === 'type' && result.sure && !typedTexts(stored).includes(result.text)) {
+      problem = 'more than the typed word changed';
+    }
     if (problem) failures.push({ seed, name, problem, stored, result });
   }
   const total = { cases: 0, unsure: 0 };
@@ -107,5 +88,7 @@ test(`${CASES} random edits in the editor from seed ${FIRST_SEED}`, async (conte
   context.diagnostic(`the command of the editor threw: seeds ${thrown.join() || 'none'}`);
   context.diagnostic(`not sure, and the text gives another document: seeds ${notShown.join() || 'none'}`);
   assert.equal(failures.length, 0, JSON.stringify(shortest(failures), null, 2));
+  const typing = counts.get('type');
+  if (CASES >= 300) assert.ok(typing.unsure / typing.cases <= MOST_UNSURE_TYPING, 'typing is not sure too often');
   if (CASES >= 300) assert.ok(total.unsure / total.cases <= MOST_UNSURE, 'too many edits are not sure');
 });

@@ -47,11 +47,72 @@ describe('one block changed', () => {
     gives('| a |  |\n|---|---|\n| b | c |\n', '| a | n |\n| - | - |\n| b |   |\n', '| a | n |\n|---|---|\n| b |  |\n');
   });
   test('a checkbox', () => gives('* [ ] a\n* [X] b\n', '- [x] a\n- [x] b\n', '* [x] a\n* [X] b\n'));
-  test('a code block, with the line endings of the text', () => {
-    gives('~~~\r\nx\r\n~~~\r\n\r\n* a\r\n', '```\nx\ny\n```\n\n- a\n', '```\r\nx\r\ny\r\n```\r\n\r\n* a\r\n');
+  test('a code block keeps its fences and the line endings of the text', () => {
+    gives('~~~\r\nx\r\n~~~\r\n\r\n* a\r\n', '```\nx\ny\n```\n\n- a\n', '~~~\r\nx\r\ny\r\n~~~\r\n\r\n* a\r\n');
   });
   test('a line in a quote', () => gives('> a\n> b\n>\n> * c\n', '> a\n> b new\n>\n> - c\n', '> a\n> b new\n>\n> * c\n'));
   test('a paragraph that becomes a heading', () => gives('a\n* b\n', '# a\n\n- b\n', '# a\n* b\n'));
+});
+
+describe('typing leaves the other words of the block', () => {
+  // The editor writes the block in its own style, and here with " new".
+  const typed = {
+    'a soft line break after an emphasis': [
+      'Read *the plan* first and\nthen `the code` and the MARK list.\n',
+      'Read *the plan* first and\nthen `the code` and the MARK new list.\n',
+    ],
+    'a break inside an emphasis, in an item': [
+      '- Read *the plan, and\n  the* next `step` of\n  the MARK list\n',
+      '* Read *the plan, and\n  the* next `step` of\n  the MARK new list\n',
+    ],
+    'a break in an item of an item': [
+      '1. a\n   - Read **the plan** MARK and\n     the _code_ of it\n     again\n',
+      '1. a\n   * Read **the plan** MARK new and\n     the *code* of it\n     again\n',
+    ],
+    'a break in an item in a quote': [
+      '> - Read `the plan` and\n>   the *code* MARK of\n>   it\n',
+      '> * Read `the plan` and\n>   the *code* MARK new of\n>   it\n',
+    ],
+    'a break in a task': [
+      '- [ ] Read _the plan_ and\n  the MARK code\n',
+      '* [ ] Read *the plan* and\n  the MARK new code\n',
+    ],
+    'a heading of two lines': [
+      'The *plan* and\nthe MARK code\n===\n',
+      '# The *plan* and&#xA;the MARK new code\n',
+    ],
+    'an odd indent of the next line': [
+      'Read *the plan*\n    and the MARK code\n',
+      'Read *the plan*\nand the MARK new code\n',
+    ],
+    'an asterisk alone': ['Plan vs *name MARK\n', 'Plan vs \\*name MARK new\n'],
+    'a bracket alone': ['Text. [Word] MARK one\n', 'Text. \\[Word] MARK new one\n'],
+    'an underscore, a tick and a less-than sign': ['_a `b <c MARK d\n', '\\_a \\`b \\<c MARK new d\n'],
+    'marks that do not match': [
+      '**Take what *name did MARK** and more\n',
+      '\\**Take what name did MARK new* and more\n',
+    ],
+    'code with a line break': ['- Read `the\n  plan` and MARK\n', '* Read `the plan` and MARK new\n'],
+    'an entity and an escape': ['a &amp; b \\* c MARK\n', 'a & b \\* c MARK new\n'],
+    'a cell': ['|a_b *c MARK|_d_|\n|-|-|\n', '| a\\_b \\*c MARK new | *d* |\n| - | - |\n'],
+    'a link that has no end': ['[see https://example.com/a_b MARK\n', '\\[see <https://example.com/a_b> MARK new\n'],
+  };
+  for (const [name, [stored, written]] of Object.entries(typed)) {
+    test(name, () => gives(stored, written, stored.replace('MARK', 'MARK new')));
+  }
+  test('two words at two places', () => {
+    gives('*a and b_c\nand *d or e\n', '\\*a new and b\\_c\nand \\*d or new e\n', '*a new and b_c\nand *d or new e\n');
+  });
+  test('a word that goes, and a word that changes', () => {
+    gives('*a big [plan] of _it_\n', '\\*a \\[plans] of *it*\n', '*a [plans] of _it_\n');
+  });
+  test('text that looks like Markdown gets an escape, and only that text', () => {
+    gives('*a MARK b_c\n', '\\*a MARK \\*x\\* b\\_c\n', '*a MARK \\*x\\* b_c\n');
+  });
+  test('a word gets bold, or is not bold any more', () => {
+    gives('*a word b_c\n', '\\*a **word** b\\_c\n', '*a **word** b_c\n');
+    gives('*a __word__ b_c\n', '\\*a word b\\_c\n', '*a word b_c\n');
+  });
 });
 
 describe('a new part', () => {
@@ -113,6 +174,11 @@ describe('the check finds a change that nobody made', () => {
     'a definition that is gone': ['a\n\n[r]: /u\n', 'a new\n'],
     'another emphasis in a block that moved': ['_a_\n\nb\n\nc\n', 'b\n\nc\n\n*a*\n'],
     'another bullet of a list that moved': ['- a\n\nb\n\nc\n', 'b\n\nc\n\n* a\n'],
+    'an escape in an edited block': ['*a b\n', '\\*a b new\n'],
+    'an indent in an edited block': ['a *b*\nc\n', 'a *b*\n      c new\n'],
+    'another emphasis in an edited block': ['_a_ b\n', '*a* b new\n'],
+    'another end of a heading': ['# a #\n', '# a new\n'],
+    'other fences': ['~~~\na\n~~~\n', '```\na\nb\n```\n'],
     'spaces at the end': ['a\n\nb  \n', 'a new\n\nb\n'],
   };
   for (const [name, [stored, result]] of Object.entries(wrong)) {
@@ -138,6 +204,8 @@ describe('what the editor adds on its own', () => {
   });
   test('the empty row of a table with only a header', () => {
     assert.equal(withoutPlaceholders('| a |\n| - |\n|   |\n', '|a|\n|-|\n'), '| a |\n| - |\n');
+    const two = '| b |\n| - |\n|   |\n\n| a |\n| - |\n';
+    assert.equal(withoutPlaceholders(`${two}|   |\n`, two), two);
     assert.equal(withoutPlaceholders('| a |\n| - |\n|   |\n', '|a|\n|-|\n||\n'), '| a |\n| - |\n|   |\n');
   });
 });

@@ -3,7 +3,7 @@
 const WORDS = [
   'plan', 'review', 'server', 'the', 'a', 'release', 'draft', 'and', 'person', 'board', 'reads', 'writes',
   'Robin', 'Sam', 'Jamie', 'snake_case', '2*3', 'a<b', '#7', '&amp;', '\\*star\\*', 'https://example.com/a_b',
-  '1.5', 'x--y', '"quoted"', '[note]', '~5', 'é', '日本',
+  '1.5', 'robin@example.com', 'x--y', '"quoted"', '[note]', '~5', 'é', '日本',
 ];
 
 export function randomDocument(random) {
@@ -27,6 +27,13 @@ function block(random, depth) {
   return random.pick(makers)(random, depth);
 }
 
+// Marks that open and do not close, or close and do not open. They are
+// literal text, or they pair with marks far away.
+const LONE_MARKS = [
+  '*name', 'vs *', 'end*', '_name', 'end_', '**open', 'close**', '[Word]', '[', ']', '`tick', '<', '<name', '~~',
+  '**Take what *name did well** more', '*a **b* c**', '__a _b__',
+];
+
 const words = (random, low, high) => random.times(random.between(low, high), () => random.pick(WORDS)).join(' ');
 
 function inline(random) {
@@ -36,7 +43,7 @@ function inline(random) {
     return random.pick([
       text, text, text, `**${plain}**`, `*${plain}*`, `_${plain}_`, `__${plain}__`, `~~${plain}~~`, `\`${plain}\``,
       `[${plain}](https://example.com)`, `[${plain}][ref]`, `<https://example.com>`, `**bold *both* end**`,
-      `![${plain}](/p.png)`, '`` a`b ``',
+      `![${plain}](/p.png)`, '`` a`b ``', '`code of\ntwo lines`', random.pick(LONE_MARKS), `${text} ${random.pick(LONE_MARKS)} ${plain}`,
     ]);
   });
   return parts.join(' ');
@@ -72,7 +79,7 @@ function listOf(random, depth, markerOf) {
     const marker = markerOf(at);
     const indent = ' '.repeat(/^\S+ */.exec(marker)[0].length);
     let text = random.chance(0.05) ? '' : inline(random);
-    if (random.chance(0.15)) text += `\n${inline(random)}`;
+    if (random.chance(0.25)) text += `\n${inline(random)}`;
     if (depth < 2 && random.chance(0.2)) text += `\n${random.pick([list, orderedList, taskList])(random, depth + 1)}`;
     if (depth < 2 && random.chance(0.08)) text += `\n\n${random.pick([paragraph, fence, table])(random, 2)}`;
     return prefixed(text, marker, indent).trimEnd();

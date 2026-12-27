@@ -7,6 +7,8 @@ import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import { unified } from 'unified';
 
+import { placeLostNodes } from '../src/restore/places.js';
+
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkStringify, { bullet: '*', rule: '-' });
 
 const start = (node) => node.position.start.offset;
@@ -25,6 +27,7 @@ const NEW_TEXT = ['new', 'new words', 'a_b', '2*3', '[x] y', '<T>', 'a | b', '1.
  */
 export function randomEdit(random, stored) {
   const tree = markdown.parse(stored);
+  placeLostNodes(stored, tree);
   const nodes = [];
   const visit = (node, parent) => {
     nodes.push({ node, parent });
@@ -46,6 +49,20 @@ function pickNode({ random, nodes }, fits) {
 
 const hasText = (node) => ['paragraph', 'heading', 'tableCell'].includes(node.type) && node.children.length > 0;
 const contentOf = (node) => change(start(node.children[0]), end(node.children.at(-1)));
+
+/** What remark writes for a text that nobody edited. */
+export const writeUnedited = (stored) => markdown.stringify(markdown.parse(stored));
+
+/** Type " new" after MARK, and write the document as an editor does. */
+export function typeAfterMark(stored) {
+  const tree = markdown.parse(stored);
+  const visit = (node) => {
+    if (node.type === 'text') node.value = node.value.replace('MARK', 'MARK new');
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(tree);
+  return markdown.stringify(tree);
+}
 
 const EDITS = {
   addWord(doc) {
@@ -218,6 +235,7 @@ export function findForbiddenChange(stored, result, allowed) {
   if (allowed.kind === 'remove') return isOneInsert(result, stored) ? null : 'it is not one removal';
   if (allowed.kind === 'blocks') {
     const tree = markdown.parse(result);
+    placeLostNodes(result, tree);
     const texts = textsOfBlocks(result);
     for (const node of tree.children.flatMap(tablesIn)) texts.push(...cellTexts(result, node));
     for (const block of allowed.kept) {

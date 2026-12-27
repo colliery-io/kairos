@@ -5,7 +5,7 @@ import { lineEnd } from './lines.js';
 import { keepApart } from './lists.js';
 import { Patches } from './patches.js';
 import { delimiterRow } from './table.js';
-import { endOf, parse, startOf } from './tree.js';
+import { endOf, meaning, parse, startOf } from './tree.js';
 
 const PLACEHOLDER = '<br />';
 
@@ -48,15 +48,28 @@ function removeWithGap(patches, children, child, kept) {
 
 // The editor gives an empty row to a table that has only a header.
 function withoutAddedRows(written, stored) {
-  const tables = tablesIn(parse(written)).filter(hasOneEmptyRow);
-  if (!tables.length) return written;
-  const known = new Set(tablesIn(parse(stored)).filter(hasOneEmptyRow).map(widthOf));
+  const tables = tablesIn(parse(written));
+  if (!tables.some(hasOneEmptyRow)) return written;
+  const isAdded = findAddedRows(tables, tablesIn(parse(stored)));
   const patches = new Patches();
-  for (const table of tables) {
-    if (known.has(widthOf(table))) continue;
+  for (const table of tables.filter(hasOneEmptyRow).filter(isAdded)) {
     patches.remove(delimiterRow(written, table).to, lineEnd(written, endOf(table)));
   }
   return patches.applyTo(written) ?? written;
+}
+
+// The empty row can be in the stored text too. Look at the same table there:
+// the one at the same place, or else one with the same header or width.
+function findAddedRows(tables, storedTables) {
+  if (tables.length === storedTables.length) {
+    return (table) => !hasOneEmptyRow(storedTables[tables.indexOf(table)]);
+  }
+  return (table) => {
+    const header = meaning(table.children[0]);
+    const same = storedTables.find((stored) => meaning(stored.children[0]) === header);
+    if (same) return !hasOneEmptyRow(same);
+    return !storedTables.some((stored) => hasOneEmptyRow(stored) && widthOf(stored) === widthOf(table));
+  };
 }
 
 const widthOf = (table) => table.children[0].children.length;

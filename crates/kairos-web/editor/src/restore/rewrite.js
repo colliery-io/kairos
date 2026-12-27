@@ -3,14 +3,16 @@
 // mean the same, it does nothing, so their stored text stays.
 
 import { alignNodes } from './align.js';
+import { contentRange } from './atoms.js';
 import { changePrefix, continuationPrefix, lineEnd, lineEndingOf, lineStart } from './lines.js';
 import { keepApart, LIST_MARKER } from './lists.js';
 import { Patches } from './patches.js';
 import { cellContent, cellRange, dashes, delimiterRow } from './table.js';
 import { endOf, meaning, ownMeaning, startOf } from './tree.js';
+import { changeCodeLines, changeWords } from './words.js';
 
 const CONTAINERS = new Set(['root', 'list', 'listItem', 'blockquote', 'footnoteDefinition']);
-const WITH_INLINE = new Set(['paragraph', 'heading', 'tableCell', 'emphasis', 'strong', 'delete', 'link']);
+const WITH_INLINE = new Set(['paragraph', 'heading', 'tableCell']);
 
 /** How much of a changed block may be written again. The first is the best. */
 export const DETAIL = { WORDS: 'words', CONTENT: 'content', BLOCK: 'block', TOP_BLOCK: 'top block' };
@@ -23,9 +25,11 @@ export const DETAIL = { WORDS: 'words', CONTENT: 'content', BLOCK: 'block', TOP_
 export function rewrite(stored, edited, detail) {
   const job = {
     stored: stored.text,
+    storedTree: stored.tree,
     edited: edited.text,
     lineEnding: lineEndingOf(stored.text),
     storedNodes: nodesByMeaning(stored.tree),
+    definitions: definitionsOf(stored) + definitionsOf(edited),
     leaving: new Set(),
     patches: new Patches(),
     detail,
@@ -33,6 +37,9 @@ export function rewrite(stored, edited, detail) {
   change(job, stored.tree, edited.tree);
   return job.patches.applyTo(stored.text);
 }
+
+const definitionsOf = ({ text, tree }) =>
+  tree.definitions.map((node) => `${text.slice(startOf(node), endOf(node))}\n\n`).join('');
 
 // A block that moved, or that is in another container now, keeps its text.
 function nodesByMeaning(tree) {
@@ -52,10 +59,7 @@ function change(job, was, now) {
     return;
   }
   if (was.type === 'table' && now.type === 'table' && changeTable(job, was, now)) return;
-  if (was.type === 'text' && now.type === 'text' && job.detail === DETAIL.WORDS) {
-    changeWords(job, was, now);
-    return;
-  }
+  if (isSameCode(was, now) && job.detail === DETAIL.WORDS && changeCodeLines(job, was, now)) return;
   if (ownMeaning(was) !== ownMeaning(now) && !changeCheckbox(job, was, now)) {
     replaceNode(job, was, now);
     return;
@@ -65,6 +69,9 @@ function change(job, was, now) {
   else if (WITH_INLINE.has(was.type)) changeInline(job, was, now);
   else replaceNode(job, was, now);
 }
+
+const isSameCode = (was, now) =>
+  was.type === 'code' && now.type === 'code' && was.lang === now.lang && was.meta === now.meta;
 
 function replaceNode(job, was, now) {
   job.patches.replace(startOf(was), endOf(was), textOf(job, now, continuationPrefix(job.stored, startOf(was))));
@@ -110,40 +117,18 @@ function storedNode(job, node) {
 function changeInline(job, was, now) {
   if (!was.children.length || !now.children.length) return replaceNode(job, was, now);
   if (job.detail === DETAIL.BLOCK) return replaceNode(job, was, now);
-  if (job.detail === DETAIL.CONTENT) return replaceContent(job, was, now);
-
-  let at = startOf(was.children[0]);
-  for (const [i, j] of alignNodes(was.children, now.children, meaning, likeness)) {
-    if (j === null) {
-      job.patches.remove(startOf(was.children[i]), endOf(was.children[i]));
-    } else if (i === null) {
-      job.patches.insert(at, inlineText(job, was, now.children[j], now.children[j]));
-    } else {
-      change(job, was.children[i], now.children[j]);
-    }
-    if (i !== null) at = endOf(was.children[i]);
-  }
+  if (job.detail === DETAIL.WORDS && changeWords(job, was, now)) return;
+  replaceContent(job, was, now);
 }
 
 function replaceContent(job, was, now) {
-  const text = inlineText(job, was, now.children[0], now.children.at(-1));
-  job.patches.replace(startOf(was.children[0]), endOf(was.children.at(-1)), text);
-}
-
-function inlineText(job, was, first, last) {
-  const raw = job.edited.slice(startOf(first), endOf(last));
-  const prefix = continuationPrefix(job.edited, startOf(first));
-  return changePrefix(raw, prefix, continuationPrefix(job.stored, startOf(was)), job.lineEnding);
-}
-
-// Only the characters between the equal start and the equal end change, so
-// an escape or a line break somewhere else in the text stays.
-function changeWords(job, was, now) {
-  const before = job.stored.slice(startOf(was), endOf(was));
-  const after = inlineText(job, was, now, now);
-  const head = sameStart(before, after);
-  const tail = sameEnd(before, after, Math.min(before.length, after.length) - head);
-  job.patches.replace(startOf(was) + head, endOf(was) - tail, after.slice(head, after.length - tail));
+  const [old, next] = [contentRange(job.stored, was), contentRange(job.edited, now)];
+  const [oldPrefix, newPrefix] = [
+    continuationPrefix(job.edited, startOf(now)),
+    continuationPrefix(job.stored, startOf(was)),
+  ];
+  const text = changePrefix(job.edited.slice(next.from, next.to), oldPrefix, newPrefix, job.lineEnding);
+  job.patches.replace(old.from, old.to, text);
 }
 
 function sameStart(a, b) {

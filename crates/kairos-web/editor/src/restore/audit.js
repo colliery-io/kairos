@@ -4,7 +4,8 @@
 // cell, a block of code) with the text between them.
 
 import { matchKeys } from './align.js';
-import { changePrefix, continuationPrefix, lineStart } from './lines.js';
+import { changedSpans, codeAtoms, inlineAtoms } from './atoms.js';
+import { changePrefix, continuationPrefix, dropPrefix, lineStart } from './lines.js';
 import { cellRange, delimiterRow } from './table.js';
 import { endOf, meaning, ownMeaning, startOf } from './tree.js';
 
@@ -30,10 +31,10 @@ export function findUntouchedChange(stored, result) {
 
 function blocksOf({ text, tree }) {
   const blocks = [];
-  const add = (from, to, key, path) => {
+  const add = (from, to, key, path, node = null) => {
     const raw = text.slice(from, to);
     const plain = changePrefix(raw, continuationPrefix(text, from), '', '\n');
-    blocks.push({ from, to, key, path, raw, plain, marker: markerBefore(text, from) });
+    blocks.push({ from, to, key, path, raw, plain, marker: markerBefore(text, from), node });
   };
   const visit = (node, path) => {
     if (node.type === 'definition') {
@@ -43,11 +44,11 @@ function blocksOf({ text, tree }) {
     if (node.type === 'tableCell') {
       // The spaces around the content are a part of the cell.
       const { from, to } = cellRange(text, node).inside;
-      add(from, to, meaning(node), path);
+      add(from, to, meaning(node), path, node);
       return;
     }
     if (!CONTAINERS.has(node.type) || (node.type !== 'root' && !node.siblings.length)) {
-      add(startOf(node), endOf(node), meaning(node), path);
+      add(startOf(node), endOf(node), meaning(node), path, node);
       return;
     }
     node.siblings.forEach((child, at) => {
@@ -85,7 +86,7 @@ function region(text, blocks, left, right) {
   const edges = [from, ...inside.flatMap((block) => [block.from, block.to]), to];
   const gaps = [];
   for (let at = 0; at < edges.length; at += 2) gaps.push(text.slice(edges[at], edges[at + 1]));
-  return { blocks: inside, gaps, text: text.slice(from, to) };
+  return { blocks: inside, gaps, text: text.slice(from, to), source: text };
 }
 
 function checkRegion(before, after) {
@@ -96,7 +97,7 @@ function checkRegion(before, after) {
   }
   if (!before.blocks.length) return isOneInsert(before.text, after.text) ? null : 'more changed around a new block';
   if (!after.blocks.length) return isOneInsert(after.text, before.text) ? null : 'more changed around a removed block';
-  return checkGaps(before, after);
+  return checkGaps(before, after) ?? checkWords(before, after);
 }
 
 // A block that means the same as before keeps its text, also when it moved.
@@ -172,3 +173,72 @@ function isSameGap(before, at, after, to) {
 }
 
 const isNewPlace = (old, next) => Boolean(old && next) && old.path !== next.path;
+
+// Inside the edited blocks, only the changed words may have another text.
+// All the blocks of the region are read as one row of characters, because a
+// person can split a paragraph or join two.
+function checkWords(before, after) {
+  const [a, b] = [charactersIn(before), charactersIn(after)];
+  if (!a || !b) return 'an edited block cannot be compared';
+  let [doneA, doneB] = [0, 0];
+  const end = { a: [a.length, a.length], b: [b.length, b.length] };
+  for (const { a: [a1, a2], b: [b1, b2] } of [...changedSpans(a, b), end]) {
+    if (!isSameText(a.slice(doneA, a1), b.slice(doneB, b1))) return 'an untouched word has another text';
+    if (!isOnlyTheEdit(a, a1, a2, b, b1, b2)) return 'more changed next to an edited word';
+    [doneA, doneB] = [a2, b2];
+  }
+  return null;
+}
+
+const isSameText = (a, b) => a.every((atom, at) =>
+  atom.raw === b[at].raw && (at === 0 || atom.block !== a[at - 1].block || atom.before === b[at].before));
+
+// The marks (`**`, `[`) around the changed characters must stay, unless the
+// edit made text bold or a link, or took that away.
+function isOnlyTheEdit(a, a1, a2, b, b1, b2) {
+  const [old, next] = [a.slice(a1, a2), b.slice(b1, b2)];
+  if ([...old, ...next].some(({ isEdge }) => isEdge) || !a[a2]) return true;
+  if (marksChanged(old, next, [a[a1 - 1].marks, a[a2].marks])) return true;
+
+  const [oldText, newText] = [textBetween(a, a1, a2), textBetween(b, b1, b2)];
+  if (!old.length) return isOneInsert(oldText, newText);
+  if (!next.length) return isOneInsert(newText, oldText);
+  return old[0].before === next[0].before && a[a2].before === b[b2].before;
+}
+
+function marksChanged(old, next, around) {
+  const marksOf = (atoms) => [...new Set(atoms.map(({ marks }) => marks))].sort().join('\n');
+  if (old.length && next.length) return marksOf(old) !== marksOf(next);
+  return [...old, ...next].some(({ marks }) => !around.includes(marks));
+}
+
+/** All the text between two characters that did not change. */
+const textBetween = (atoms, from, to) =>
+  atoms.slice(from, to).map(({ before, raw }) => before + raw).join('') + atoms[to].before;
+
+// The characters with their text (`raw`) and the marks before it (`before`).
+// Each block has an edge at its start and its end, so the text before the
+// first word, such as the marks of a heading, is compared too.
+function charactersIn({ blocks, source }) {
+  const all = [];
+  for (const [block, { from, to, node }] of blocks.entries()) {
+    const atoms = atomsOf(source, node);
+    if (!atoms) return null;
+    const prefix = continuationPrefix(source, node && node.type !== 'tableCell' ? startOf(node) : from);
+    const textIn = (start, end) => dropPrefix(source.slice(start, end), prefix);
+    const edge = (at) => ({ key: `edge ${node?.type}`, isEdge: true, char: null, marks: '', from: at, to: at });
+    let done = from;
+    for (const atom of [edge(from), ...atoms, edge(to)]) {
+      all.push({ ...atom, block, before: textIn(done, atom.from), raw: textIn(atom.from, atom.to) });
+      done = atom.to;
+    }
+  }
+  return all;
+}
+
+function atomsOf(source, node) {
+  if (!node) return []; // the dashes of a table: `losesText` compares them
+  if (['paragraph', 'heading', 'tableCell'].includes(node.type)) return inlineAtoms(source, node);
+  if (node.type === 'code') return codeAtoms(source, node);
+  return [{ key: meaning(node), char: null, marks: '', from: startOf(node), to: endOf(node) }];
+}

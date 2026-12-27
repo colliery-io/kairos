@@ -42,6 +42,12 @@ export function changePrefix(text, oldPrefix, newPrefix, lineEnding) {
   return [first, ...moved].join(lineEnding);
 }
 
+/** The text with the prefix taken from its second and later lines. */
+export function dropPrefix(text, prefix) {
+  const [first, ...rest] = splitLines(text);
+  return [first, ...rest.map((line) => withoutPrefix(line, prefix))].join('\n');
+}
+
 // A lazy line can have less than the full prefix, and a line of code can
 // start with more spaces. Take only what the prefix has.
 function withoutPrefix(line, prefix) {

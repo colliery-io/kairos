@@ -82,6 +82,9 @@ exit "${FAKE_KAIROS_EXIT:-0}"
 
 
 class Harness(unittest.TestCase):
+    # How long the teardown waits for a detached worker.
+    worker_seconds = 20
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = os.path.realpath(self.tmp.name)
@@ -97,7 +100,12 @@ class Harness(unittest.TestCase):
         self.fake_kairos()
 
     def tearDown(self):
-        self.tmp.cleanup()
+        # KAIROS-T-0885: no detached worker may outlive its test.
+        try:
+            left = hook_test_env.end_processes(self.tmp.name, self.worker_seconds)
+        finally:
+            self.tmp.cleanup()
+        self.assertEqual(left, [], "a worker did not end")
 
     def wire(self):
         hook_test_env.write_binding(self.binding, WIRING)
@@ -208,6 +216,40 @@ class SessionStart(Harness):
 
         self.assertTrue(self.wait_for(finished, 15))
         self.assertFalse(log.startswith(self.project))
+
+    def test_the_teardown_waits_for_a_slow_worker(self):
+        # KAIROS-T-0885: before, the worker could write into the temporary
+        # folder while the teardown removed it.
+        case, result = self.run_case_with_a_worker(sleep="2", worker_seconds=20)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        self.assertEqual(hook_test_env.processes_of(case.tmp.name), [])
+
+    def test_the_teardown_names_and_stops_a_worker_that_does_not_end(self):
+        case, result = self.run_case_with_a_worker(sleep="60", worker_seconds=0.2)
+        self.assertEqual(result.errors, [])
+        self.assertEqual(len(result.failures), 1, result.failures)
+        self.assertIn("a worker did not end", result.failures[0][1])
+        self.assertIn("index_update.py", result.failures[0][1])
+        self.assertEqual(hook_test_env.processes_of(case.tmp.name), [])
+        self.assertFalse(os.path.exists(case.tmp.name))
+
+    def run_case_with_a_worker(self, sleep, worker_seconds):
+        """Run a whole test, with its teardown, that ends while its worker
+        still runs."""
+
+        class Case(Harness):
+            def runTest(self):
+                self.run_hook(
+                    "start",
+                    {"session_id": "s1", "source": "startup"},
+                    env=self.env(FAKE_KAIROS_SLEEP=sleep),
+                )
+
+        case, result = Case(), unittest.TestResult()
+        case.worker_seconds = worker_seconds
+        case.run(result)
+        self.assertEqual(result.testsRun, 1)
+        return case, result
 
     def test_the_text_names_the_code_tools_before_files(self):
         result = self.run_hook("start", {"session_id": "s1", "source": "startup"})
@@ -502,15 +544,6 @@ class DebouncedUpdate(Harness):
     def env(self, **extra):
         return super().env(STUB_BOUND=f"{self.project}:{self.board}", **extra)
 
-    def tearDown(self):
-        # No detached worker may outlive the test.
-        for name in os.listdir(self.state) if os.path.isdir(self.state) else []:
-            for lock in ("debounce.lock", "lock"):
-                path = os.path.join(self.state, name, lock)
-                if os.path.exists(path):
-                    self.assertTrue(self.wait_for(lambda: not self.held(path), 15), path)
-        super().tearDown()
-
     def checkout(self, path, git_file=False):
         os.makedirs(path)
         if git_file:  # a worktree: `.git` is a file
@@ -537,14 +570,6 @@ class DebouncedUpdate(Harness):
             return ""
         with open(path) as handle:
             return handle.read()
-
-    def held(self, path):
-        with open(path, "a") as handle:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                return True
-            return False
 
     def runs(self, checkout=None):
         """The number of runs of the fake kairos (in checkout)."""

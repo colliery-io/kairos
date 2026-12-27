@@ -202,6 +202,30 @@ async fn a_template_slug_that_breaks_the_rule_gives_a_warning() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(is_the_warning(&warnings[0], "Not A Slug"), "{warnings:?}");
 
+    // A write that fails has no warning: the slug is taken.
+    let (status, answer, warnings) = rest(
+        &base,
+        &svc_token,
+        post.clone(),
+        "/api/templates",
+        Some(json!({"name": "Old again", "slug": "Not A Slug"})),
+    )
+    .await;
+    assert_eq!(status, 422, "{answer}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    // The form of a UUID breaks the rule too.
+    let (status, answer, warnings) = rest(
+        &base,
+        &svc_token,
+        post.clone(),
+        "/api/templates",
+        Some(json!({"name": "Id", "slug": "abcdef12-0000-7000-8000-000000000003"})),
+    )
+    .await;
+    assert_eq!(status, 201, "{answer}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+
     // 2. A correct slug has no warning.
     let (status, good, warnings) = rest(
         &base,
@@ -261,4 +285,13 @@ async fn a_template_slug_that_breaks_the_rule_gives_a_warning() {
         .await;
     assert!(!error, "{text}");
     assert!(!text.contains("Warning: "), "{text}");
+    let (text, error) = mcp
+        .call(
+            "save_template",
+            json!({"template": "agent-slug", "slug": "Agent 2"}),
+        )
+        .await;
+    assert!(!error, "{text}");
+    assert!(text.contains("Warning: "), "{text}");
+    assert!(is_the_warning(&text, "Agent 2"), "{text}");
 }

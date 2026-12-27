@@ -88,7 +88,9 @@ pub enum TemplatesCommand {
         /// The name
         #[arg(long)]
         name: String,
-        /// The slug
+        /// The slug. It must match ^[a-z][a-z0-9_-]{1,62}$, and it cannot have the
+        /// form of a UUID. A different slug gives a warning, and 0.30.0
+        /// refuses it
         #[arg(long)]
         slug: String,
         /// The markdown content of a new item of the template
@@ -119,7 +121,9 @@ pub enum TemplatesCommand {
         /// The new name
         #[arg(long)]
         name: Option<String>,
-        /// The new slug
+        /// The new slug. It must match ^[a-z][a-z0-9_-]{1,62}$, and it cannot have the
+        /// form of a UUID. A different slug gives a warning, and 0.30.0
+        /// refuses it
         #[arg(long)]
         slug: Option<String>,
         /// The new content

@@ -297,3 +297,109 @@ fn write_docs_takes_the_place_of_the_two_capabilities() {
     )));
     assert!(back.contains(&("neither".to_string(), Some("manage_tasks".to_string()))));
 }
+
+/// Run the statements of a migration and give the text of each NOTICE.
+async fn notices(url: &str, sql: &str) -> Vec<String> {
+    use tokio_postgres::{AsyncMessage, NoTls};
+    let (client, mut connection) = tokio_postgres::connect(url, NoTls)
+        .await
+        .expect("a connection");
+    let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+    let reader = tokio::spawn(async move {
+        while let Some(message) = std::future::poll_fn(|cx| connection.poll_message(cx)).await {
+            if let AsyncMessage::Notice(notice) = message.expect("a message") {
+                let _ = send.send(notice.message().to_string());
+            }
+        }
+    });
+    client
+        .batch_execute("SET search_path TO org_acme, public")
+        .await
+        .expect("the tenant");
+    client.batch_execute(sql).await.expect("the migration");
+    drop(client);
+    reader.await.expect("the reader");
+    let mut texts = Vec::new();
+    while let Some(text) = receive.recv().await {
+        texts.push(text);
+    }
+    texts
+}
+
+/// The operator gets a line for each deleted grant, and the line says when
+/// the person has no other grant on a strategy or an initiative board: such
+/// a person was a member of the board through that grant.
+#[tokio::test]
+async fn the_migration_names_each_deleted_grant() {
+    let (mut conn, _guard) = tenant("kairos_write_docs_notice_t0893_test");
+    conn.batch_execute(
+        "INSERT INTO public.users (external_id, user_name, email, display_name) VALUES \
+            ('n-robin', 'n-robin', 'n-robin@example.test', 'Robin'), \
+            ('n-sam', 'n-sam', 'n-sam@example.test', 'Sam'); \
+         DELETE FROM board_member_capabilities; \
+         INSERT INTO board_member_capabilities (board_id, user_id, capability, granted_by) \
+         SELECT b.id, u.id, v.capability, u.id \
+           FROM (VALUES ('strategy', 'n-robin', 'manage_documents'), \
+                        ('strategy', 'n-robin', 'manage_adrs'), \
+                        ('strategy', 'n-sam', 'manage_documents'), \
+                        ('strategy', 'n-sam', 'member'), \
+                        ('initiatives', 'n-sam', 'manage_documents'), \
+                        ('adrs', 'n-sam', 'manage_adrs')) AS v (board, person, capability) \
+           JOIN boards b ON b.slug = v.board \
+           JOIN public.users u ON u.external_id = v.person;",
+    )
+    .expect("the grants");
+    let read = |conn: &mut PgConnection, sql: &str| -> String {
+        sql_query(sql)
+            .get_result::<NameAndList>(conn)
+            .expect("one value")
+            .name
+    };
+    let id = |conn: &mut PgConnection, person: &str| {
+        read(
+            conn,
+            &format!(
+                "SELECT id::text AS name, NULL::text AS list FROM public.users \
+                  WHERE external_id = '{person}'"
+            ),
+        )
+    };
+    let (robin, sam) = (id(&mut conn, "n-robin"), id(&mut conn, "n-sam"));
+    let database = read(
+        &mut conn,
+        "SELECT current_database()::text AS name, NULL::text AS list",
+    );
+    let admin_url =
+        std::env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_string());
+    let (base, _) = admin_url.rsplit_once('/').expect("a database in the URL");
+    let url = format!("{base}/{database}");
+
+    let line = |capability: &str, board: &str, user: &str| {
+        format!(
+            "KAIROS-T-0893: deleted the grant {capability} on the board {board} of the user {user}."
+        )
+    };
+    let only = |line: String, level: &str| {
+        format!(
+            "{line} ONLY GRANT: this user has no other grant on this {level} board, and cannot \
+             own its items now."
+        )
+    };
+    let mut expected = vec![
+        line("manage_adrs", "adrs", &sam),
+        only(line("manage_documents", "initiatives", &sam), "initiative"),
+        only(line("manage_adrs", "strategy", &robin), "strategy"),
+        only(line("manage_documents", "strategy", &robin), "strategy"),
+        line("manage_documents", "strategy", &sam),
+        "KAIROS-T-0893: deleted 5 board grant(s) of manage_documents and manage_adrs".to_string(),
+    ];
+    expected.sort();
+    let mut said = notices(&url, CAPABILITY_UP).await;
+    said.sort();
+    assert_eq!(said, expected);
+    // Re-runnable: a second run has nothing to name.
+    assert_eq!(
+        notices(&url, CAPABILITY_UP).await,
+        ["KAIROS-T-0893: deleted 0 board grant(s) of manage_documents and manage_adrs"]
+    );
+}

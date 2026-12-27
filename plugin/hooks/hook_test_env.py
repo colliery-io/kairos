@@ -15,7 +15,10 @@ import atexit
 import json
 import os
 import shutil
+import signal
+import subprocess
 import tempfile
+import time
 
 SESSION_VARS = ("CLAUDE_PROJECT_DIR", "CLAUDE_ENV_FILE", "CLAUDE_PLUGIN_ROOT")
 MARK = "KAIROS_HOOK_TEST_HOME"
@@ -41,6 +44,53 @@ def clean():
     os.environ.setdefault("GIT_COMMITTER_NAME", "Robin")
     os.environ.setdefault("GIT_COMMITTER_EMAIL", "robin@example.test")
     os.environ[MARK] = home
+
+
+def processes_of(folder):
+    """The processes that name the temp folder of a test, each as its id
+    and its command line. A detached worker of a hook has its checkout as an argument, so
+    its command line names the folder from its first moment."""
+    # The name and not the path: macOS gives /var and /private/var.
+    name = os.path.basename(os.path.normpath(folder))
+    listing = subprocess.run(
+        ["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, check=True
+    )
+    return [
+        (int(pid), command)
+        for pid, _, command in (
+            line.strip().partition(" ") for line in listing.stdout.splitlines()
+        )
+        if name in command
+    ]
+
+
+def wait_for_processes(folder, seconds=20):
+    """Wait until no process names the temp folder of a test
+    (KAIROS-T-0885). A worker that outlives its test writes a file while
+    the folder is removed, and the removal fails. Gives the processes that
+    are left after `seconds`: none, when all is well."""
+    deadline = time.monotonic() + seconds
+    left = processes_of(folder)
+    while left and time.monotonic() < deadline:
+        time.sleep(0.05)
+        left = processes_of(folder)
+    return left
+
+
+def end_processes(folder, seconds=20):
+    """Wait as `wait_for_processes` does, then stop each process that is
+    left, so that the folder can be removed. Gives the stopped ones."""
+    left = running = wait_for_processes(folder, seconds)
+    deadline = time.monotonic() + 5
+    # Again until none is left: a worker can start a child after the listing.
+    while running and time.monotonic() < deadline:
+        for pid, _ in running:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        running = wait_for_processes(folder, 0.1)
+    return left
 
 
 # The hooks read the wiring of a folder from `kairos config show --json`

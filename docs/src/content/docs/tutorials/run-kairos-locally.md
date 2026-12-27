@@ -112,22 +112,23 @@ Open <http://localhost:41080>. You will be sent to Dex to sign in. Use:
 - **Email**: `alice@kairos.test`
 - **Password**: `alice-password`
 
-Dex will hand you back to Kairos, and you will land on the boards overview.
-You should see five boards: Strategy, Initiatives, Architecture Decisions, and
-two delivery boards — Platform Delivery and Web Delivery.
+Dex will hand you back to Kairos, and you will land on **For me**: the work of
+alice. Open **All teams** in the list on the left. You should see five tiles:
+Strategy, Initiatives, Architecture Decisions, and the two teams Platform and
+Web.
 
-![The Kairos boards overview, listing five boards grouped by flight level:
-Strategy, Initiatives, Delivery (Platform Delivery and Web Delivery, each under
-its owning team), and Decisions (Architecture
+![The Kairos page All teams, with five tiles in four groups: Strategy,
+Initiatives, Teams (Platform with its board Platform Delivery, and Web with
+its board Web Delivery), and Decisions (Architecture
 Decisions).](../../../assets/images/boards-overview.png)
 
-Notice they are grouped by level, and that only the delivery boards sit under a
-team name. Open **Platform Delivery** and you will see cards sitting in columns.
+Notice they are grouped by level, and that a delivery board shows as its team.
+Open **Platform** and you will see cards sitting in columns.
 
 ![The Platform Delivery board. Two lanes — Support with three items of unplanned
 intake, and Planned with four of scheduled work — each split across five columns:
-Backlog, Todo, Blocked, Active and Completed. Cards show a short code, a
-repository chip, a task type, and badges such as "blocked by
+Backlog, Todo, Blocked, Active and Completed. Cards show a title, a short
+code, a repository, and badges such as "blocked by
 1".](../../../assets/images/platform-delivery-board.png)
 
 Two things that are easy to miss. The board is split into **lanes** — Support

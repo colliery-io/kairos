@@ -136,7 +136,10 @@ journey(
       code = ((await created.locator('.kairos-card__code').getAttribute('data-copy')) ?? '').trim();
       const api = await alice.api();
       ledger.add({ kind: 'task', label: code, delete: async () => { await api.delete(`/api/tasks/${code}`); } });
-      await expect(created.locator(`.kairos-card__repo[data-repo="${team.repoSlug}"]`)).toBeVisible();
+      // A card names its repository only on a board with tasks of more than
+      // one repository, and this board has one. The task has the link.
+      expect((await api.task(code)).repository?.slug).toBe(team.repoSlug);
+      await expect(created.locator('.kairos-card__repo')).toHaveCount(0);
       await dragCard(page, code, 'Todo');
       return { short_code: code, repository: team.repoSlug, column: 'Todo' };
     });

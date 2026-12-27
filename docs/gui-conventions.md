@@ -118,7 +118,11 @@ Each page obeys these rules:
 - **One name, one place.** The name of a team opens the page of the
   team, from each place.
 - **Text does not explain a control.** A page has at most one line
-  below its title. A control that needs a sentence gets a better label.
+  below its title. A panel has no caption. A control that needs a sentence
+  gets a better label. A fact that a person needs goes to "About" or to a
+  confirmation.
+- **A delete asks.** The dialog says what goes with the thing, and when
+  Kairos refuses. The same rule is for an action that takes a right away.
 
 ### The look: Signal (KAIROS-A-0092)
 

@@ -16,8 +16,8 @@ hits come back **marked**.
 ![The Kairos search page with "Include work that has been put away" switched
 on and a text query of "invoice". The results show one initiative and two
 tasks. The task PLATFORM-T-0004 is live. The task PLATFORM-T-0007 has a gold "put away"
-badge and a gold left edge. The caption of the Tasks group reads "2 on this
-page · 1 put away".](../../../assets/images/search-put-away-results.png)
+badge and a gold left edge. The first line of the Tasks group reads "2 on
+this page · 1 put away".](../../../assets/images/search-put-away-results.png)
 
 ## Search for it
 

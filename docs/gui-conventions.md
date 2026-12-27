@@ -118,7 +118,11 @@ Each page obeys these rules:
 - **One name, one place.** The name of a team opens the page of the
   team, from each place.
 - **Text does not explain a control.** A page has at most one line
-  below its title. A control that needs a sentence gets a better label.
+  below its title. A panel has no caption. A control that needs a sentence
+  gets a better label. A fact that a person needs goes to "About" or to a
+  confirmation.
+- **A delete asks.** The dialog says what goes with the thing, and when
+  Kairos refuses. The same rule is for an action that takes a right away.
 
 ### The look: Signal (KAIROS-A-0092)
 
@@ -442,6 +446,9 @@ Use these components. Do not make a second one for the same job.
   actions are in its "More" menu, and a delete asks first. A closed entry
   reads nothing. An entry with a page of its own is an `AdminLinkRow`: a
   click opens that page. `About` holds the rules of the fields of a form.
+  `FormToggle` is the "New …" button of the header, and `Composer` is the form
+  that it opens. An empty list of an admin page is one line of text, not an
+  `Empty`: it does not need the space.
 - **The graph of an item** (`pages/search/graph.rs`) is a tab of the item
   page. The page keeps the header, the tabs and the drafts when the tab
   changes. A link to it is `item::graph_href`.

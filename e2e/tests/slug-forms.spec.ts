@@ -139,7 +139,8 @@ test('slug forms: each form gives the rule and shows the refusal below the field
   });
 
   await test.step('delivery streams: the create form and the editor of a row', async () => {
-    await openAdmin(page, '/admin/streams', 'Create delivery stream');
+    await openAdmin(page, '/admin/streams', 'All streams');
+    await page.getByRole('button', { name: 'New stream', exact: true }).click();
     const form = panel(page, 'Create delivery stream');
     await expect(form.getByTestId('slug-rule')).toHaveText(SLUG_RULE);
     await field(form, 'Name').locator('input').fill('Check out');

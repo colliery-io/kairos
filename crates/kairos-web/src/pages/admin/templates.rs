@@ -14,7 +14,7 @@ use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{AdminRow, NoMatch, RowFilter, RowList};
+use super::row_list::{AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::use_auth;
 
@@ -166,14 +166,11 @@ pub fn AdminTemplatesPage() -> impl IntoView {
     view! {
         <PageHeader title="Templates" sub="The first content and the metadata fields of a \
                                            new document." right=Box::new(move || view! {
-            <Button variant="default" size="xs"
-                on_click=Callback::new(move |()| creating.update(|open| *open = !*open))>
-                {move || if creating.get() { "Close the form" } else { "New template" }}
-            </Button>
+            <FormToggle open=creating new="New template"/>
         }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <div style:display=move || if creating.get() { "" } else { "none" }>
+            <Composer open=creating>
             <Panel title="Create template">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
@@ -187,7 +184,7 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                     </Group>
                 </Stack>
             </Panel>
-            </div>
+            </Composer>
             <Panel title="All templates">
                 <RowFilter list label="Find a template by its name"/>
                 {move || match templates.get() {

@@ -17,7 +17,7 @@ use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{About, AdminRow, NoMatch, RowFilter, RowList};
+use super::row_list::{About, AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{
     BOARD_FORM_FIELDS, MutationNotice, MutationOutcome, PREFIX_HINT, SLUG_FIELD, SLUG_HINT,
     is_form_refusal, refusal_for, run_form_mutation, run_mutation,
@@ -110,10 +110,7 @@ pub fn AdminTeamsPage() -> impl IntoView {
 
     view! {
         <PageHeader title="Teams" sub="Each team has a delivery board." right=Box::new(move || view! {
-            <Button variant="default" size="xs"
-                on_click=Callback::new(move |()| creating.update(|open| *open = !*open))>
-                {move || if creating.get() { "Close the form" } else { "New team" }}
-            </Button>
+            <FormToggle open=creating new="New team"/>
         }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
@@ -141,10 +138,8 @@ pub fn AdminTeamsPage() -> impl IntoView {
                     </Stack>
                 </Alert>
             })}
-            <div style:display=move || if creating.get() { "" } else { "none" }>
-            <Panel title="Create team"
-                caption="Kairos also makes the delivery board of the team, from the \
-                         system defaults.">
+            <Composer open=creating>
+            <Panel title="Create team">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
                         <TextInput label="Name" value=name placeholder="e.g. Payments"/>
@@ -160,13 +155,17 @@ pub fn AdminTeamsPage() -> impl IntoView {
                     <About>
                         <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
                         <Text dimmed=true size="xs" attr:data-testid="prefix-rule">{PREFIX_HINT}</Text>
+                        <Text dimmed=true size="xs">
+                            "Kairos also makes the delivery board of the team, from the \
+                             system defaults."
+                        </Text>
                     </About>
                     <Group>
                         <Button on_click=Callback::new(on_create)>"Create team"</Button>
                     </Group>
                 </Stack>
             </Panel>
-            </div>
+            </Composer>
             <Panel title="All teams">
                 <RowFilter list label="Find a team by its name or its type"/>
                 {move || match teams.get() {

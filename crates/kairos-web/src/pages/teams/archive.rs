@@ -66,8 +66,11 @@ pub(crate) fn ArchivePanel(
         });
     };
     view! {
-        <Panel title="Archived" caption="archived pages and folders — a folder takes what is in it">
+        <Panel title="Archived">
             <Stack gap="xs">
+                <Text dimmed=true size="xs">
+                    "The restore of a folder brings back what was archived with it."
+                </Text>
                 {move || error.get().map(|message| view! {
                     <Alert title="Restore failed" color=token::BAD>
                         <Text size="sm" dimmed=true>{message}</Text>
@@ -148,7 +151,7 @@ pub(crate) fn HistoryPanel(team_id: String, page_id: String) -> impl IntoView {
         }
     });
     view! {
-        <Panel title="History" caption="each saved version, newest first">
+        <Panel title="History">
             {move || if !open.get() {
                 view! {
                     <Button variant="default" size="xs" on_click=Callback::new(move |_| open.set(true))>

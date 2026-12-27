@@ -191,6 +191,7 @@ test('the Agent keys page makes a key, rotates it and revokes it', async ({ page
   await page.waitForURL(/\/agent-keys/);
 
   await test.step('make a key: the secret shows once', async () => {
+    await page.getByRole('button', { name: 'New key', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
     await page.getByRole('button', { name: 'Make key', exact: true }).click();
     await expect(page.getByText(`The key ${name}`)).toBeVisible();
@@ -213,6 +214,13 @@ test('the Agent keys page makes a key, rotates it and revokes it', async ({ page
   await test.step('revoke the new key: it stays in the list, marked', async () => {
     await expect(row).toHaveCount(1);
     await row.getByRole('button', { name: 'Revoke', exact: true }).click();
+    // KAIROS-T-0868: a revoke asks first.
+    const dialog = page.getByRole('dialog', { name: `Revoke the key ${name}?` });
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toHaveCount(1);
+    await row.getByRole('button', { name: 'Revoke', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Revoke', exact: true }).click();
     await expect(page.getByText(`Kairos revoked the key ${name}.`)).toBeVisible();
     const token = await mintToken();
     const res = await fetch(`${GUI}/api/me/agent-keys`, {

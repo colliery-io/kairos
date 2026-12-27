@@ -94,7 +94,7 @@ test('the State panel shows the live state of a task', async ({ page }) => {
       await expect(link).toHaveAttribute('target', '_blank');
       // Who wrote it, and the day (UTC).
       await expect(
-        page.locator('.cl-panel', { has: panel }).last().locator('.cl-panel__caption'),
+        panel.locator('[data-testid="state-writer"]'),
       ).toHaveText(/^updated \d{4}-\d{2}-\d{2} by alice$/);
     });
 

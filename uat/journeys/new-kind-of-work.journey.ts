@@ -43,6 +43,7 @@ journey(
     await step(alice, 'defines the field every support request will need', async () => {
       const page = await alice.gui();
       await page.goto('/admin/metadata');
+      await page.getByRole('button', { name: 'New definition', exact: true }).click();
       const form = panel(page, 'Create definition');
       await field(form, page, 'Name').locator('input').fill('UAT Severity');
       await field(form, page, 'Slug').locator('input').fill(fieldSlug);
@@ -193,6 +194,7 @@ journey(
       await page.goto('/admin/metadata');
       const row = page.locator('.cl-stack', { has: page.getByText(fieldSlug, { exact: true }) }).last();
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
       // Refused, and the refusal is the feature: a field cannot be retired
       // out from under the work that already carries it.
       const alert = page.locator('.cl-alert[role="alert"]');

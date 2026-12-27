@@ -202,7 +202,7 @@ fn TemplateForm(
                         "Create document"
                     </Button>
                     <Text size="xs" dimmed=true>
-                        "Starter content is copied in; declared fields are stamped as metadata (defaults applied)."
+                        "The document starts with the content of the template, and with the default of each declared field."
                     </Text>
                 </div>
                 <div class="kairos-template-form__preview">
@@ -213,11 +213,9 @@ fn TemplateForm(
                             let content_html = markdown::to_html(&template.content);
                             let fields = template.metadata;
                             view! {
-                                <Panel title="Declared fields" caption=template.name>
-                                    {if fields.is_empty() {
-                                        view! { <Empty message="This template declares no metadata fields."/> }.into_any()
-                                    } else {
-                                        fields.into_iter().map(|field| view! {
+                                {(!fields.is_empty()).then(|| view! {
+                                    <Panel title="Declared fields">
+                                        {fields.into_iter().map(|field| view! {
                                             <Group gap="sm" justify="between">
                                                 <Text size="sm">{field.name}</Text>
                                                 <Group gap="sm">
@@ -230,10 +228,10 @@ fn TemplateForm(
                                                     <Pill color=token::VIOLET>{field.field_type}</Pill>
                                                 </Group>
                                             </Group>
-                                        }).collect_view().into_any()
-                                    }}
-                                </Panel>
-                                <Panel title="Content preview" caption="starter markdown">
+                                        }).collect_view()}
+                                    </Panel>
+                                })}
+                                <Panel title="Content preview">
                                     <div
                                         class="kairos-markdown kairos-markdown--preview"
                                         inner_html=content_html

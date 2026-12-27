@@ -6,12 +6,13 @@
 //! field `Slug`.
 
 use aurora_dark::components::{
-    Button, Code, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel, Select, Stack,
-    Text, TextInput,
+    Button, Code, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
+    Select, Stack, Text, TextInput,
 };
 use leptos::prelude::*;
 
 use super::api;
+use super::row_list::{About, Composer, FormToggle};
 use super::{
     MutationNotice, MutationOutcome, SLUG_FIELD, SLUG_HINT, refusal_for, run_form_mutation,
     run_mutation,
@@ -61,26 +62,30 @@ pub fn AdminStreamsPage() -> impl IntoView {
         );
     };
 
+    let creating = RwSignal::new(false);
+    // What "Delete" asks about: the id and the name.
+    let deleting = RwSignal::new((String::new(), String::new()));
+    let delete_open = RwSignal::new(false);
+    let on_delete = move |()| {
+        let (id, name) = deleting.get_untracked();
+        delete_open.set(false);
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("Kairos deleted the stream \"{name}\"."),
+            async move { api::delete_stream(auth, &id).await.map(|_| ()) },
+        );
+    };
+
     view! {
-        <PageHeader title="Delivery streams" sub="The delivery streams, and the teams of \
-                                                  each stream."/>
+        <PageHeader title="Delivery streams" sub="The delivery streams, and the teams of each stream."
+            right=Box::new(move || view! {
+                <FormToggle open=creating new="New stream"/>
+            }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <Panel title="All streams" caption="Open a stream to manage its teams.">
-                {move || match streams.get() {
-                    None => view! { <Loading/> }.into_any(),
-                    Some(Err(error)) => view! {
-                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
-                    }.into_any(),
-                    Some(Ok(items)) if items.is_empty() => view! {
-                        <Empty message="The organization has no delivery streams. Make \
-                                        one below."/>
-                    }.into_any(),
-                    Some(Ok(items)) => items.into_iter().map(|stream| {
-                        view! { <StreamRow stream busy outcome reload expanded/> }
-                    }).collect_view().into_any(),
-                }}
-            </Panel>
+            <Composer open=creating>
             <Panel title="Create delivery stream">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
@@ -89,13 +94,41 @@ pub fn AdminStreamsPage() -> impl IntoView {
                                 error=refusal_for(refused, "slug")/>
                         <TextInput label="Description (optional)" value=description/>
                     </Group>
-                    <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                    <About>
+                        <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                    </About>
                     <Group>
                         <Button on_click=Callback::new(on_create)>"Create stream"</Button>
                     </Group>
                 </Stack>
             </Panel>
+            </Composer>
+            <Panel title="All streams">
+                {move || match streams.get() {
+                    None => view! { <Loading/> }.into_any(),
+                    Some(Err(error)) => view! {
+                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
+                    }.into_any(),
+                    Some(Ok(items)) if items.is_empty() => view! {
+                        <Empty message="The organization has no delivery streams. Select New stream to make one."/>
+                    }.into_any(),
+                    Some(Ok(items)) => items.into_iter().map(|stream| {
+                        view! { <StreamRow stream busy outcome reload expanded deleting delete_open/> }
+                    }).collect_view().into_any(),
+                }}
+            </Panel>
         </Stack>
+        <ConfirmDialog
+            open=delete_open
+            title=Signal::derive(move || format!("Delete the stream {}?", deleting.get().1))
+            confirm_label="Delete"
+            busy=busy
+            on_confirm=Callback::new(on_delete)
+        >
+            <Text size="sm">
+                "The teams of the stream stay. Only the stream goes."
+            </Text>
+        </ConfirmDialog>
     }
 }
 
@@ -107,6 +140,8 @@ fn StreamRow(
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
     expanded: RwSignal<Option<String>>,
+    deleting: RwSignal<(String, String)>,
+    delete_open: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = use_auth();
     let stream_id = StoredValue::new(stream.id.clone());
@@ -143,15 +178,8 @@ fn StreamRow(
         );
     };
     let on_delete = move |_| {
-        let id = stream_id.get_value();
-        let deleted_name = deleted_name.clone();
-        run_mutation(
-            busy,
-            outcome,
-            reload,
-            format!("Kairos deleted the stream \"{deleted_name}\"."),
-            async move { api::delete_stream(auth, &id).await.map(|_| ()) },
-        );
+        deleting.set((stream_id.get_value(), deleted_name.clone()));
+        delete_open.set(true);
     };
     let toggle_teams = move |_| {
         let id = stream_id.get_value();
@@ -197,7 +225,9 @@ fn StreamRow(
                         <TextInput label="Description" value=edit_description/>
                         <Button size="xs" on_click=Callback::new(on_save)>"Save"</Button>
                     </Group>
-                    <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                    <About>
+                        <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                    </About>
                 </Stack>
             </Show>
             <Show when=is_expanded>
@@ -265,7 +295,7 @@ fn StreamTeamsPanel(
                     <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                 }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
-                    <Empty message="This stream has no teams. Add one below."/>
+                    <Text size="sm">"This stream has no teams. Add one below."</Text>
                 }.into_any(),
                 Some(Ok(list)) => list.into_iter().map(|team| {
                     let team_id = StoredValue::new(team.id);

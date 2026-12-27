@@ -58,7 +58,7 @@ mod member_grants;
 mod members;
 mod metadata;
 mod repositories;
-mod row_list;
+pub(crate) mod row_list;
 mod service_accounts;
 mod streams;
 mod teams;
@@ -115,7 +115,7 @@ pub fn AdminPage() -> impl IntoView {
 fn NotAdminGate(role: String) -> impl IntoView {
     view! {
         <PageHeader title="Admin" sub="organization administration"/>
-        <Panel title="Admin access required" caption="You do not have access.">
+        <Panel title="Admin access required">
             <Stack gap="sm">
                 <Text>
                     "To administer the organization, you must have the role "<b>"admin"</b>

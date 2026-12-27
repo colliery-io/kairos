@@ -257,7 +257,7 @@ pub(super) fn NotesPanel(
     };
 
     view! {
-        <Panel title="Notes" caption="the oldest note first">
+        <Panel title="Notes">
             <Stack gap="sm">
                 {move || notes.with(Vec::is_empty).then(|| view! {
                     <Text size="sm" dimmed=true>"This item has no notes."</Text>

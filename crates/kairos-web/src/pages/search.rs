@@ -893,7 +893,8 @@ fn ResultGroup(
             })
             .collect_view();
         view! {
-            <Panel title=title caption=caption>
+            <Panel title=title>
+                <Text size="xs" dimmed=true attr:data-testid="search-count">{caption}</Text>
                 <ul class="kairos-hits">{rows}</ul>
             </Panel>
         }

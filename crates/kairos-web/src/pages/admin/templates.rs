@@ -14,7 +14,7 @@ use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{AdminRow, FormToggle, NoMatch, RowFilter, RowList};
+use super::row_list::{AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::use_auth;
 
@@ -170,7 +170,7 @@ pub fn AdminTemplatesPage() -> impl IntoView {
         }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <div style:display=move || if creating.get() { "" } else { "none" }>
+            <Composer open=creating>
             <Panel title="Create template">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
@@ -184,7 +184,7 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                     </Group>
                 </Stack>
             </Panel>
-            </div>
+            </Composer>
             <Panel title="All templates">
                 <RowFilter list label="Find a template by its name"/>
                 {move || match templates.get() {

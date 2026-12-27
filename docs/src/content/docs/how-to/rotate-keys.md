@@ -56,7 +56,8 @@ This occurs when an admin removes the person, and on a SCIM deprovision.
 A new key expires after 90 days (the setting `KAIROS_API_KEY_TTL_DAYS`). To set
 a different date, send `expires_at` (the CLI option `--expires-at`). To make a
 key with no expiry, send `no_expiry: true`. In the CLI, that is the flag
-`--no-expiry`. On the Agent keys page, it is the switch **No expiry**.
+`--no-expiry`. On the Agent keys page, click **New key**: it is the
+switch **No expiry**.
 
 Kairos tells you before a key expires. When a key expires in 7 days or less,
 Kairos sends the notification `key_expiring`. The person of an agent key gets

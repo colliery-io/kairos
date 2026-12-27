@@ -405,6 +405,10 @@ pub fn AgentKeysPage() -> impl IntoView {
                     <Text dimmed=true size="xs">
                         "Kairos keeps the start of each key only. A revoked key stays in the list."
                     </Text>
+                    <Text dimmed=true size="xs">
+                        "Rotate makes a new key. The old one stops after the grace time of this \
+                         server: 1 day unless the operator changed it."
+                    </Text>
                 </About>
             </Panel>
         </Stack>

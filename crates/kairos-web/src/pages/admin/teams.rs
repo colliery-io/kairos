@@ -17,7 +17,7 @@ use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{About, AdminRow, FormToggle, NoMatch, RowFilter, RowList};
+use super::row_list::{About, AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{
     BOARD_FORM_FIELDS, MutationNotice, MutationOutcome, PREFIX_HINT, SLUG_FIELD, SLUG_HINT,
     is_form_refusal, refusal_for, run_form_mutation, run_mutation,
@@ -138,7 +138,7 @@ pub fn AdminTeamsPage() -> impl IntoView {
                     </Stack>
                 </Alert>
             })}
-            <div style:display=move || if creating.get() { "" } else { "none" }>
+            <Composer open=creating>
             <Panel title="Create team">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
@@ -165,7 +165,7 @@ pub fn AdminTeamsPage() -> impl IntoView {
                     </Group>
                 </Stack>
             </Panel>
-            </div>
+            </Composer>
             <Panel title="All teams">
                 <RowFilter list label="Find a team by its name or its type"/>
                 {move || match teams.get() {

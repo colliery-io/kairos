@@ -290,6 +290,10 @@ pub fn ServiceAccountsPanel(reload: RwSignal<u32>) -> impl IntoView {
                             "A service account is an identity for a machine, not for a person. \
                              Its keys act as the service account. Give each machine its own key."
                         </Text>
+                        <Text dimmed=true size="xs">
+                            "Rotate makes a new key. The old one stops after the grace time of \
+                             this server: 1 day unless the operator changed it."
+                        </Text>
                     </About>
                 </Composer>
                 {move || match accounts.get() {

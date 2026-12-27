@@ -60,6 +60,26 @@ pub fn AdminMembersPage() -> impl IntoView {
     };
 
     let adding = RwSignal::new(false);
+    let set_role = move |(user_id, email): (String, String), role: &'static str| {
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("The role of {email} is {role}."),
+            async move {
+                api::set_org_member_role(auth, &user_id, role)
+                    .await
+                    .map(|_| ())
+            },
+        );
+    };
+    // What "Make member" asks about: the id and the name.
+    let demoting = RwSignal::new((String::new(), String::new()));
+    let demote_open = RwSignal::new(false);
+    let on_demote = move |()| {
+        demote_open.set(false);
+        set_role(demoting.get_untracked(), "member");
+    };
     // What "Remove" asks about: the id and the name.
     let deleting = RwSignal::new((String::new(), String::new()));
     let delete_open = RwSignal::new(false);
@@ -120,19 +140,16 @@ pub fn AdminMembersPage() -> impl IntoView {
                         let email = member.email.clone();
                         let toggled_email = email.clone();
                         let removed_email = email.clone();
+                        // A new admin needs no question. To take the role away
+                        // can close the admin pages for the person who clicks.
                         let on_toggle_role = move |_| {
-                            let user_id = user_id.get_value();
-                            let new_role = if is_admin { "member" } else { "admin" };
-                            let toggled_email = toggled_email.clone();
-                            run_mutation(
-                                busy, outcome, reload,
-                                format!("The role of {toggled_email} is {new_role}."),
-                                async move {
-                                    api::set_org_member_role(auth, &user_id, new_role)
-                                        .await
-                                        .map(|_| ())
-                                },
-                            );
+                            let person = (user_id.get_value(), toggled_email.clone());
+                            if is_admin {
+                                demoting.set(person);
+                                demote_open.set(true);
+                            } else {
+                                set_role(person, "admin");
+                            }
                         };
                         let on_remove = move |_| {
                             deleting.set((user_id.get_value(), removed_email.clone()));
@@ -178,6 +195,18 @@ pub fn AdminMembersPage() -> impl IntoView {
             </Show>
         </Stack>
         <ConfirmDialog
+            open=demote_open
+            title=Signal::derive(move || format!("Make {} a member?", demoting.get().1))
+            confirm_label="Make member"
+            busy=busy
+            on_confirm=Callback::new(on_demote)
+        >
+            <Text size="sm">
+                "The person is not an admin of the organization after this. An organization \
+                 must have one admin or more."
+            </Text>
+        </ConfirmDialog>
+        <ConfirmDialog
             open=delete_open
             title=Signal::derive(move || format!("Remove {}?", deleting.get().1))
             confirm_label="Remove"
@@ -187,8 +216,9 @@ pub fn AdminMembersPage() -> impl IntoView {
             <Text size="sm">
                 "The person has no access to the organization after this. Kairos revokes each \
                  agent key of the person. The strategies and the initiatives of the person \
-                 have no owner, and the claims of the person end. Kairos does not remove \
-                 the last admin."
+                 have no owner, and the claims of the person end. The teams and the grants of \
+                 the person stay: they apply again if you add the person again. Kairos does \
+                 not remove the last admin."
             </Text>
         </ConfirmDialog>
     }

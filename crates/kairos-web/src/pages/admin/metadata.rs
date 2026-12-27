@@ -170,7 +170,8 @@ pub fn AdminMetadataPage() -> impl IntoView {
             on_confirm=Callback::new(on_delete)
         >
             <Text size="sm">
-                "Kairos refuses the delete while an item or a template uses the field."
+                "You cannot undo the delete. Kairos refuses it while an item or a template uses \
+                 the field."
             </Text>
         </ConfirmDialog>
     }

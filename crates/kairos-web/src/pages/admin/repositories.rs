@@ -39,7 +39,7 @@ use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{About, AdminRow, FormToggle, NoMatch, RowFilter, RowList};
+use super::row_list::{About, AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{
     MutationNotice, MutationOutcome, REPOSITORY_SLUG_HINT, refusal_for, run_form_mutation,
     run_mutation,
@@ -355,7 +355,7 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
                     </Stack>
                 </Panel>
             })}
-            <div style:display=move || if registering.get() { "" } else { "none" }>
+            <Composer open=registering>
                 <Panel title="Register repository">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
@@ -404,7 +404,7 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
                     </Group>
                 </Stack>
                 </Panel>
-            </div>
+            </Composer>
             <Panel title="All repositories">
                 <RowFilter list label="Find a repository by its name or its team"/>
                 {move || match repos.get() {

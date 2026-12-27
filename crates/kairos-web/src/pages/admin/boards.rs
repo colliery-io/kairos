@@ -19,7 +19,7 @@ use super::api;
 use super::board_columns::{ColumnsPanel, ColumnsState};
 use super::capabilities::{CapabilityEditor, CapabilityPills, EditorState};
 use super::gating;
-use super::row_list::{About, AdminLinkRow, FormToggle, NoMatch, RowFilter, RowList};
+use super::row_list::{About, AdminLinkRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{
     BOARD_FORM_FIELDS, MutationNotice, MutationOutcome, PREFIX_HINT, SLUG_HINT, refusal_for,
     run_form_mutation, run_mutation,
@@ -234,7 +234,7 @@ pub fn AdminBoardsPage() -> impl IntoView {
             // capability holders configure existing boards but do not create
             // them (KAIROS-T-0052).
             <Show when=move || is_admin()>
-                <div style:display=move || if creating.get() { "" } else { "none" }>
+                <Composer open=creating>
                 <Panel title="Create board">
                     <Stack gap="sm">
                         <Group gap="sm" wrap=true top=true>
@@ -276,7 +276,7 @@ pub fn AdminBoardsPage() -> impl IntoView {
                         </Group>
                     </Stack>
                 </Panel>
-                </div>
+                </Composer>
             </Show>
             <Panel title="All boards">
                 <RowFilter list label="Find a board by its name, its level or its team"/>

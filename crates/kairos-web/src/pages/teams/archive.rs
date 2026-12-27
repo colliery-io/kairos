@@ -68,6 +68,9 @@ pub(crate) fn ArchivePanel(
     view! {
         <Panel title="Archived">
             <Stack gap="xs">
+                <Text dimmed=true size="xs">
+                    "The restore of a folder brings back what was archived with it."
+                </Text>
                 {move || error.get().map(|message| view! {
                     <Alert title="Restore failed" color=token::BAD>
                         <Text size="sm" dimmed=true>{message}</Text>

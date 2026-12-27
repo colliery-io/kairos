@@ -537,7 +537,7 @@ fn TeamsPanel(
                             <Group align="end" gap="sm">
                                 <Select label="Team" option_pairs=options value=chosen
                                     placeholder="Choose a team"/>
-                                <Button on_click=Callback::new(on_add)>"Add to the team"</Button>
+                                <Button variant="default" on_click=Callback::new(on_add)>"Add to the team"</Button>
                             </Group>
                         }.into_any()
                     }

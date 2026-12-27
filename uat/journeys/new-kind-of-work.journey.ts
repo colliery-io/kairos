@@ -109,6 +109,13 @@ journey(
       const back = await cli.run(['templates', 'update', templateId, '--slug', templateSlug]);
       expect(back.code, back.stderr).toBe(0);
       expect(back.stderr).not.toContain('Warning:');
+      // KAIROS-T-0889: the slug of a field has the same rule.
+      const field = await cli.run(['metadata', 'update', fieldSlug, '--slug', `Field ${fieldSlug}`]);
+      expect(field.code, field.stderr).toBe(0);
+      expect(field.stderr).toContain('Warning: The metadata definition slug');
+      const fieldBack = await cli.run(['metadata', 'update', definitionId, '--slug', fieldSlug]);
+      expect(fieldBack.code, fieldBack.stderr).toBe(0);
+      expect(fieldBack.stderr).not.toContain('Warning:');
       return { tried: wrong, warned: true, slug_now: templateSlug };
     });
 

@@ -1610,7 +1610,9 @@ pub struct SaveMetadataDefinitionParams {
     pub definition: Option<String>,
     /// The name. A new definition needs it.
     pub name: Option<String>,
-    /// The slug. A new definition needs it.
+    /// The slug. A new definition needs it. It must match
+    /// ^[a-z][a-z0-9_-]{1,62}$, and it cannot have the form of a UUID. A
+    /// different one gives a warning, and 0.30.0 refuses it.
     pub slug: Option<String>,
     /// The type of a new definition: text | number | date | enum | boolean.
     /// It does not change later.

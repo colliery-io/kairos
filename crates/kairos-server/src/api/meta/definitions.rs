@@ -507,6 +507,7 @@ pub(crate) fn create_definition_in(
     check_option_rules(field_type, &body.enum_options)?;
     check_entity_types(&body.entity_types)?;
     use kairos_db::schema::metadata_definitions as definitions;
+    crate::api::org::note_loose_slug("metadata definition", &body.slug);
     let created = conn
         .transaction::<MetadataDefinition, DieselError, _>(|conn| {
             let created: MetadataDefinition = diesel::insert_into(definitions::table)
@@ -659,6 +660,11 @@ pub(crate) fn update_definition_in(
         && entity_types.is_none()
     {
         return hydrate(conn, existing);
+    }
+    // Only a new slug: a definition with an old one that breaks the rule
+    // can change its other fields with no warning.
+    if let Some(slug) = &changes.slug {
+        crate::api::org::note_loose_slug("metadata definition", slug);
     }
     let updated = conn
         .transaction::<MetadataDefinition, DieselError, _>(|conn| {

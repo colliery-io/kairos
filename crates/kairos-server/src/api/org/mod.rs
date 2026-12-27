@@ -157,29 +157,30 @@ pub fn check_slug_form(kind: &str, slug: &str) -> Result<(), ApiError> {
     .with_details(json!({ "field": "slug" })))
 }
 
-/// The release that refuses a template slug that breaks the rule of the
-/// slugs (KAIROS-T-0884). The server took each text before 0.27.0, so
-/// 0.27, 0.28 and 0.29 take it with a warning (KAIROS-A-0088). Then the
-/// template writes call [`check_slug_form`].
-pub const TEMPLATE_SLUG_REFUSED_IN: &str = "0.30.0";
+/// The release that refuses a slug of a template or of a metadata
+/// definition that breaks the rule of the slugs (KAIROS-T-0884,
+/// KAIROS-T-0889). The server took each text before 0.27.0, so 0.27, 0.28
+/// and 0.29 take it with a warning (KAIROS-A-0088). Then the writes call
+/// [`check_slug_form`].
+pub const LOOSE_SLUG_REFUSED_IN: &str = "0.30.0";
 
-/// The warning for a template slug that breaks the rule, `None` for a
+/// The warning for a slug of a `kind` that breaks the rule, `None` for a
 /// correct one. Pure, host-tested.
-fn template_slug_warning(slug: &str) -> Option<String> {
+fn loose_slug_warning(kind: &str, slug: &str) -> Option<String> {
     (!kairos_core::slug::is_valid_slug(slug)).then(|| {
         format!(
-            "The template slug {slug:?} is not correct. A template slug must match {}, and it \
-             cannot have the form of a UUID. Kairos refuses it from {TEMPLATE_SLUG_REFUSED_IN}. \
+            "The {kind} slug {slug:?} is not correct. A {kind} slug must match {}, and it \
+             cannot have the form of a UUID. Kairos refuses it from {LOOSE_SLUG_REFUSED_IN}. \
              Send a different slug.",
             kairos_core::slug::SLUG_RULE
         )
     })
 }
 
-/// Note a template slug that breaks the rule: the answer of the write has
-/// the warning, on REST and on MCP.
-pub fn note_template_slug(slug: &str) {
-    if let Some(text) = template_slug_warning(slug) {
+/// Note a slug of a `kind` (`template`, `metadata definition`) that breaks
+/// the rule: the answer of the write has the warning, on REST and on MCP.
+pub fn note_loose_slug(kind: &str, slug: &str) {
+    if let Some(text) = loose_slug_warning(kind, slug) {
         crate::claims::note_deprecated(&text, &format!("Warning: {text}"));
     }
 }
@@ -712,26 +713,27 @@ mod vocabulary_tests {
 }
 
 #[cfg(test)]
-mod template_slug_tests {
+mod loose_slug_tests {
     use super::*;
 
-    /// KAIROS-T-0884: the warning gives the rule and the release, and a
-    /// correct slug has none.
+    /// KAIROS-T-0884, KAIROS-T-0889: the warning gives the kind, the rule
+    /// and the release, and a correct slug has none.
     #[test]
-    fn a_template_slug_that_breaks_the_rule_has_a_warning() {
+    fn a_slug_that_breaks_the_rule_has_a_warning() {
         for slug in [
             "Not A Slug",
             "x",
             "9lives",
             "0192b0a0-0000-7000-8000-000000000000",
         ] {
-            let text = template_slug_warning(slug).unwrap_or_else(|| panic!("{slug:?}"));
+            let text = loose_slug_warning("template", slug).unwrap_or_else(|| panic!("{slug:?}"));
+            assert!(text.starts_with("The template slug "), "{text}");
             assert!(text.contains(&format!("{slug:?}")), "{text}");
             assert!(text.contains(kairos_core::slug::SLUG_RULE), "{text}");
-            assert!(text.contains(TEMPLATE_SLUG_REFUSED_IN), "{text}");
+            assert!(text.contains(LOOSE_SLUG_REFUSED_IN), "{text}");
         }
         for template in kairos_db::default_templates::DEFAULT_TEMPLATES {
-            assert_eq!(template_slug_warning(template.slug), None);
+            assert_eq!(loose_slug_warning("template", template.slug), None);
         }
     }
 }

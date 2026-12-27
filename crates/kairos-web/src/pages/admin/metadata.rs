@@ -7,12 +7,13 @@ use aurora_dark::components::{
     Button, Code, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
     Pill, Select, Stack, Text, TextInput,
 };
+use aurora_dark::frame::use_toaster;
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{Composer, FormToggle};
-use super::{MutationNotice, MutationOutcome, run_mutation};
+use super::row_list::{About, Composer, FormToggle};
+use super::{MutationNotice, MutationOutcome, SLUG_HINT, run_mutation, show_warnings};
 use crate::auth::use_auth;
 
 const FIELD_TYPES: [&str; 3] = ["string", "enum", "date"];
@@ -65,6 +66,7 @@ fn EnumOptionsEditor(options: RwSignal<Vec<String>>) -> impl IntoView {
 #[component]
 pub fn AdminMetadataPage() -> impl IntoView {
     let auth = use_auth();
+    let toaster = use_toaster();
     let reload = RwSignal::new(0u32);
     let outcome: RwSignal<MutationOutcome> = RwSignal::new(None);
     let busy = RwSignal::new(false);
@@ -98,9 +100,9 @@ pub fn AdminMetadataPage() -> impl IntoView {
             reload,
             format!("Kairos made the definition \"{n}\" ({t})."),
             async move {
-                api::create_definition(auth, &n, &s, &t, &options)
-                    .await
-                    .map(|_| ())
+                api::create_definition(auth, &n, &s, &t, &options).await?;
+                show_warnings(toaster);
+                Ok(())
             },
         );
     };
@@ -138,6 +140,9 @@ pub fn AdminMetadataPage() -> impl IntoView {
                             options={FIELD_TYPES.iter().map(|t| t.to_string()).collect::<Vec<_>>()}
                             value=field_type/>
                     </Group>
+                    <About>
+                        <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                    </About>
                     <Show when=move || field_type.get() == "enum">
                         <EnumOptionsEditor options=enum_options/>
                     </Show>
@@ -189,6 +194,7 @@ fn DefinitionRow(
     delete_open: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = use_auth();
+    let toaster = use_toaster();
     let definition_id = StoredValue::new(definition.id.clone());
     let is_enum = definition.field_type == "enum";
     let editing = RwSignal::new(false);
@@ -209,9 +215,9 @@ fn DefinitionRow(
             reload,
             format!("Kairos changed the definition \"{n}\"."),
             async move {
-                api::update_definition(auth, &id, &n, &s, options.as_deref())
-                    .await
-                    .map(|_| ())
+                api::update_definition(auth, &id, &n, &s, options.as_deref()).await?;
+                show_warnings(toaster);
+                Ok(())
             },
         );
     };
@@ -254,6 +260,9 @@ fn DefinitionRow(
                         <TextInput label="Name" value=edit_name/>
                         <TextInput label="Slug" value=edit_slug/>
                     </Group>
+                    <About>
+                        <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                    </About>
                     {is_enum.then(|| view! {
                         <EnumOptionsEditor options=edit_options/>
                     })}

@@ -482,6 +482,15 @@ pub(crate) fn MutationNotice(outcome: RwSignal<MutationOutcome>) -> impl IntoVie
     }
 }
 
+/// Show the warnings of a write: a slug of a template or of a metadata
+/// definition that breaks the rule gives one until 0.30.0 refuses it
+/// (KAIROS-T-0884, KAIROS-T-0889).
+pub(crate) fn show_warnings(toaster: aurora_dark::frame::Toaster) {
+    for warning in crate::api::take_warnings() {
+        toaster.warning(warning);
+    }
+}
+
 /// The rule of the slug of a board, a team or a delivery stream, below the
 /// field `Slug` of a form (COLLIERY-T-0265). A mirror of
 /// `kairos_core::slug::is_valid_slug`: this crate does not depend on

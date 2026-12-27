@@ -320,6 +320,9 @@ pub struct MetadataDefinition {
 #[serde(deny_unknown_fields)]
 pub struct CreateMetadataDefinitionRequest {
     pub name: String,
+    /// The slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot
+    /// have the form of a UUID. A different slug gives the header
+    /// `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0889).
     pub slug: String,
     /// `string|enum|date`.
     pub field_type: String,
@@ -340,6 +343,9 @@ pub struct CreateMetadataDefinitionRequest {
 pub struct UpdateMetadataDefinitionRequest {
     #[serde(default)]
     pub name: Option<String>,
+    /// The new slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot
+    /// have the form of a UUID. A different slug gives the header
+    /// `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0889).
     #[serde(default)]
     pub slug: Option<String>,
     /// Replacement option list (enum definitions only, non-empty).

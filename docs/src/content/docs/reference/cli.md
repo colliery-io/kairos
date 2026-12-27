@@ -2712,7 +2712,7 @@ kairos metadata delete <DEFINITION> --confirm [OPTIONS]
 | `--offset <OFFSET>` | integer | 0 | On `list`: the rows to skip. |
 | `--all` | flag | off | On `list`: read each page. Not with `--limit` or `--offset`. |
 | `--name <NAME>` | string | required on `create` | The name. |
-| `--slug <SLUG>` | string | required on `create` | The slug. |
+| `--slug <SLUG>` | string | required on `create` | The slug: 2 to 63 characters. The first one is a lowercase letter. Each other one is a lowercase letter, a digit, `-` or `_`. It cannot have the form of a UUID. A different slug gives a warning on stderr, and 0.30.0 refuses it (KAIROS-A-0088). |
 | `--type <TYPE>` | string | required on `create` | `string`, `enum` or `date`. It does not change later. |
 | `--option <VALUE>` | string | none | A value of an enum. Repeat it for each value, in the order of the scale. On `update`, the values replace the list. |
 | `--entity-type <TYPE>` | string | each type | An entity type of the definition: `strategy`, `initiative`, `task`, `document` or `adr`. Repeat it. On `update`, the values replace the list. |

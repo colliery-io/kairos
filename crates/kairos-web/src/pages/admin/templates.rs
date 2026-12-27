@@ -10,13 +10,13 @@ use aurora_dark::components::{
     Button, ConfirmDialog, Empty, ErrorState, Group, Loading, MenuItem, PageHeader, Panel, Select,
     Stack, Switch, Text, TextInput, Textarea,
 };
-use aurora_dark::frame::{Toaster, use_toaster};
+use aurora_dark::frame::use_toaster;
 use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
 use super::row_list::{About, AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
-use super::{MutationNotice, MutationOutcome, SLUG_HINT, run_mutation};
+use super::{MutationNotice, MutationOutcome, SLUG_HINT, run_mutation, show_warnings};
 use crate::auth::use_auth;
 
 /// One editable metadata-association row (definition slug + default +
@@ -223,14 +223,6 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                 "You cannot get the template back. The documents that came from it keep their text."
             </Text>
         </ConfirmDialog>
-    }
-}
-
-/// Show the warnings of the write: a slug that breaks the rule gives one
-/// until 0.30.0 refuses it (KAIROS-T-0884).
-fn show_warnings(toaster: Toaster) {
-    for warning in crate::api::take_warnings() {
-        toaster.warning(warning);
     }
 }
 

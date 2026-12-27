@@ -7,7 +7,9 @@
 //      and the page lists the definition with its values in order;
 //   3. Edit: a new name and one more value, Save; the server has both;
 //   4. a definition that an item uses is not deleted (DEFINITION_IN_USE);
-//   5. once no item uses it, Delete removes it from the page and the
+//   5. a slug that breaks the rule is saved, with a warning
+//      (KAIROS-T-0889);
+//   6. once no item uses it, Delete removes it from the page and the
 //      server.
 //
 // The slug is new for each run. The spec deletes what is left at the end.
@@ -133,6 +135,26 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
       expect(await definitionOf(token, slug)).toBeTruthy();
     });
 
+    await test.step('a slug that breaks the rule saves, with a warning', async () => {
+      const other = `E2E Odd ${RUN}`;
+      const bad = `Odd ${RUN}`;
+      const composer = page.getByRole('button', { name: 'New definition', exact: true });
+      if (await composer.isVisible()) await composer.click();
+      const about = form.locator('.kairos-about');
+      await about.locator('summary').click();
+      await expect(about.getByTestId('slug-rule')).toBeVisible();
+      await form.getByLabel('Name').fill(other);
+      await form.getByLabel('Slug').fill(bad);
+      await form.getByLabel('Type').selectOption('string');
+      await form.getByRole('button', { name: 'Create definition', exact: true }).click();
+      const warning = page.locator('.cl-toast', { hasText: 'Kairos refuses it from 0.30.0.' });
+      await expect(warning).toContainText('The metadata definition slug');
+      const made = await definitionOf(token, bad);
+      expect(made).toBeTruthy();
+      const gone = await call(token, 'DELETE', `/api/metadata-definitions/${made.id}`);
+      expect(gone.status, JSON.stringify(gone.body)).toBeLessThan(300);
+    });
+
     await test.step('with no item on it, Delete removes the definition', async () => {
       const cleared = await call(token, 'PATCH', `/api/tasks/${task}/metadata`, {
         values: { [slug]: null },
@@ -149,7 +171,9 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
     });
   } finally {
     if (task) await tryArchiveTask(GUI, token, task);
-    const left = await definitionOf(token, slug);
-    if (left) await call(token, 'DELETE', `/api/metadata-definitions/${left.id}`);
+    for (const one of [slug, `Odd ${RUN}`]) {
+      const left = await definitionOf(token, one);
+      if (left) await call(token, 'DELETE', `/api/metadata-definitions/${left.id}`);
+    }
   }
 });

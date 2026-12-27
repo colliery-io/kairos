@@ -1,5 +1,6 @@
-//! KAIROS-T-0884 (KAIROS-A-0088): a template slug has the rule of the slug
-//! of a team, a board and a stream. Until 0.30.0 a slug that breaks the rule
+//! KAIROS-T-0884, KAIROS-T-0889 (KAIROS-A-0088): the slug of a template and
+//! of a metadata definition has the rule of the slug of a team, a board and
+//! a stream. Until 0.30.0 a slug that breaks the rule
 //! works and gives a warning: the header `Kairos-Warning` on REST, a
 //! `Warning:` line on MCP. In 0.30.0 the write refuses it.
 //!
@@ -23,7 +24,7 @@ use kairos_db::{TenantPool, provision_tenant, run_public_migrations};
 use kairos_server::app;
 use kairos_server::middleware::auth::Authenticator;
 
-const SCRATCH_DB: &str = "kairos_template_slug_t0884_test";
+const SCRATCH_DB: &str = "kairos_slug_warning_t0889_test";
 
 fn user_id(conn: &mut PgConnection, email: &str) -> Uuid {
     users::table
@@ -150,7 +151,7 @@ async fn rest(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_template_slug_that_breaks_the_rule_gives_a_warning() {
+async fn a_slug_that_breaks_the_rule_gives_a_warning() {
     let _admin_conn = recreate_scratch_db(SCRATCH_DB);
     let scratch_url = with_database(&common::admin_database_url(), SCRATCH_DB);
     let mut conn = PgConnection::establish(&scratch_url).expect("connecting to scratch database");
@@ -230,7 +231,7 @@ async fn a_template_slug_that_breaks_the_rule_gives_a_warning() {
     let (status, good, warnings) = rest(
         &base,
         &svc_token,
-        post,
+        post.clone(),
         "/api/templates",
         Some(json!({"name": "New", "slug": "support-request"})),
     )
@@ -256,7 +257,7 @@ async fn a_template_slug_that_breaks_the_rule_gives_a_warning() {
     let (status, answer, warnings) = rest(
         &base,
         &svc_token,
-        patch,
+        patch.clone(),
         &good_path,
         Some(json!({"slug": "café"})),
     )
@@ -294,4 +295,112 @@ async fn a_template_slug_that_breaks_the_rule_gives_a_warning() {
     assert!(!error, "{text}");
     assert!(text.contains("Warning: "), "{text}");
     assert!(is_the_warning(&text, "Agent 2"), "{text}");
+
+    // 5. A metadata definition has the same rule (KAIROS-T-0889). The
+    // default definitions of a new organization follow it.
+    let (status, list, _) = rest(
+        &base,
+        &svc_token,
+        reqwest::Method::GET,
+        "/api/metadata-definitions?limit=200",
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{list}");
+    let defaults = list["items"].as_array().expect("items");
+    assert!(!defaults.is_empty(), "{list}");
+    for definition in defaults {
+        let slug = definition["slug"].as_str().expect("slug");
+        assert!(kairos_core::slug::is_valid_slug(slug), "{slug}");
+    }
+    let field =
+        |name: &str, slug: &str| json!({"name": name, "slug": slug, "field_type": "string"});
+    for (body, status_expected, warned) in [
+        (field("Severity", "severity=high"), 201, true),
+        // A write that fails has no warning: the slug is taken.
+        (field("Again", "severity=high"), 422, false),
+        (field("Region", "sales-region"), 201, false),
+    ] {
+        let (status, answer, warnings) = rest(
+            &base,
+            &svc_token,
+            post.clone(),
+            "/api/metadata-definitions",
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, status_expected, "{answer}");
+        assert_eq!(warnings.len(), usize::from(warned), "{warnings:?}");
+        if warned {
+            assert!(
+                is_the_warning(&warnings[0], "severity=high"),
+                "{warnings:?}"
+            );
+            assert!(
+                warnings[0].contains("The metadata definition slug"),
+                "{warnings:?}"
+            );
+        }
+    }
+    let (_, list, _) = rest(
+        &base,
+        &svc_token,
+        reqwest::Method::GET,
+        "/api/metadata-definitions?limit=200",
+        None,
+    )
+    .await;
+    let old = list["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|d| d["slug"] == "severity=high")
+        .expect("the definition with the old slug")
+        .clone();
+    let old_path = format!(
+        "/api/metadata-definitions/{}",
+        old["id"].as_str().expect("id")
+    );
+    for (body, warned) in [
+        (json!({"name": "Severity 2"}), false),
+        (
+            json!({"slug": "severity=high", "name": "Severity 3"}),
+            false,
+        ),
+        (json!({"slug": "Severity Level"}), true),
+        (json!({"slug": "severity"}), false),
+    ] {
+        let (status, answer, warnings) = rest(
+            &base,
+            &svc_token,
+            patch.clone(),
+            &old_path,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(warnings.len(), usize::from(warned), "{body}: {warnings:?}");
+    }
+    for (arguments, warned) in [
+        (
+            json!({"name": "Agent field", "slug": "Agent Field", "field_type": "string"}),
+            true,
+        ),
+        (
+            json!({"definition": "Agent Field", "slug": "agent-field"}),
+            false,
+        ),
+        (
+            json!({"definition": "agent-field", "slug": "Field 2"}),
+            true,
+        ),
+    ] {
+        let (text, error) = mcp.call("save_metadata_definition", arguments).await;
+        assert!(!error, "{text}");
+        assert_eq!(
+            text.contains("Warning: The metadata definition slug"),
+            warned,
+            "{text}"
+        );
+    }
 }

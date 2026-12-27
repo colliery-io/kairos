@@ -3074,7 +3074,7 @@ Makes or changes a metadata definition, as `POST` and
 |---|---|---|---|---|
 | `definition` | string | no | none | The definition to change. Slug or UUID. With no value, the tool makes a definition. |
 | `name` | string | for a new one | no change | The name. |
-| `slug` | string | for a new one | no change | The slug. |
+| `slug` | string | for a new one | no change | The slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot have the form of a UUID. A different one gives a `Warning:` line, and 0.30.0 refuses it (KAIROS-A-0088). |
 | `field_type` | string | for a new one | — | `text`, `number`, `date`, `enum` or `boolean`. It does not change later. |
 | `enum_options` | array of strings | no | no change | The values of an enum, in their order. It replaces the list. |
 | `entity_types` | array of strings | no | no change | The entity types of the definition. Empty: each type. It replaces the list. |

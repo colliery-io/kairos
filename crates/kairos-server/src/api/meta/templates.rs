@@ -535,7 +535,7 @@ pub(crate) fn create_template_in(
     check_type(conn, &body.item_type, body.task_type.as_deref())?;
     let entries = resolve_entries(conn, &body.metadata)?;
     let sections = resolve_sections(&body.sections)?;
-    crate::api::org::note_template_slug(&body.slug);
+    crate::api::org::note_loose_slug("template", &body.slug);
     let created = conn
         .transaction::<Template, DieselError, _>(|conn| {
             let created: Template = diesel::insert_into(templates::table)
@@ -666,7 +666,7 @@ pub(crate) fn update_template_in(
     // Only a new slug: a template with an old one that breaks the rule can
     // change its other fields with no warning.
     if let Some(slug) = &changes.slug {
-        crate::api::org::note_template_slug(slug);
+        crate::api::org::note_loose_slug("template", slug);
     }
     let updated = conn
         .transaction::<Template, DieselError, _>(|conn| {

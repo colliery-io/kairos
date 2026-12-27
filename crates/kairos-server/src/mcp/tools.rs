@@ -1758,6 +1758,21 @@ impl KairosMcp {
         }
     }
 
+    /// [`Self::run_tool`] in one transaction: the check of the edit rule
+    /// locks the row of a document or an ADR, and the write comes in the same
+    /// transaction (KAIROS-T-0893).
+    async fn run_atomic_tool<F>(
+        &self,
+        tenant: &TenantContext,
+        f: F,
+    ) -> Result<CallToolResult, ErrorData>
+    where
+        F: FnOnce(&mut PgConnection) -> Result<String, ApiError> + Send + 'static,
+    {
+        self.run_tool(tenant, move |conn| crate::api::atomically(conn, f))
+            .await
+    }
+
     /// [`Self::run_tool`] for a tool that takes a `request_key`
     /// (KAIROS-T-0681): with a key, the write runs under it, in one
     /// transaction; a refused key is a tool error.
@@ -5210,7 +5225,7 @@ impl KairosMcp {
         let (auth, tenant) = Self::caller(&context)?;
         let user = auth.user_id;
         let role = tenant.role;
-        self.run_tool(&tenant, move |conn| {
+        self.run_atomic_tool(&tenant, move |conn| {
             let item = load_item(conn, &params.short_code, Liveness::LiveOnly)?;
             require_item_edit(conn, role, user, item.id, item.item_type)?;
 
@@ -5347,7 +5362,7 @@ impl KairosMcp {
         let (auth, tenant) = Self::caller(&context)?;
         let user = auth.user_id;
         let role = tenant.role;
-        self.run_tool(&tenant, move |conn| {
+        self.run_atomic_tool(&tenant, move |conn| {
             let item = load_item(conn, &params.short_code, Liveness::IncludeArchived)?;
             if item.archived_at.is_none() {
                 return Err(ApiError::validation(format!(
@@ -6774,26 +6789,28 @@ pub fn update_item_text(
 ) -> Result<String, ApiError> {
     // KAIROS-T-0635: the rights need no content.
     let item = load_item_key(conn, &params.short_code)?;
-    require_item_edit(conn, role, user, item.id, item.item_type)?;
-    refuse_failing_sections(
-        conn,
-        &item.short_code,
-        item.id,
-        item.item_type,
-        &params.content,
-    )?;
-    let update = items::ContentUpdate {
-        new_title: params.title.as_deref(),
-        new_content: &params.content,
-        expected_version: params.version,
-    };
-    match items::update_item_content(conn, item.item_type, item.id, update, user) {
-        Ok(new_version) => Ok(format!(
-            "Updated {} to version {new_version}.",
-            item.short_code
-        )),
-        Err(e) => Err(map_update_error(&item.short_code, e)),
-    }
+    crate::api::owned_atomically(conn, item.item_type, |conn| {
+        require_item_edit(conn, role, user, item.id, item.item_type)?;
+        refuse_failing_sections(
+            conn,
+            &item.short_code,
+            item.id,
+            item.item_type,
+            &params.content,
+        )?;
+        let update = items::ContentUpdate {
+            new_title: params.title.as_deref(),
+            new_content: &params.content,
+            expected_version: params.version,
+        };
+        match items::update_item_content(conn, item.item_type, item.id, update, user) {
+            Ok(new_version) => Ok(format!(
+                "Updated {} to version {new_version}.",
+                item.short_code
+            )),
+            Err(e) => Err(map_update_error(&item.short_code, e)),
+        }
+    })
 }
 
 /// The answer text of `edit_item`.
@@ -6813,54 +6830,64 @@ pub fn edit_item_text(
     // the read-modify-write below re-reads on the second attempt.
     for attempt in 0..2 {
         let item = load_item(conn, &params.short_code, Liveness::LiveOnly)?;
-        require_item_edit(conn, role, user, item.id, item.item_type)?;
-        let occurrences = item.content.matches(&params.search).count();
-        if occurrences == 0 {
-            return Err(ApiError::validation(format!(
-                "The text of search is not in {} (version {}).{}",
-                item.short_code,
-                item.version,
-                whitespace_hint(&item.content, &params.search)
-            ))
-            .with_details(json!({ "field": "search" })));
-        }
-        if occurrences > 1 && !params.replace_all {
-            return Err(ApiError::validation(format!(
-                "The text of search is in {} more than one time. The number of \
+        let edited = crate::api::owned_atomically(conn, item.item_type, |conn| {
+            require_item_edit(conn, role, user, item.id, item.item_type)?;
+            let occurrences = item.content.matches(&params.search).count();
+            if occurrences == 0 {
+                return Err(ApiError::validation(format!(
+                    "The text of search is not in {} (version {}).{}",
+                    item.short_code,
+                    item.version,
+                    whitespace_hint(&item.content, &params.search)
+                ))
+                .with_details(json!({ "field": "search" })));
+            }
+            if occurrences > 1 && !params.replace_all {
+                return Err(ApiError::validation(format!(
+                    "The text of search is in {} more than one time. The number of \
                      times is {occurrences}. Send replace_all=true, or send a longer \
                      text that is there one time.",
-                item.short_code
-            ))
-            .with_details(json!({ "field": "search", "occurrences": occurrences })));
-        }
-        let new_content = if params.replace_all {
-            item.content.replace(&params.search, &params.replace)
-        } else {
-            item.content.replacen(&params.search, &params.replace, 1)
-        };
-        refuse_failing_sections(
-            conn,
-            &item.short_code,
-            item.id,
-            item.item_type,
-            &new_content,
-        )?;
-        let update = items::ContentUpdate {
-            new_title: None,
-            new_content: &new_content,
-            expected_version: item.version,
-        };
-        // KAIROS-T-0635: the content before is the content read.
-        match items::edit_item_content(conn, item.item_type, item.id, update, &item.content, user) {
-            Ok(new_version) => {
-                return Ok(format!(
+                    item.short_code
+                ))
+                .with_details(json!({ "field": "search", "occurrences": occurrences })));
+            }
+            let new_content = if params.replace_all {
+                item.content.replace(&params.search, &params.replace)
+            } else {
+                item.content.replacen(&params.search, &params.replace, 1)
+            };
+            refuse_failing_sections(
+                conn,
+                &item.short_code,
+                item.id,
+                item.item_type,
+                &new_content,
+            )?;
+            let update = items::ContentUpdate {
+                new_title: None,
+                new_content: &new_content,
+                expected_version: item.version,
+            };
+            // KAIROS-T-0635: the content before is the content read.
+            match items::edit_item_content(
+                conn,
+                item.item_type,
+                item.id,
+                update,
+                &item.content,
+                user,
+            ) {
+                Ok(new_version) => Ok(Some(format!(
                     "Edited {} to version {new_version} ({occurrences} replacement{}).",
                     item.short_code,
                     if occurrences == 1 { "" } else { "s" }
-                ));
+                ))),
+                Err(items::ItemError::VersionConflict { .. }) if attempt == 0 => Ok(None),
+                Err(e) => Err(map_update_error(&item.short_code, e)),
             }
-            Err(items::ItemError::VersionConflict { .. }) if attempt == 0 => continue,
-            Err(e) => return Err(map_update_error(&item.short_code, e)),
+        })?;
+        if let Some(text) = edited {
+            return Ok(text);
         }
     }
     unreachable!("edit_item loop returns within two attempts");
@@ -6943,14 +6970,16 @@ pub fn append_note_text(
 ) -> Result<String, ApiError> {
     // KAIROS-T-0635: the rights need no content.
     let item = load_item_key(conn, &params.short_code)?;
-    require_item_edit(conn, role, user, item.id, item.item_type)?;
-    let appended =
-        kairos_db::item_notes::append_note(conn, item.item_type, item.id, &params.text, user)
-            .map_err(crate::api::map_note_error)?;
-    Ok(format!(
-        "Appended note {} to {}. The content stays at version {}.",
-        appended.note_id, item.short_code, appended.version
-    ))
+    crate::api::owned_atomically(conn, item.item_type, |conn| {
+        require_item_edit(conn, role, user, item.id, item.item_type)?;
+        let appended =
+            kairos_db::item_notes::append_note(conn, item.item_type, item.id, &params.text, user)
+                .map_err(crate::api::map_note_error)?;
+        Ok(format!(
+            "Appended note {} to {}. The content stays at version {}.",
+            appended.note_id, item.short_code, appended.version
+        ))
+    })
 }
 
 // ---------------------------------------------------------------------------

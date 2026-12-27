@@ -146,12 +146,15 @@ pub(crate) fn change_lifecycle(
     short_code: &str,
     lifecycle: DocumentLifecycle,
 ) -> Result<(DocumentLifecycle, dto::Document), ApiError> {
-    let document = load(conn, short_code, Liveness::LiveOnly)?;
-    require_item_edit(conn, role, user, document.id, ItemType::Document)?;
-    let before = document.lifecycle;
-    let updated = items::set_document_lifecycle(conn, document.id, lifecycle, user)
-        .map_err(map_item_error)?;
-    Ok((before, render(conn, updated)?))
+    atomically(conn, |conn| {
+        let document = load(conn, short_code, Liveness::LiveOnly)?;
+        require_item_edit(conn, role, user, document.id, ItemType::Document)?;
+        // The row is locked now: the lifecycle that the answer names.
+        let before = load_by_id(conn, document.id)?.lifecycle;
+        let updated = items::set_document_lifecycle(conn, document.id, lifecycle, user)
+            .map_err(map_item_error)?;
+        Ok((before, render(conn, updated)?))
+    })
 }
 
 /// Load the live document with this short code, or 404.
@@ -679,6 +682,9 @@ pub(crate) fn change_owner(
 ) -> Result<OwnerChange, ApiError> {
     atomically(conn, |conn| {
         let to = Owner::resolve(conn, owner, wording)?;
+        // The lock comes before the read of the owner: a change of owner at
+        // the same time ends first, and this one is checked on its result.
+        items::lock_owned_row(conn, ItemType::Document, document_id).map_err(ApiError::internal)?;
         let document = load_by_id(conn, document_id)?;
         let from = Owner::of_id(conn, document.team_id)?;
 
@@ -869,44 +875,52 @@ pub(crate) async fn update_document(
     let updated = state
         .blocking
         .run(&tenant.slug, move |conn| {
-            // KAIROS-T-0635: the rights need no content.
-            let (document_id, _) = crate::api::meta::resolve_family_item(
-                conn,
-                "documents",
-                &short_code,
-                Liveness::LiveOnly,
-            )?;
-            require_item_edit(conn, role, user, document_id, ItemType::Document)?;
-            let update = items::ContentUpdate {
-                new_title: body.title.as_deref(),
-                new_content: &body.content,
-                expected_version: body.version,
-            };
-            match items::update_item_content(conn, ItemType::Document, document_id, update, user) {
-                Ok(_) => {
-                    let updated = load(conn, &short_code, Liveness::LiveOnly)?;
-                    let mut updated = render(conn, updated)?;
-                    // KAIROS-T-0731: the write wrote the check; the page
-                    // shows the new mark (or none) at once.
-                    updated.section_check = section_check(conn, document_id)?;
-                    Ok(updated)
-                }
-                Err(items::ItemError::VersionConflict {
-                    expected_version,
-                    current_version,
-                    ..
-                }) => {
-                    let current = load(conn, &short_code, Liveness::LiveOnly)?;
-                    let current = render(conn, current)?;
-                    Err(ApiError::conflict(format!(
-                        "The request has the version {expected_version}, and the current \
+            atomically(conn, |conn| {
+                // KAIROS-T-0635: the rights need no content.
+                let (document_id, _) = crate::api::meta::resolve_family_item(
+                    conn,
+                    "documents",
+                    &short_code,
+                    Liveness::LiveOnly,
+                )?;
+                require_item_edit(conn, role, user, document_id, ItemType::Document)?;
+                let update = items::ContentUpdate {
+                    new_title: body.title.as_deref(),
+                    new_content: &body.content,
+                    expected_version: body.version,
+                };
+                match items::update_item_content(
+                    conn,
+                    ItemType::Document,
+                    document_id,
+                    update,
+                    user,
+                ) {
+                    Ok(_) => {
+                        let updated = load(conn, &short_code, Liveness::LiveOnly)?;
+                        let mut updated = render(conn, updated)?;
+                        // KAIROS-T-0731: the write wrote the check; the page
+                        // shows the new mark (or none) at once.
+                        updated.section_check = section_check(conn, document_id)?;
+                        Ok(updated)
+                    }
+                    Err(items::ItemError::VersionConflict {
+                        expected_version,
+                        current_version,
+                        ..
+                    }) => {
+                        let current = load(conn, &short_code, Liveness::LiveOnly)?;
+                        let current = render(conn, current)?;
+                        Err(ApiError::conflict(format!(
+                            "The request has the version {expected_version}, and the current \
                          version is {current_version}. Get the item again, and make the \
                          edit on the current version."
-                    ))
-                    .with_details(json!({ "current": current })))
+                        ))
+                        .with_details(json!({ "current": current })))
+                    }
+                    Err(e) => Err(map_item_error(e)),
                 }
-                Err(e) => Err(map_item_error(e)),
-            }
+            })
         })
         .await?;
     Ok(Json(updated))

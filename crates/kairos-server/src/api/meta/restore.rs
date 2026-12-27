@@ -70,34 +70,36 @@ pub(crate) async fn restore_item(
     let response = state
         .blocking
         .run(&tenant.slug, move |conn| {
-            let (item_id, item_type) =
-                resolve_family_item(conn, &family, &short_code, Liveness::IncludeArchived)?;
-            crate::api::require_item_archive(conn, role, user, item_id, item_type)?;
+            crate::api::atomically(conn, |conn| {
+                let (item_id, item_type) =
+                    resolve_family_item(conn, &family, &short_code, Liveness::IncludeArchived)?;
+                crate::api::require_item_archive(conn, role, user, item_id, item_type)?;
 
-            match items::restore_item(conn, item_type, item_id, user).map_err(map_item_error)? {
-                Ok(outcome) => {
-                    // KAIROS-T-0566: a restore into a column over its WIP
-                    // limit gets the warning of a move.
-                    if let Some(column_id) = outcome.column_id {
-                        crate::claims::note_wip(conn, column_id, &outcome.short_code)?;
+                match items::restore_item(conn, item_type, item_id, user).map_err(map_item_error)? {
+                    Ok(outcome) => {
+                        // KAIROS-T-0566: a restore into a column over its WIP
+                        // limit gets the warning of a move.
+                        if let Some(column_id) = outcome.column_id {
+                            crate::claims::note_wip(conn, column_id, &outcome.short_code)?;
+                        }
+                        Ok(dto::RestoreResponse {
+                            short_code: outcome.short_code,
+                            still_archived_count: outcome.still_archived_descendants.len() as i64,
+                            still_archived_short_codes: outcome.still_archived_descendants,
+                        })
                     }
-                    Ok(dto::RestoreResponse {
-                        short_code: outcome.short_code,
-                        still_archived_count: outcome.still_archived_descendants.len() as i64,
-                        still_archived_short_codes: outcome.still_archived_descendants,
-                    })
-                }
-                Err(blocked) => Err(ApiError::unprocessable(
-                    "RESTORE_BLOCKED",
-                    format!(
-                        "The server cannot restore {short_code}. The item needs {}. Move \
+                    Err(blocked) => Err(ApiError::unprocessable(
+                        "RESTORE_BLOCKED",
+                        format!(
+                            "The server cannot restore {short_code}. The item needs {}. Move \
                          the item to a place that exists, or first restore the thing that \
                          the item needs.",
-                        blocked.missing.join(" and ")
-                    ),
-                )
-                .with_details(json!({ "missing": blocked.missing }))),
-            }
+                            blocked.missing.join(" and ")
+                        ),
+                    )
+                    .with_details(json!({ "missing": blocked.missing }))),
+                }
+            })
         })
         .await?;
     Ok(Json(response))

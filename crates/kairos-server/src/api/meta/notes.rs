@@ -157,10 +157,11 @@ pub(crate) async fn append_note(
             crate::api::idempotency::run(conn, keyed, StatusCode::OK, |conn| {
                 let (item_id, item_type) =
                     resolve_family_item(conn, &family, &short_code, Liveness::LiveOnly)?;
-                crate::api::require_item_edit(conn, role, user, item_id, item_type)?;
-                let appended =
+                let appended = crate::api::atomically(conn, |conn| {
+                    crate::api::require_item_edit(conn, role, user, item_id, item_type)?;
                     kairos_db::item_notes::append_note(conn, item_type, item_id, &body.text, user)
-                        .map_err(map_note_error)?;
+                        .map_err(map_note_error)
+                })?;
                 Ok(dto::AppendNoteResponse {
                     short_code: short_code_of(conn, item_id)?,
                     version: appended.version,

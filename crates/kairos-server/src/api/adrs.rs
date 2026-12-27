@@ -180,7 +180,7 @@ pub(crate) async fn get_adr(
         (status = 201, description = "Created", body = dto::Adr),
         (status = 403, description = "The caller is not a member of the team of the board, or not an organization admin for an ADR of the organization", body = dto::ErrorEnvelope),
         (status = 409, description = "REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request", body = dto::ErrorEnvelope),
-        (status = 422, description = "Unknown board/column/parent, a parent that is not a strategy, an initiative or a task, or bad date", body = dto::ErrorEnvelope),
+        (status = 422, description = "Unknown board/column/parent, a board that is not an ADR board, a parent that is not a strategy, an initiative or a task, or bad date", body = dto::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn create_adr(
@@ -271,7 +271,9 @@ pub(crate) async fn create_adr(
 
 /// The gate of the create of an ADR, for REST, MCP `create_item` and
 /// `promote_note`: the right to write the docs of the team of the board
-/// (KAIROS-A-0094). The scope of an agent key is asked about the board.
+/// (KAIROS-A-0094). The scope of an agent key is asked about the board. A
+/// board that is not an ADR board is refused first
+/// ([`items::require_adr_board`], which `items::create_adr` asks too).
 pub(crate) fn require_adr_create(
     conn: &mut PgConnection,
     role: kairos_db::models::OrgRole,
@@ -279,7 +281,10 @@ pub(crate) fn require_adr_create(
     board_id: Option<uuid::Uuid>,
 ) -> Result<(), ApiError> {
     let team_id = match board_id {
-        Some(board_id) => items::board_team(conn, board_id).map_err(map_item_error)?,
+        Some(board_id) => {
+            items::require_adr_board(conn, board_id).map_err(map_item_error)?;
+            items::board_team(conn, board_id).map_err(map_item_error)?
+        }
         None => None,
     };
     require_docs_write(conn, role, user, team_id, board_id)
@@ -330,40 +335,42 @@ pub(crate) async fn update_adr(
     let updated = state
         .blocking
         .run(&tenant.slug, move |conn| {
-            // KAIROS-T-0635: the rights need no content.
-            let (adr_id, _) = crate::api::meta::resolve_family_item(
-                conn,
-                "adrs",
-                &short_code,
-                Liveness::LiveOnly,
-            )?;
-            require_item_edit(conn, role, user, adr_id, ItemType::Adr)?;
-            let update = items::ContentUpdate {
-                new_title: body.title.as_deref(),
-                new_content: &body.content,
-                expected_version: body.version,
-            };
-            match items::update_item_content(conn, ItemType::Adr, adr_id, update, user) {
-                Ok(_) => {
-                    let updated = load(conn, &short_code, Liveness::LiveOnly)?;
-                    render(conn, updated)
-                }
-                Err(items::ItemError::VersionConflict {
-                    expected_version,
-                    current_version,
-                    ..
-                }) => {
-                    let current = load(conn, &short_code, Liveness::LiveOnly)?;
-                    let current = render(conn, current)?;
-                    Err(ApiError::conflict(format!(
-                        "The request has the version {expected_version}, and the current \
+            atomically(conn, |conn| {
+                // KAIROS-T-0635: the rights need no content.
+                let (adr_id, _) = crate::api::meta::resolve_family_item(
+                    conn,
+                    "adrs",
+                    &short_code,
+                    Liveness::LiveOnly,
+                )?;
+                require_item_edit(conn, role, user, adr_id, ItemType::Adr)?;
+                let update = items::ContentUpdate {
+                    new_title: body.title.as_deref(),
+                    new_content: &body.content,
+                    expected_version: body.version,
+                };
+                match items::update_item_content(conn, ItemType::Adr, adr_id, update, user) {
+                    Ok(_) => {
+                        let updated = load(conn, &short_code, Liveness::LiveOnly)?;
+                        render(conn, updated)
+                    }
+                    Err(items::ItemError::VersionConflict {
+                        expected_version,
+                        current_version,
+                        ..
+                    }) => {
+                        let current = load(conn, &short_code, Liveness::LiveOnly)?;
+                        let current = render(conn, current)?;
+                        Err(ApiError::conflict(format!(
+                            "The request has the version {expected_version}, and the current \
                          version is {current_version}. Get the item again, and make the \
                          edit on the current version."
-                    ))
-                    .with_details(json!({ "current": current })))
+                        ))
+                        .with_details(json!({ "current": current })))
+                    }
+                    Err(e) => Err(map_item_error(e)),
                 }
-                Err(e) => Err(map_item_error(e)),
-            }
+            })
         })
         .await?;
     Ok(Json(updated))

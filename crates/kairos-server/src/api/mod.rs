@@ -250,6 +250,22 @@ pub fn atomically<T>(
         })
 }
 
+/// [`atomically`] for a document or an ADR: the check of the edit rule locks
+/// its row, so the check and the write are one transaction
+/// (KAIROS-T-0893). A different type has its right on a board, and no lock:
+/// `f` runs as it is, with no more statements (KAIROS-T-0635).
+pub(crate) fn owned_atomically<T>(
+    conn: &mut PgConnection,
+    item_type: ItemType,
+    f: impl FnOnce(&mut PgConnection) -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    if matches!(item_type, ItemType::Document | ItemType::Adr) {
+        atomically(conn, f)
+    } else {
+        f(conn)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // ABAC (KAIROS-A-0006)
 // ---------------------------------------------------------------------------
@@ -449,6 +465,9 @@ pub(crate) fn missing_item_edit(
     item_id: Uuid,
     item_type: ItemType,
 ) -> Result<Option<MissingEdit>, ApiError> {
+    // As `require_item_edit`: for a document or an ADR, in the transaction of
+    // the write.
+    kairos_db::items::lock_owned_row(conn, item_type, item_id).map_err(ApiError::internal)?;
     missing_edit(conn, role, user_id, item_id, item_type, EditUse::Edit)
 }
 
@@ -500,6 +519,10 @@ pub(crate) fn missing_item_edit(
 /// The refusal is the 403 of [`require_capability`], which names the
 /// `manage_<type>` capability and the board, or
 /// [`ApiError::docs_write_refused`], which names the owner.
+///
+/// For a document or an ADR, call it in the transaction of the write
+/// ([`atomically`]): it locks the row, so the owner that is checked is the
+/// owner that the write happens under (KAIROS-T-0893).
 pub fn require_item_edit(
     conn: &mut PgConnection,
     role: OrgRole,
@@ -549,6 +572,9 @@ fn require_item_edit_for(
     item_type: ItemType,
     edit_use: EditUse,
 ) -> Result<(), ApiError> {
+    // KAIROS-T-0893: the owner of a document or an ADR gives the right, and
+    // it can change. The caller writes in the same transaction.
+    kairos_db::items::lock_owned_row(conn, item_type, item_id).map_err(ApiError::internal)?;
     match missing_edit(conn, role, user_id, item_id, item_type, edit_use)? {
         None => note_claim(conn, user_id, (item_id, item_type)),
         Some(missing) => Err(missing.refusal(conn)?),
@@ -1422,6 +1448,21 @@ pub fn map_item_error(e: ItemError) -> ApiError {
         ItemError::RepositoryNotFound(id) => {
             ApiError::validation(format!("The repository {id} does not exist."))
                 .with_details(json!({ "field": "repository" }))
+        }
+        ItemError::NotAnAdrBoard {
+            board,
+            level,
+            adr_board,
+        } => {
+            let send = match &adr_board {
+                Some(slug) => format!("Send the ADR board of the team: {slug}."),
+                None => "Send the slug or the id of an ADR board.".to_string(),
+            };
+            ApiError::validation(format!(
+                "The board {board} is a board of the level {level}. An ADR goes on an ADR \
+                 board. {send}"
+            ))
+            .with_details(json!({ "field": "board", "board": board, "adr_board": adr_board }))
         }
         ItemError::TeamNotFound(id) => {
             ApiError::validation(format!("The team {id} does not exist."))

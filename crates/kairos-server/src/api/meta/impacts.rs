@@ -184,10 +184,12 @@ pub(crate) fn add(
 ) -> Result<ImpactedRepository, ApiError> {
     let short_code = short_code_of(conn, item_id)?;
     require_subject(item_type, &short_code, surface)?;
-    require_edit(conn, role, user, (item_id, item_type))?;
-    let repository =
-        repositories::resolve(conn, repository).map_err(crate::api::tasks::map_repository_error)?;
-    impacts::link(conn, item_id, repository.id, user).map_err(map_impact_error)
+    crate::api::atomically(conn, |conn| {
+        require_edit(conn, role, user, (item_id, item_type))?;
+        let repository = repositories::resolve(conn, repository)
+            .map_err(crate::api::tasks::map_repository_error)?;
+        impacts::link(conn, item_id, repository.id, user).map_err(map_impact_error)
+    })
 }
 
 /// Remove the link "`item` impacts `repository`" as `user`. See the module
@@ -203,17 +205,19 @@ pub(crate) fn remove(
 ) -> Result<ImpactedRepository, ApiError> {
     let short_code = short_code_of(conn, item_id)?;
     require_subject(item_type, &short_code, surface)?;
-    require_edit(conn, role, user, (item_id, item_type))?;
-    let linked = impacts::linked_repository(conn, item_id, repository)
-        .map_err(map_impact_error)?
-        .ok_or_else(|| {
-            ApiError::not_found(format!(
-                "{short_code} does not impact the repository {repository:?}."
-            ))
-            .with_details(json!({ "field": "repository" }))
-        })?;
-    impacts::unlink(conn, item_id, linked.repository_id, user).map_err(map_impact_error)?;
-    Ok(linked)
+    crate::api::atomically(conn, |conn| {
+        require_edit(conn, role, user, (item_id, item_type))?;
+        let linked = impacts::linked_repository(conn, item_id, repository)
+            .map_err(map_impact_error)?
+            .ok_or_else(|| {
+                ApiError::not_found(format!(
+                    "{short_code} does not impact the repository {repository:?}."
+                ))
+                .with_details(json!({ "field": "repository" }))
+            })?;
+        impacts::unlink(conn, item_id, linked.repository_id, user).map_err(map_impact_error)?;
+        Ok(linked)
+    })
 }
 
 /// The repositories that a document or an ADR impacts (open tenant-wide).

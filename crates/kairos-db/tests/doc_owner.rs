@@ -147,6 +147,26 @@ fn fixture(base_name: &str) -> Fixture {
 }
 
 impl Fixture {
+    /// One more connection to the scratch database, on the tenant.
+    fn second_connection(&mut self) -> PgConnection {
+        #[derive(QueryableByName)]
+        struct Name {
+            #[diesel(sql_type = diesel::sql_types::Text)]
+            name: String,
+        }
+        let name = sql_query("SELECT current_database()::text AS name")
+            .get_result::<Name>(&mut self.conn)
+            .expect("the database")
+            .name;
+        let admin_url = scratch::admin_database_url();
+        let (base, _) = admin_url.rsplit_once('/').expect("a database in the URL");
+        let mut conn = PgConnection::establish(&format!("{base}/{name}")).expect("scratch");
+        sql_query("SET search_path TO org_acme, public")
+            .execute(&mut conn)
+            .expect("pinning search_path");
+        conn
+    }
+
     fn document(&mut self, team: Option<Uuid>, actor: Uuid) -> (Uuid, String) {
         let made = items::create_document(
             &mut self.conn,
@@ -276,6 +296,105 @@ fn an_agent_key_with_boards_writes_the_docs_of_their_teams_only() {
     let adrs_only = || scope(WRITE_DOCS, Some(vec![web_adrs]));
     assert!(writes(adrs_only(), (ItemType::Adr, adr.id)));
     assert!(!writes(adrs_only(), document(of_web)));
+}
+
+/// The owner team is the prior of `related_work` for each pair of documents
+/// and ADRs; a task has its board only.
+#[test]
+fn the_same_owner_team_relates_documents_and_adrs() {
+    let mut f = fixture("kairos_doc_owner_related_t0893");
+    let (robin, web, data) = (f.robin, f.web, f.data);
+    let more_adrs = board(
+        &mut f.conn,
+        BoardLevel::Adr,
+        "data-adrs",
+        "DATA",
+        data,
+        robin,
+    );
+    let (web_doc, _) = f.document(Some(web), robin);
+    let (web_doc_two, _) = f.document(Some(web), robin);
+    let (data_doc, _) = f.document(Some(data), robin);
+    let (org_doc, _) = f.document(None, robin);
+    let (org_doc_two, _) = f.document(None, robin);
+    let web_adr = f.adr(Some(f.web_adrs), robin).id;
+    let web_adr_two = f.adr(Some(f.web_adrs), robin).id;
+    let data_adr = f.adr(Some(more_adrs), robin).id;
+    let org_adr = f.adr(None, robin).id;
+    let task = items::create_task(
+        &mut f.conn,
+        items::CreateTask {
+            board_id: f.web_board,
+            column_id: None,
+            title: "Work",
+            content: "text",
+            task_type: kairos_db::models::enums::TaskType::Task,
+            work_class: kairos_db::models::enums::WorkClass::Planned,
+            repository_id: None,
+        },
+        robin,
+    )
+    .expect("a task")
+    .id;
+    for (a, b, same) in [
+        (web_doc, web_doc_two, true),
+        (web_adr, web_adr_two, true),
+        (web_doc, web_adr, true),
+        (web_doc, data_doc, false),
+        (web_adr, data_adr, false),
+        (web_doc, data_adr, false),
+        (org_doc, org_doc_two, false),
+        (org_doc, org_adr, false),
+        (task, web_doc, false),
+        (task, web_adr, false),
+    ] {
+        for (from, to) in [(a, b), (b, a)] {
+            let facts = kairos_db::embeddings::graph_facts(&mut f.conn, from, &[to]);
+            assert_eq!(facts.expect("facts")[0].same_board, same, "{from} {to}");
+        }
+    }
+}
+
+/// The delete of the team and the create of an ADR at the same time: the
+/// create waits for the team, and finds none.
+#[test]
+fn a_create_of_an_adr_waits_for_the_delete_of_its_team() {
+    let mut f = fixture("kairos_doc_owner_adr_race_t0893");
+    let (robin, web, web_adrs) = (f.robin, f.web, f.web_adrs);
+    let mut other = f.second_connection();
+    sql_query("BEGIN").execute(&mut f.conn).expect("begin");
+    sql_query("UPDATE teams SET deleted_at = now() WHERE id = $1")
+        .bind::<diesel::sql_types::Uuid, _>(web)
+        .execute(&mut f.conn)
+        .expect("the delete of the team");
+    let create = std::thread::spawn(move || {
+        items::create_adr(
+            &mut other,
+            CreateAdr {
+                board_id: Some(web_adrs),
+                column_id: None,
+                title: "Late",
+                content: "text",
+                decision_maker: None,
+                decision_date: None,
+            },
+            robin,
+        )
+        .map(|adr| adr.short_code)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(!create.is_finished(), "the create waits for the team");
+    sql_query("COMMIT").execute(&mut f.conn).expect("commit");
+    let refused = create.join().expect("the thread");
+    assert!(
+        matches!(refused, Err(ItemError::TeamNotFound(team)) if team == web),
+        "{refused:?}"
+    );
+    assert!(
+        items::live_docs_of_team(&mut f.conn, web)
+            .expect("the items of the team")
+            .is_empty()
+    );
 }
 
 #[test]

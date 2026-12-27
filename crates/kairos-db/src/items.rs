@@ -85,8 +85,8 @@ use crate::abac;
 use crate::events::{self, EventKind};
 
 use crate::models::enums::{
-    ActivityAction, BucketType, Complexity, DocumentLifecycle, RelationshipType, TaskType,
-    WorkClass,
+    ActivityAction, BoardLevel, BucketType, Complexity, DocumentLifecycle, RelationshipType,
+    TaskType, WorkClass,
 };
 use crate::models::graph::NewActivityLogEntry;
 use crate::models::items::{
@@ -143,6 +143,16 @@ pub enum ItemError {
     /// No live repository with this id (KAIROS-T-0103).
     #[error("The repository {0} does not exist.")]
     RepositoryNotFound(Uuid),
+    /// The board is not an ADR board, and an ADR goes on an ADR board only
+    /// (KAIROS-A-0094: the team of the ADR board owns the ADR). `adr_board`
+    /// is the slug of the ADR board of the team of the board, when the team
+    /// has one.
+    #[error("The board {board} is not an ADR board. An ADR goes on an ADR board.")]
+    NotAnAdrBoard {
+        board: String,
+        level: BoardLevel,
+        adr_board: Option<String>,
+    },
     /// No live team with this id: it cannot own a document (KAIROS-A-0094).
     #[error("The team {0} does not exist.")]
     TeamNotFound(Uuid),
@@ -1127,6 +1137,7 @@ pub fn set_document_lifecycle(
             .filter(dsl::id.eq(document_id))
             .filter(dsl::deleted_at.is_null())
             .select(Document::as_select())
+            .for_update()
             .first(conn)
             .optional()?
             .ok_or(ItemError::ItemNotFound {
@@ -1226,10 +1237,10 @@ pub fn set_initiative_complexity(
     })
 }
 
-/// The owner of a document, checked: `None` is the organization, and a team
+/// The owner of a document or an ADR, checked: `None` is the organization, and a team
 /// must be live ([`ItemError::TeamNotFound`]). `FOR SHARE` on the team, to
 /// the end of the transaction: the delete of a team locks the row, so a
-/// team cannot go between this check and the write of the document.
+/// team cannot go between this check and the write of the item.
 fn require_live_owner(conn: &mut PgConnection, team_id: Option<Uuid>) -> Result<(), ItemError> {
     let Some(team_id) = team_id else {
         return Ok(());
@@ -1243,6 +1254,75 @@ fn require_live_owner(conn: &mut PgConnection, team_id: Option<Uuid>) -> Result<
         .first(conn)
         .optional()?;
     live.map(|_| ()).ok_or(ItemError::TeamNotFound(team_id))
+}
+
+/// Lock the row of a document or an ADR to the end of the transaction
+/// (`FOR UPDATE`), before the caller reads the owner and checks the right on
+/// it (KAIROS-T-0893). A change of owner locks the same row. So the owner that
+/// the right was checked on is the owner that the write happens under. A
+/// different type has its right on a board, and this locks nothing for it.
+///
+/// Call it in the transaction of the write: a lock outside of one ends with
+/// its own statement. A debug build stops at such a call.
+pub fn lock_owned_row(
+    conn: &mut PgConnection,
+    item_type: ItemType,
+    item_id: Uuid,
+) -> Result<(), DieselError> {
+    let table = match item_type {
+        ItemType::Document => "documents",
+        ItemType::Adr => "adrs",
+        ItemType::Strategy | ItemType::Initiative | ItemType::Task => return Ok(()),
+    };
+    debug_assert!(
+        in_transaction(conn),
+        "the lock of a row of {table} is outside a transaction"
+    );
+    sql_query(format!("SELECT 1 FROM {table} WHERE id = $1 FOR UPDATE"))
+        .bind::<diesel::sql_types::Uuid, _>(item_id)
+        .execute(conn)?;
+    Ok(())
+}
+
+/// Whether a transaction of diesel is open on the connection.
+fn in_transaction(conn: &mut PgConnection) -> bool {
+    use diesel::connection::{AnsiTransactionManager, TransactionManager};
+    AnsiTransactionManager::transaction_manager_status_mut(conn)
+        .transaction_depth()
+        .is_ok_and(|depth| depth.is_some())
+}
+
+/// The board of a new ADR, checked: the ONE place that refuses a board of a
+/// different level ([`ItemError::NotAnAdrBoard`]). [`create_adr`] asks it, and
+/// the server asks it before the right to create, so that a caller learns the
+/// wrong board and not a team to join.
+pub fn require_adr_board(conn: &mut PgConnection, board_id: Uuid) -> Result<(), ItemError> {
+    use crate::schema::boards::dsl;
+    let (slug, level, team_id): (String, BoardLevel, Option<Uuid>) = dsl::boards
+        .filter(dsl::id.eq(board_id))
+        .filter(dsl::deleted_at.is_null())
+        .select((dsl::slug, dsl::board_level, dsl::team_id))
+        .first(conn)
+        .optional()?
+        .ok_or(ItemError::BoardNotFound(board_id))?;
+    if level == BoardLevel::Adr {
+        return Ok(());
+    }
+    let adr_board: Option<String> = match team_id {
+        Some(team_id) => dsl::boards
+            .filter(dsl::team_id.eq(team_id))
+            .filter(dsl::board_level.eq(BoardLevel::Adr))
+            .filter(dsl::deleted_at.is_null())
+            .select(dsl::slug)
+            .first(conn)
+            .optional()?,
+        None => None,
+    };
+    Err(ItemError::NotAnAdrBoard {
+        board: slug,
+        level,
+        adr_board,
+    })
 }
 
 /// What [`set_document_owner`] did (KAIROS-T-0893).
@@ -1270,7 +1350,9 @@ pub struct DocumentOwnerChange {
 /// stays with the organization ([`ItemError::DictionaryOfTeam`]).
 ///
 /// NO RULE is applied here. Who may change the owner is the caller's: the
-/// server asks it in the transaction of this call.
+/// server asks it in the transaction of this call, on the row that it locked
+/// ([`lock_owned_row`]). This function locks the row too, so two changes at
+/// the same time go one after the other.
 pub fn set_document_owner(
     conn: &mut PgConnection,
     document_id: Uuid,
@@ -1283,6 +1365,7 @@ pub fn set_document_owner(
             .filter(dsl::id.eq(document_id))
             .filter(dsl::deleted_at.is_null())
             .select(Document::as_select())
+            .for_update()
             .first(conn)
             .optional()?
             .ok_or(ItemError::ItemNotFound {
@@ -1523,7 +1606,10 @@ pub fn create_adr(
 ) -> Result<Adr, ItemError> {
     conn.transaction::<_, ItemError, _>(|conn| {
         let placement = match input.board_id {
-            Some(board_id) => Some((board_id, resolve_column(conn, board_id, input.column_id)?)),
+            Some(board_id) => {
+                require_adr_board(conn, board_id)?;
+                Some((board_id, resolve_column(conn, board_id, input.column_id)?))
+            }
             None => None,
         };
         // KAIROS-A-0094: the owner of an ADR is the team of the board that it
@@ -1533,6 +1619,9 @@ pub fn create_adr(
             Some((board_id, _)) => board_team(conn, board_id)?,
             None => None,
         };
+        // The delete of the team waits for this create, or this create finds
+        // no live team, as in `create_document`.
+        require_live_owner(conn, team_id)?;
         let (content, template) = content_of_new_item(conn, input.content, "adr", None)?;
         let mut created: Adr = diesel::insert_into(crate::schema::adrs::table)
             .values(NewAdr {

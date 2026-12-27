@@ -130,8 +130,10 @@ pub(crate) fn add(
     uri: &str,
     label: Option<&str>,
 ) -> Result<ExternalRef, ApiError> {
-    require_edit(conn, role, user, item)?;
-    external_refs::link(conn, item.0, uri, label, user).map_err(map_error)
+    crate::api::atomically(conn, |conn| {
+        require_edit(conn, role, user, item)?;
+        external_refs::link(conn, item.0, uri, label, user).map_err(map_error)
+    })
 }
 
 /// Remove the reference of `item` with this URI as `user`. See the module
@@ -143,8 +145,10 @@ pub(crate) fn remove(
     item: (Uuid, ItemType),
     uri: &str,
 ) -> Result<ExternalRef, ApiError> {
-    require_edit(conn, role, user, item)?;
-    external_refs::unlink(conn, item.0, uri, user).map_err(map_error)
+    crate::api::atomically(conn, |conn| {
+        require_edit(conn, role, user, item)?;
+        external_refs::unlink(conn, item.0, uri, user).map_err(map_error)
+    })
 }
 
 /// The external references of an item (open tenant-wide). The item can be

@@ -103,6 +103,11 @@ test('admin lists: streams, metadata and members are lines with a menu', async (
       await renamed.getByRole('button', { name: 'Add', exact: true }).click();
       await expect(renamed.getByRole('button', { name: 'Remove', exact: true })).toBeVisible();
       await expect(renamed.getByLabel('Name', { exact: true })).toHaveValue('Not saved');
+      // A closed line keeps it as well.
+      await renamed.locator('.kairos-row__toggle').click();
+      await expect(renamed.locator('.kairos-row__body')).toBeHidden();
+      await openRow(renamed);
+      await expect(renamed.getByLabel('Name', { exact: true })).toHaveValue('Not saved');
       // So does a save that the server refuses.
       await renamed.getByLabel('Slug', { exact: true }).fill('9lives');
       await renamed.getByRole('button', { name: 'Save', exact: true }).click();
@@ -134,6 +139,15 @@ test('admin lists: streams, metadata and members are lines with a menu', async (
       await expect(line.getByLabel('Slug', { exact: true })).toHaveValue(one.slug);
       await expect(line.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
       await noScroll(page);
+      // The slug of another definition: the server refuses it, and the form
+      // keeps the text.
+      const other = list.find((d: any) => d.id !== one.id);
+      await line.getByLabel('Name', { exact: true }).fill('Not saved');
+      await line.getByLabel('Slug', { exact: true }).fill(other.slug);
+      await line.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.locator('.cl-alert[role="alert"]').first()).toBeVisible();
+      await expect(line.getByLabel('Name', { exact: true })).toHaveValue('Not saved');
+      await expect(line.getByLabel('Slug', { exact: true })).toHaveValue(other.slug);
     });
 
     await test.step('members: a link, a menu, and "Make admin" does not ask', async () => {
@@ -153,8 +167,11 @@ test('admin lists: streams, metadata and members are lines with a menu', async (
       await expect(page.locator('.kairos-row:visible')).toHaveCount(1);
     });
   } finally {
-    await call('PATCH', `/api/members/${carol.user_id}`, { role: 'member' });
-    await call('DELETE', `/api/delivery-streams/${stream.id}`);
+    try {
+      await call('PATCH', `/api/members/${carol.user_id}`, { role: 'member' });
+    } finally {
+      await call('DELETE', `/api/delivery-streams/${stream.id}`);
+    }
   }
   expect(errors).toEqual([]);
 });

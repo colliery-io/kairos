@@ -1,8 +1,10 @@
 //! The list of an admin page (KAIROS-T-0863, KAIROS-D-0024): one line for
 //! each entry, with a filter box above the lines. A click on a line opens
-//! the entry in place, and the actions are in its "More" menu. A closed
-//! entry builds no form and reads nothing. An entry with a page of its own
-//! is an [`AdminLinkRow`]: a click opens that page (KAIROS-T-0864).
+//! the entry in place, and the actions are in its "More" menu. An entry
+//! that nobody opened builds no form and reads nothing. An entry that closes
+//! keeps its form, with the text in it (KAIROS-T-0888). An entry with a page
+//! of its own is an [`AdminLinkRow`]: a click opens that page
+//! (KAIROS-T-0864).
 //!
 //! The page makes one [`RowList`] outside its loaded data, so a new read of
 //! the list (each save makes one) keeps the open entries and the filter.
@@ -115,6 +117,8 @@ pub(crate) fn AdminRow(
     let key = StoredValue::new(key);
     let open = Memo::new(move |_| key.with_value(|key| list.is_open(key)));
     let expanded = move || open.get().to_string();
+    // It stays true after the first open: a close hides the form only.
+    let opened = Memo::new(move |before: Option<&bool>| before == Some(&true) || open.get());
     let name = title.clone();
     let hidden = Memo::new(move |_| !list.shows(&texts));
     let children = StoredValue::new(children);
@@ -136,8 +140,13 @@ pub(crate) fn AdminRow(
                 </button>
                 <RowEnd name facts attention menu=Some(menu)/>
             </div>
-            <Show when=move || open.get()>
-                <div class="kairos-row__body">{children.with_value(|children| children())}</div>
+            <Show when=move || opened.get()>
+                <div
+                    class="kairos-row__body"
+                    style:display=move || if open.get() { "" } else { "none" }
+                >
+                    {children.with_value(|children| children())}
+                </div>
             </Show>
         </div>
     }

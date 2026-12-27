@@ -207,7 +207,7 @@ test('graph: badges → canvas → deterministic reload → expand → refocus/b
     });
     await expect(panel.getByText('PRD: Portal sign-up flow')).toBeVisible();
     // Docs never render as canvas nodes.
-    await expect(nodeOf(page, 'DEMO-D-0001')).toHaveCount(0);
+    await expect(nodeOf(page, 'WEB-D-0001')).toHaveCount(0);
   });
 
   // 7. WS live: an API transition updates the open canvas --------------------

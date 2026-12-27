@@ -193,7 +193,8 @@ pub(crate) struct BoardPowers {
     pub(crate) transition: bool,
     /// May create this board level's entity (`manage_<family>`).
     pub(crate) create: bool,
-    /// May create documents: in a team, or an organization admin. No
+    /// May create documents: on a delivery board, a person who writes for
+    /// its team; on a different board, a person who has an owner to name. No
     /// capability of a board gives this right (KAIROS-A-0094).
     pub(crate) documents: bool,
     /// May manage the members and grants of the board (KAIROS-T-0412):
@@ -291,7 +292,13 @@ pub(crate) fn board_powers(
             EntityKind::Adr => doc_owner::may_write_docs(me, board_team_id),
             kind => has(create_capability(kind)),
         }),
-        documents: doc_owner::writes_for_some_owner(me),
+        // The dialog of a delivery board starts with the team of the board
+        // as the owner, so it is for a person who writes for that team. A
+        // planning board is shared: any person who has an owner to name.
+        documents: match create_kind {
+            Some(EntityKind::Task) => doc_owner::may_write_docs(me, board_team_id),
+            _ => doc_owner::writes_for_some_owner(me),
+        },
         members: crate::pages::admin::gating::may_administer_board(me, board_slug),
     }
 }
@@ -4937,15 +4944,15 @@ mod tests {
         // manage_strategies there, so create too.
         let strat = board_powers(&bob, "s", Some("t1"), Some(EntityKind::Strategy));
         assert!(strat.transition && strat.create);
-        // Someone else's board: a document of the own team, and nothing else
-        // (KAIROS-A-0094: the owner gives that right, not the board).
+        // The delivery board of someone else: nothing.
+        let other = board_powers(&bob, "web-delivery", Some("t2"), Some(EntityKind::Task));
+        assert_eq!(other, BoardPowers::default());
+        // Org-wide (teamless) board: a document of the own team, and nothing
+        // else (KAIROS-A-0094: the owner gives that right, not the board).
         let documents_only = BoardPowers {
             documents: true,
             ..BoardPowers::default()
         };
-        let other = board_powers(&bob, "web-delivery", Some("t2"), Some(EntityKind::Task));
-        assert_eq!(other, documents_only);
-        // Org-wide (teamless) board: the same.
         let orgwide = board_powers(&bob, "strategy", None, Some(EntityKind::Strategy));
         assert_eq!(orgwide, documents_only);
         // In no team: nothing.

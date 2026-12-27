@@ -56,7 +56,7 @@ test('a document that fails the typed sections of its template has a mark', asyn
   try {
     const doc = await createItem(GUI, alice, 'documents', {
       title: `E2E sections ${run}`,
-      board: 'platform-delivery',
+      team: 'platform',
       template_id: template.id,
       content: '## Goal\n\n',
     });

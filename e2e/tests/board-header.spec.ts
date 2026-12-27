@@ -3,7 +3,7 @@
 //   1. alice (an organization admin) on platform-delivery: the card
 //      filters ("Cards"), the owner lanes ("Lanes"), and the link Members,
 //      which opens the members panel of the board settings;
-//   2. the New document dialog of the board names the owner board;
+//   2. the New document dialog of the board starts with the team as the owner;
 //   3. bob (a member, not an admin) gets no Members link; an ADR board has
 //      no owner lanes.
 
@@ -52,11 +52,11 @@ test('the board header: filters, owner lanes, Members and the New document dialo
     });
   });
 
-  await test.step('the New document dialog names the owner board', async () => {
+  await test.step('the New document dialog starts with the team of the board as the owner', async () => {
     await page.goto('/boards/platform-delivery');
     await (await boardMoreItem(page, 'New document')).click();
-    await expect(page.locator('[data-testid="create-document-owner"]')).toContainText(
-      `The owner board is ${platform.name}.`,
+    await expect(page.locator('[data-testid="create-document-owner"] select')).toHaveValue(
+      'platform',
     );
     await page.keyboard.press('Escape');
   });

@@ -56,7 +56,8 @@ journey(
       // link preview of each page has a hidden option "Preview ...".
       await expect(columns.locator('[data-testid="column-row"][data-column="Review"]')).toBeVisible({ timeout: 10_000 });
 
-      const transitions = page.locator('.cl-panel', { hasText: 'Transitions' }).first();
+      const transitions = page.locator('details.cl-disclosure', { hasText: 'Transitions' }).first();
+      await transitions.locator('summary').first().click();
       // `hasText` is a substring match and several captions mention "To",
       // so select the field by its exact label.
       const field = (label: string) =>

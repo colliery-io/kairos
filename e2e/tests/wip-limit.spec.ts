@@ -41,10 +41,11 @@ test('a column has a WIP limit, and the board marks the column over it', async (
     await test.step('login, and set the limit of Active to 1', async () => {
       await login(page);
       await page.goto(`/admin/boards/${board.id}`);
-      const field = activeRow().locator('[data-testid="wip-limit"] input');
-      await expect(field).toBeVisible({ timeout: 30_000 });
-      await field.fill('1');
-      await activeRow().getByRole('button', { name: 'Set limit' }).click();
+      const cell = activeRow().locator('[data-testid="wip-limit"]');
+      await expect(cell).toHaveText('none', { timeout: 30_000 });
+      await cell.getByRole('button').click();
+      await cell.getByRole('textbox').fill('1');
+      await cell.getByRole('textbox').press('Enter');
       await expect(page.getByText('Kairos set the WIP limit of the column to 1.')).toBeVisible();
     });
 
@@ -60,10 +61,11 @@ test('a column has a WIP limit, and the board marks the column over it', async (
 
     await test.step('an empty field removes the limit', async () => {
       await page.goto(`/admin/boards/${board.id}`);
-      const field = activeRow().locator('[data-testid="wip-limit"] input');
-      await expect(field).toHaveValue('1', { timeout: 30_000 });
-      await field.fill('');
-      await activeRow().getByRole('button', { name: 'Set limit' }).click();
+      const cell = activeRow().locator('[data-testid="wip-limit"]');
+      await expect(cell).toHaveText('1', { timeout: 30_000 });
+      await cell.getByRole('button').click();
+      await cell.getByRole('textbox').fill('');
+      await cell.getByRole('textbox').press('Enter');
       await expect(page.getByText('Kairos removed the WIP limit of the column.')).toBeVisible();
       await page.goto('/boards/platform-delivery');
       await expect(page.locator('article.kairos-card').first()).toBeVisible();

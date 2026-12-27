@@ -46,6 +46,10 @@ test('the board header: filters, owner lanes, Members and the New document dialo
     await expect(members).toHaveAttribute('href', new RegExp(`^/admin/boards/${platform.id}#`));
     await members.click();
     await expect(page).toHaveURL(new RegExp(`/admin/boards/${platform.id}`));
+    // KAIROS-T-0865: the link opens the section of the members.
+    await expect(page.getByRole('button', { name: 'Add member with grants' })).toBeVisible({
+      timeout: 30_000,
+    });
   });
 
   await test.step('the New document dialog names the owner board', async () => {

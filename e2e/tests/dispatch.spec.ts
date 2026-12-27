@@ -17,6 +17,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { test, expect, type Page } from '@playwright/test';
+import { openSection } from '../helpers/admin';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, transitionTask, tryArchiveTask } from '../helpers/api';
 
@@ -84,6 +85,7 @@ test('a dispatch rule of the board settings sends a signed delivery, and the log
     await test.step('login, and make a target on the board settings page', async () => {
       await login(page);
       await page.goto(`/admin/boards/${board.id}`);
+      await openSection(page, 'Agent dispatch');
       await expect(panel).toBeVisible({ timeout: 30_000 });
       await field('Target name').locator('input').fill(name);
       await field('URL').locator('input').fill(receiver.url);

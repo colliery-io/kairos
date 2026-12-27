@@ -442,6 +442,11 @@ Use these components. Do not make a second one for the same job.
   actions are in its "More" menu, and a delete asks first. A closed entry
   reads nothing. An entry with a page of its own is an `AdminLinkRow`: a
   click opens that page. `About` holds the rules of the fields of a form.
+- **The columns of a board** (`pages/admin/board_columns.rs`). A value edits
+  in place: a click makes it a field, Enter saves and Escape cancels. A
+  refused save keeps the text. A line moves by its handle, with a drag or with
+  the arrow keys. The state that a person made (an open field, an open
+  section) is outside the loaded data, so a save keeps it.
 - **A menu for the rare actions** (Aurora `Menu` and `MenuItem`): the
   More menu of a board, of an item and of a row.
 

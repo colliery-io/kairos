@@ -129,7 +129,8 @@ journey(
     await step(alice, 'grants her the two capabilities she needs on that board, and nothing else', async () => {
       const page = await alice.gui();
       await page.goto(`/admin/boards/${team.fixture.boardId}`);
-      const members = panel(page, 'Members and capabilities');
+      const members = page.locator('details.cl-disclosure', { hasText: 'Members and capabilities' });
+      await members.locator('summary').first().click();
       await members.locator('.cl-field', { hasText: 'Organization member' }).locator('select')
         .selectOption(joiner.credentials.email);
       // The grant editor is toggles over the A-0006 vocabulary, each row

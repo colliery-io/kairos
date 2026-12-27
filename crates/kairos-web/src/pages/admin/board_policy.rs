@@ -15,10 +15,11 @@ use aurora_dark::components::{Button, Group, Panel, Stack, Switch, Text, TextInp
 use leptos::prelude::*;
 
 use super::api::{self, BoardPolicy, ColumnFlag};
+use super::row_list::About;
 use super::{MutationOutcome, run_mutation};
 use crate::auth::use_auth;
 
-/// The label of the switch of a column flag. Pure, host-tested.
+/// The name of the switch of a column flag. Pure, host-tested.
 pub(crate) fn flag_label(flag: ColumnFlag) -> &'static str {
     match flag {
         ColumnFlag::Claims => "Gives claims",
@@ -46,31 +47,27 @@ pub(crate) fn flag_message(flag: ColumnFlag, on: bool) -> String {
     }
 }
 
-/// The title, the caption and the switch label of the panel of a policy.
-/// Pure, host-tested.
-pub(crate) fn policy_words(policy: BoardPolicy) -> (&'static str, &'static str, &'static str) {
+/// The label of the switch of a policy, and what "About" says of it. Pure,
+/// host-tested.
+pub(crate) fn policy_words(policy: BoardPolicy) -> (&'static str, &'static str) {
     match policy {
         BoardPolicy::Parent => (
-            "Board policy: parent gate",
-            "When the policy is on, a task moves into a column that gives claims only while \
-             its initiative is active. An initiative in Active or Monitoring is active. A \
-             bucket initiative is always active. A task with no initiative moves freely.",
-            "A task needs an active initiative",
+            "Parent gate: a task needs an active initiative",
+            "Parent gate: a task moves into a column that gives claims only while its \
+             initiative is active. An initiative in Active or Monitoring is active. A bucket \
+             initiative is always active. A task with no initiative moves freely.",
         ),
         BoardPolicy::Owner => (
-            "Board policy: owner gate",
-            "When the policy is on, an initiative moves to Active only with an owner. The \
-             owner of an initiative in Active or Monitoring cannot release it. A hand-off \
-             changes the owner.",
-            "An initiative needs an owner",
+            "Owner gate: an initiative needs an owner",
+            "Owner gate: an initiative moves to Active only with an owner. The owner of an \
+             initiative in Active or Monitoring cannot release it. A hand-off changes the \
+             owner.",
         ),
         BoardPolicy::Blockers => (
-            "Board policy: blockers gate",
-            "When the policy is on, Kairos refuses a move of a task with an open blocker. \
-             The rule applies to a column that gives claims and to a done column. A cancelled \
-             blocker is open. When the policy is off, Kairos records the move and gives a \
-             warning.",
-            "A task needs completed blockers",
+            "Blockers gate: a task needs completed blockers",
+            "Blockers gate: Kairos refuses a move of a task with an open blocker. The rule \
+             applies to a column that gives claims and to a done column. A cancelled blocker \
+             is open. When the policy is off, Kairos records the move and gives a warning.",
         ),
     }
 }
@@ -91,16 +88,17 @@ pub(crate) fn policy_message(policy: BoardPolicy, on: bool) -> String {
 #[component]
 pub(crate) fn ColumnFlagSwitch(
     board_id: String,
-    column_id: String,
+    column: api::BoardColumn,
     flag: ColumnFlag,
-    on: bool,
     busy: RwSignal<bool>,
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
-    let checked = RwSignal::new(on);
-    let ids = StoredValue::new((board_id, column_id));
+    let checked = RwSignal::new(flag.of(&column));
+    // The head of the table has the label, so the switch names its column.
+    let name = format!("{}: {}", flag_label(flag), column.name);
+    let ids = StoredValue::new((board_id, column.id));
     let on_change = Callback::new(move |value: bool| {
         let (board_id, column_id) = ids.get_value();
         run_mutation(
@@ -113,7 +111,7 @@ pub(crate) fn ColumnFlagSwitch(
                     .await
                     .map(|_| ());
                 if result.is_err() {
-                    checked.set(!value);
+                    checked.try_set(!value);
                 }
                 result
             },
@@ -125,13 +123,13 @@ pub(crate) fn ColumnFlagSwitch(
     };
     view! {
         <span data-testid=testid>
-            <Switch checked label=flag_label(flag) disabled=busy on_change/>
+            <Switch checked disabled=busy on_change attr:aria-label=name/>
         </span>
     }
 }
 
-/// The policies of the board, by its level: one panel per policy. Nothing
-/// for a level with no policy.
+/// The policies of the board, by its level: one switch per policy, with the
+/// long text behind "About". Nothing for a level with no policy.
 #[component]
 pub(crate) fn BoardPolicyPanel(
     board: api::Board,
@@ -139,22 +137,48 @@ pub(crate) fn BoardPolicyPanel(
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
 ) -> impl IntoView {
-    let size = board.size_warning.map(|size| {
-        view! { <SizeWarningField board_id=board.id.clone() size busy outcome reload/> }
-    });
-    view! {
-        {BoardPolicy::for_level(&board.board_level)
-            .iter()
-            .map(|&policy| {
-                view! {
-                    <PolicySwitch board_id=board.id.clone() policy on=policy.of(&board)
-                        busy outcome reload/>
-                }
-            })
-            .collect_view()}
-        {size}
-    }
+    let policies = BoardPolicy::for_level(&board.board_level);
+    let size = board.size_warning;
+    (!policies.is_empty() || size.is_some()).then(|| {
+        view! {
+            <Panel title="Policies">
+                <Stack gap="sm">
+                    {policies
+                        .iter()
+                        .map(|&policy| {
+                            view! {
+                                <PolicySwitch board_id=board.id.clone() policy
+                                    on=policy.of(&board) busy outcome reload/>
+                            }
+                        })
+                        .collect_view()}
+                    {size.map(|size| view! {
+                        <SizeWarningField board_id=board.id.clone() size busy outcome reload/>
+                    })}
+                    <About label="About the policies">
+                        {policies
+                            .iter()
+                            .map(|&policy| view! {
+                                <Text dimmed=true size="xs">{policy_words(policy).1}</Text>
+                            })
+                            .collect_view()}
+                        {size.map(|_| view! {
+                            <Text dimmed=true size="xs">{SIZE_ABOUT}</Text>
+                        })}
+                        <Text dimmed=true size="xs">
+                            "An agent and the command line set the same policies."
+                        </Text>
+                    </About>
+                </Stack>
+            </Panel>
+        }
+    })
 }
+
+/// What "About" says of the size of an initiative (KAIROS-T-0779).
+const SIZE_ABOUT: &str = "Initiative size: past this many tasks, Kairos asks whether an \
+                          initiative is too big, and where it can split. It is a warning only. \
+                          The card of the initiative shows its size.";
 
 /// The number of `size_warning`, or why it is not one. Pure, host-tested.
 pub(crate) fn parse_size(text: &str) -> Result<i32, String> {
@@ -201,23 +225,19 @@ fn SizeWarningField(
         );
     });
     view! {
-        <Panel title="Initiative size" caption="Past this many tasks, Kairos asks whether an \
-            initiative is too big, and where it can split. It is a warning only. The card of \
-            the initiative shows its size.">
             <Stack gap="xs">
                 <Group align="end" gap="sm">
                     <span data-testid="size_warning">
-                        <TextInput label="Tasks" value=value/>
+                        <TextInput label="Warn past this many tasks" value=value/>
                     </span>
                     <Button size="xs" disabled=busy on_click=save>"Save"</Button>
                 </Group>
                 {move || error.get().map(|why| view! { <Text size="xs" dimmed=true>{why}</Text> })}
             </Stack>
-        </Panel>
     }
 }
 
-/// The panel of one policy. The switch shows the value of the board; a
+/// The switch of one policy. The switch shows the value of the board; a
 /// click sends the new value, and a refusal turns the switch back.
 #[component]
 fn PolicySwitch(
@@ -229,7 +249,6 @@ fn PolicySwitch(
     reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
-    let (title, caption, label) = policy_words(policy);
     let checked = RwSignal::new(on);
     let board_id = StoredValue::new(board_id);
     let on_change = Callback::new(move |value: bool| {
@@ -244,23 +263,16 @@ fn PolicySwitch(
                     .await
                     .map(|_| ());
                 if result.is_err() {
-                    checked.set(!value);
+                    checked.try_set(!value);
                 }
                 result
             },
         );
     });
     view! {
-        <Panel title=title caption=caption>
-            <Stack gap="xs">
-                <span data-testid=policy.field()>
-                    <Switch checked label=label disabled=busy on_change/>
-                </span>
-                <Text dimmed=true size="xs">
-                    "An agent and the command line set the same policy."
-                </Text>
-            </Stack>
-        </Panel>
+        <span data-testid=policy.field()>
+            <Switch checked label=policy_words(policy).0 disabled=busy on_change/>
+        </span>
     }
 }
 
@@ -291,19 +303,20 @@ mod tests {
 
     #[test]
     fn each_policy_has_its_words() {
-        assert_eq!(
-            policy_words(BoardPolicy::Parent).0,
-            "Board policy: parent gate"
+        assert!(
+            policy_words(BoardPolicy::Parent)
+                .0
+                .starts_with("Parent gate: ")
         );
-        assert_eq!(
-            policy_words(BoardPolicy::Owner).0,
-            "Board policy: owner gate"
+        assert!(
+            policy_words(BoardPolicy::Owner)
+                .0
+                .starts_with("Owner gate: ")
         );
-        let (title, caption, label) = policy_words(BoardPolicy::Blockers);
-        assert_eq!(title, "Board policy: blockers gate");
-        assert!(caption.contains("Kairos refuses a move of a task with an open blocker."));
-        assert!(caption.contains("A cancelled blocker is open."));
-        assert_eq!(label, "A task needs completed blockers");
+        let (label, about) = policy_words(BoardPolicy::Blockers);
+        assert_eq!(label, "Blockers gate: a task needs completed blockers");
+        assert!(about.contains("Kairos refuses a move of a task with an open blocker."));
+        assert!(about.contains("A cancelled blocker is open."));
         assert_eq!(
             policy_message(BoardPolicy::Blockers, true),
             "Kairos turned the blockers gate of the board on."
@@ -335,8 +348,8 @@ mod tests {
             BoardPolicy::Owner,
             BoardPolicy::Blockers,
         ] {
-            let (title, caption, label) = policy_words(policy);
-            texts.extend([title.to_string(), caption.to_string(), label.to_string()]);
+            let (label, about) = policy_words(policy);
+            texts.extend([label.to_string(), about.to_string()]);
             texts.push(policy_message(policy, true));
             texts.push(policy_message(policy, false));
         }

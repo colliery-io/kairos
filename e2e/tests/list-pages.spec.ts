@@ -16,6 +16,7 @@
 // stack does not build 6 runs of one repository in the time of a spec.
 
 import { test, expect, type Page } from '@playwright/test';
+import { openSection } from '../helpers/admin';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, patchTask } from '../helpers/api';
 
@@ -84,6 +85,7 @@ test('the delivery log has Older and Newer', async ({ page }) => {
     }
     await login(page);
     await page.goto(`/admin/boards/${board.id}`);
+    await openSection(page, 'Agent dispatch');
     const pager = page.locator('[data-testid="delivery-log-pager"]');
     await expect(pager).toBeVisible({ timeout: 30_000 });
     await expect(pager.getByText('Page 1')).toBeVisible();

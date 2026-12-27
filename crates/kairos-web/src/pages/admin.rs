@@ -48,6 +48,7 @@ pub(crate) mod gating;
 
 mod agent_keys;
 pub(crate) mod api;
+mod board_columns;
 mod board_policy;
 mod boards;
 mod capabilities;

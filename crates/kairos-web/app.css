@@ -792,6 +792,84 @@ a.kairos-row__toggle {
   padding: var(--space-xs) 0 var(--space-md) var(--space-lg);
 }
 
+/* The columns of a board, one line each (pages/admin/board_columns.rs). */
+.kairos-columns__handle {
+  padding: var(--space-xs);
+  color: var(--faint);
+  cursor: grab;
+  user-select: none;
+}
+
+.kairos-columns__handle:focus-visible,
+.kairos-columns__value:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 1px;
+}
+
+/* A value that a click makes a field. Both take the same space: the page
+   does not move when a field opens or closes. */
+.kairos-columns__value,
+.kairos-columns__field {
+  display: block;
+  box-sizing: border-box;
+  width: 200px;
+}
+
+.kairos-columns__value {
+  padding: var(--space-xs) 0;
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.kairos-columns__value:hover {
+  border-bottom-color: var(--border);
+}
+
+/* Where a drop puts the line. */
+.kairos-columns tr[data-drop="above"] > td {
+  box-shadow: inset 0 2px 0 var(--ice);
+}
+
+.kairos-columns tr[data-drop="below"] > td {
+  box-shadow: inset 0 -2px 0 var(--ice);
+}
+
+/* A screen that is too narrow for the table beside the nav: a line wraps,
+   and each cell has its own label. */
+@media (max-width: 1200px) {
+  .kairos-columns thead {
+    display: none;
+  }
+
+  .kairos-columns tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .kairos-columns tbody tr > td {
+    border-bottom: 0;
+  }
+
+  /* The menu opens to the left, so its button is at the right edge. */
+  .kairos-columns tbody tr > td:last-child {
+    margin-left: auto;
+  }
+
+  .kairos-columns td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--faint);
+    font-size: var(--fs-xs);
+  }
+}
+
 .kairos-about > summary {
   color: var(--faint);
   font-size: var(--fs-xs);

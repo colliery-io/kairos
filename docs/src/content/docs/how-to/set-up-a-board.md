@@ -176,9 +176,9 @@ A WIP limit is the most live items that a column should hold. For example, set 1
 item in Active for each member of the team. Kairos does not refuse a move over
 the limit. It warns, and the board marks the column.
 
-- On the board settings page (**Admin → Boards**, then the board), type the
-  limit in the **WIP limit** field of the column, and click **Set limit**. To
-  remove the limit, clear the field and click **Set limit**.
+- On the board settings page (**Admin → Boards**, then the board), click the
+  value under **WIP limit** in the line of the column. Type the limit and push
+  Enter. To remove the limit, clear the field and push Enter.
 - Or the CLI: `kairos boards wip-limit <board> Active --limit 3`, and
   `--none` to remove it.
 - Or the API: `PATCH /api/boards/{id}/columns/{col_id}` with

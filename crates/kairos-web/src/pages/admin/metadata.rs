@@ -2,17 +2,20 @@
 //! typed fields (`string` / `enum` / `date`) items can carry; enum
 //! definitions get an option-list editor (the server requires non-empty
 //! options for enums and forbids them otherwise — 422 `VALIDATION`).
+//!
+//! KAIROS-T-0888: one line for each definition, which opens its form in
+//! place ([`super::row_list`]). "Delete" is in its menu and asks first.
 
 use aurora_dark::components::{
-    Button, Code, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
-    Pill, Select, Stack, Text, TextInput,
+    Button, ConfirmDialog, Empty, ErrorState, Group, Loading, MenuItem, PageHeader, Panel, Pill,
+    Select, Stack, Text, TextInput,
 };
 use aurora_dark::frame::use_toaster;
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{About, Composer, FormToggle};
+use super::row_list::{About, AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{MutationNotice, MutationOutcome, SLUG_HINT, run_mutation, show_warnings};
 use crate::auth::use_auth;
 
@@ -108,6 +111,7 @@ pub fn AdminMetadataPage() -> impl IntoView {
     };
 
     let creating = RwSignal::new(false);
+    let rows = RowList::new();
     // What "Delete" asks about: the id and the name.
     let deleting = RwSignal::new((String::new(), String::new()));
     let delete_open = RwSignal::new(false);
@@ -153,6 +157,7 @@ pub fn AdminMetadataPage() -> impl IntoView {
             </Panel>
             </Composer>
             <Panel title="Definitions">
+                <RowFilter list=rows label="Find a definition by its name, its type or a value"/>
                 {move || match definitions.get() {
                     None => view! { <Loading/> }.into_any(),
                     Some(Err(error)) => view! {
@@ -161,9 +166,15 @@ pub fn AdminMetadataPage() -> impl IntoView {
                     Some(Ok(list)) if list.is_empty() => view! {
                         <Empty message="The organization has no metadata definitions. Select New definition to make one."/>
                     }.into_any(),
-                    Some(Ok(list)) => list.into_iter().map(|definition| {
-                        view! { <DefinitionRow definition busy outcome reload deleting delete_open/> }
-                    }).collect_view().into_any(),
+                    Some(Ok(list)) => view! {
+                        <NoMatch list=rows texts=list.iter().map(filter_texts).collect()/>
+                        {list.into_iter().map(|definition| {
+                            view! {
+                                <DefinitionRow definition busy outcome reload list=rows deleting
+                                    delete_open/>
+                            }
+                        }).collect_view()}
+                    }.into_any(),
                 }}
             </Panel>
         </Stack>
@@ -182,33 +193,84 @@ pub fn AdminMetadataPage() -> impl IntoView {
     }
 }
 
-/// One definition row with inline edit (name/slug, and the option list for
-/// enums) and delete.
+/// The texts that the filter reads. Pure.
+fn filter_texts(definition: &api::MetadataDefinition) -> Vec<String> {
+    let mut texts = vec![
+        definition.name.clone(),
+        definition.slug.clone(),
+        definition.field_type.clone(),
+    ];
+    texts.extend(definition.enum_options.iter().cloned());
+    texts
+}
+
+/// One definition: its line, its menu, and its form while it is open.
 #[component]
 fn DefinitionRow(
     definition: api::MetadataDefinition,
     busy: RwSignal<bool>,
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
+    list: RowList,
     deleting: RwSignal<(String, String)>,
     delete_open: RwSignal<bool>,
+) -> impl IntoView {
+    let texts = filter_texts(&definition);
+    let definition = StoredValue::new(definition);
+    let menu: ChildrenFn = std::sync::Arc::new(move || {
+        view! {
+            <MenuItem danger=true on_click=Callback::new(move |()| {
+                deleting.set(definition.with_value(|one| (one.id.clone(), one.name.clone())));
+                delete_open.set(true);
+            })>
+                "Delete"
+            </MenuItem>
+        }
+        .into_any()
+    });
+    let (key, title, quiet, facts) = definition.with_value(|one| {
+        // The values of an enum in their order: the scale.
+        let quiet = if one.enum_options.is_empty() {
+            one.slug.clone()
+        } else {
+            format!("{} · {}", one.slug, one.enum_options.join(", "))
+        };
+        let mut facts = vec![one.field_type.clone()];
+        if one.is_system_default {
+            facts.push("system default".to_string());
+        }
+        (one.id.clone(), one.name.clone(), quiet, facts)
+    });
+    view! {
+        <AdminRow list key title quiet texts facts menu>
+            <DefinitionForm definition=definition.get_value() busy outcome reload/>
+        </AdminRow>
+    }
+}
+
+/// The form of an open definition: its name, its slug, and the values of an
+/// enum.
+#[component]
+fn DefinitionForm(
+    definition: api::MetadataDefinition,
+    busy: RwSignal<bool>,
+    outcome: RwSignal<MutationOutcome>,
+    reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
     let toaster = use_toaster();
     let definition_id = StoredValue::new(definition.id.clone());
     let is_enum = definition.field_type == "enum";
-    let editing = RwSignal::new(false);
     let edit_name = RwSignal::new(definition.name.clone());
     let edit_slug = RwSignal::new(definition.slug.clone());
     let edit_options = RwSignal::new(definition.enum_options.clone());
-    let deleted_name = definition.name.clone();
 
     let on_save = move |_| {
         let id = definition_id.get_value();
         let (n, s) = (edit_name.get_untracked(), edit_slug.get_untracked());
         let options = is_enum.then(|| edit_options.get_untracked());
-        // The form stays open: a refusal keeps the text. A success reads the
-        // list again, and the new row has a closed form.
+        // A refusal keeps the text. A success reads the list again, and the
+        // entry stays open with the saved values.
         run_mutation(
             busy,
             outcome,
@@ -221,57 +283,22 @@ fn DefinitionRow(
             },
         );
     };
-    let on_delete = move |_| {
-        deleting.set((definition_id.get_value(), deleted_name.clone()));
-        delete_open.set(true);
-    };
 
     view! {
-        <Stack gap="xs">
-            <Group justify="between" wrap=true>
-                <Group gap="sm" wrap=true>
-                    <Text bright=true>{definition.name.clone()}</Text>
-                    <Code>{definition.slug.clone()}</Code>
-                    <Pill color=token::VIOLET>{definition.field_type.clone()}</Pill>
-                    {is_enum.then(|| view! {
-                        <Group gap="xs" wrap=true>
-                            {definition.enum_options.clone().into_iter().map(|option| view! {
-                                <Pill color=token::TEAL>{option}</Pill>
-                            }).collect_view()}
-                        </Group>
-                    })}
-                    {definition.is_system_default.then(|| view! {
-                        <Pill color=token::GOLD>"system default"</Pill>
-                    })}
-                </Group>
-                <Group gap="xs">
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| editing.update(|open| *open = !*open))>
-                        {move || if editing.get() { "Close" } else { "Edit" }}
-                    </Button>
-                    <Button variant="default" size="xs" bad=true on_click=Callback::new(on_delete)>
-                        "Delete"
-                    </Button>
-                </Group>
+        <Stack gap="sm">
+            <Group gap="sm" wrap=true top=true>
+                <TextInput label="Name" value=edit_name/>
+                <TextInput label="Slug" value=edit_slug/>
             </Group>
-            <Show when=move || editing.get()>
-                <Stack gap="sm">
-                    <Group gap="sm" wrap=true top=true>
-                        <TextInput label="Name" value=edit_name/>
-                        <TextInput label="Slug" value=edit_slug/>
-                    </Group>
-                    <About>
-                        <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
-                    </About>
-                    {is_enum.then(|| view! {
-                        <EnumOptionsEditor options=edit_options/>
-                    })}
-                    <Group>
-                        <Button size="xs" on_click=Callback::new(on_save)>"Save"</Button>
-                    </Group>
-                </Stack>
-            </Show>
-            <Divider/>
+            <About>
+                <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+            </About>
+            {is_enum.then(|| view! {
+                <EnumOptionsEditor options=edit_options/>
+            })}
+            <Group>
+                <Button size="xs" on_click=Callback::new(on_save)>"Save"</Button>
+            </Group>
         </Stack>
     }
 }

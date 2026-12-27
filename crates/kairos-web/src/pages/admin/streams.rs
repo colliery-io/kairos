@@ -4,15 +4,18 @@
 //! COLLIERY-T-0265: the two forms give the rule of the slug before the
 //! user sends it. A refusal of the server about the slug shows below the
 //! field `Slug`.
+//!
+//! KAIROS-T-0888: one line for each stream, which opens in place
+//! ([`super::row_list`]). "Delete" is in its menu and asks first.
 
 use aurora_dark::components::{
-    Button, Code, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
+    Button, Code, ConfirmDialog, Empty, ErrorState, Group, Loading, MenuItem, PageHeader, Panel,
     Select, Stack, Text, TextInput,
 };
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{About, Composer, FormToggle};
+use super::row_list::{About, AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{
     MutationNotice, MutationOutcome, SLUG_FIELD, SLUG_HINT, refusal_for, run_form_mutation,
     run_mutation,
@@ -26,7 +29,7 @@ pub fn AdminStreamsPage() -> impl IntoView {
     let reload = RwSignal::new(0u32);
     let outcome: RwSignal<MutationOutcome> = RwSignal::new(None);
     let busy = RwSignal::new(false);
-    let expanded = RwSignal::new(None::<String>);
+    let list = RowList::new();
     // The refusal of the create form that is about a field.
     let refused: RwSignal<Option<api::Refusal>> = RwSignal::new(None);
 
@@ -104,6 +107,7 @@ pub fn AdminStreamsPage() -> impl IntoView {
             </Panel>
             </Composer>
             <Panel title="All streams">
+                <RowFilter list label="Find a stream by its name or its description"/>
                 {move || match streams.get() {
                     None => view! { <Loading/> }.into_any(),
                     Some(Err(error)) => view! {
@@ -112,9 +116,12 @@ pub fn AdminStreamsPage() -> impl IntoView {
                     Some(Ok(items)) if items.is_empty() => view! {
                         <Empty message="The organization has no delivery streams. Select New stream to make one."/>
                     }.into_any(),
-                    Some(Ok(items)) => items.into_iter().map(|stream| {
-                        view! { <StreamRow stream busy outcome reload expanded deleting delete_open/> }
-                    }).collect_view().into_any(),
+                    Some(Ok(items)) => view! {
+                        <NoMatch list texts=items.iter().map(filter_texts).collect()/>
+                        {items.into_iter().map(|stream| {
+                            view! { <StreamRow stream busy outcome reload list deleting delete_open/> }
+                        }).collect_view()}
+                    }.into_any(),
                 }}
             </Panel>
         </Stack>
@@ -132,16 +139,62 @@ pub fn AdminStreamsPage() -> impl IntoView {
     }
 }
 
-/// One stream row: identity, inline edit, delete, expandable teams panel.
+/// The texts that the filter reads. Pure.
+fn filter_texts(stream: &api::DeliveryStream) -> Vec<String> {
+    vec![
+        stream.name.clone(),
+        stream.slug.clone(),
+        stream.description.clone().unwrap_or_default(),
+    ]
+}
+
+/// One stream: its line, its menu, and its detail while it is open.
 #[component]
 fn StreamRow(
     stream: api::DeliveryStream,
     busy: RwSignal<bool>,
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
-    expanded: RwSignal<Option<String>>,
+    list: RowList,
     deleting: RwSignal<(String, String)>,
     delete_open: RwSignal<bool>,
+) -> impl IntoView {
+    let texts = filter_texts(&stream);
+    let stream = StoredValue::new(stream);
+    let menu: ChildrenFn = std::sync::Arc::new(move || {
+        view! {
+            <MenuItem danger=true on_click=Callback::new(move |()| {
+                deleting.set(stream.with_value(|stream| (stream.id.clone(), stream.name.clone())));
+                delete_open.set(true);
+            })>
+                "Delete"
+            </MenuItem>
+        }
+        .into_any()
+    });
+    let (key, title, quiet) = stream.with_value(|stream| {
+        let quiet = match stream.description.as_deref() {
+            Some(description) if !description.is_empty() => {
+                format!("{} · {description}", stream.slug)
+            }
+            _ => stream.slug.clone(),
+        };
+        (stream.id.clone(), stream.name.clone(), quiet)
+    });
+    view! {
+        <AdminRow list key title quiet texts menu>
+            <StreamDetail stream=stream.get_value() busy outcome reload/>
+        </AdminRow>
+    }
+}
+
+/// An open stream: the form on "Edit", and its teams.
+#[component]
+fn StreamDetail(
+    stream: api::DeliveryStream,
+    busy: RwSignal<bool>,
+    outcome: RwSignal<MutationOutcome>,
+    reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
     let stream_id = StoredValue::new(stream.id.clone());
@@ -149,7 +202,6 @@ fn StreamRow(
     let edit_name = RwSignal::new(stream.name.clone());
     let edit_slug = RwSignal::new(stream.slug.clone());
     let edit_description = RwSignal::new(stream.description.clone().unwrap_or_default());
-    let deleted_name = stream.name.clone();
     let refused: RwSignal<Option<api::Refusal>> = RwSignal::new(None);
 
     let on_save = move |_| {
@@ -177,44 +229,14 @@ fn StreamRow(
             },
         );
     };
-    let on_delete = move |_| {
-        deleting.set((stream_id.get_value(), deleted_name.clone()));
-        delete_open.set(true);
-    };
-    let toggle_teams = move |_| {
-        let id = stream_id.get_value();
-        expanded.update(|current| {
-            *current = if current.as_deref() == Some(id.as_str()) {
-                None
-            } else {
-                Some(id)
-            };
-        });
-    };
-    let is_expanded = move || expanded.get().as_deref() == Some(stream_id.get_value().as_str());
 
     view! {
-        <Stack gap="xs">
-            <Group justify="between" wrap=true>
-                <Group gap="sm">
-                    <Text bright=true>{stream.name.clone()}</Text>
-                    <Code>{stream.slug.clone()}</Code>
-                    {stream.description.clone().map(|description| view! {
-                        <Text dimmed=true size="sm">{description}</Text>
-                    })}
-                </Group>
-                <Group gap="xs">
-                    <Button variant="default" size="xs" on_click=Callback::new(toggle_teams)>
-                        {move || if is_expanded() { "Hide teams" } else { "Teams" }}
-                    </Button>
-                    <Button variant="default" size="xs"
-                        on_click=Callback::new(move |_| editing.update(|open| *open = !*open))>
-                        {move || if editing.get() { "Close" } else { "Edit" }}
-                    </Button>
-                    <Button variant="default" size="xs" bad=true on_click=Callback::new(on_delete)>
-                        "Delete"
-                    </Button>
-                </Group>
+        <Stack gap="sm">
+            <Group>
+                <Button variant="default" size="xs"
+                    on_click=Callback::new(move |_| editing.update(|open| *open = !*open))>
+                    {move || if editing.get() { "Close" } else { "Edit" }}
+                </Button>
             </Group>
             <Show when=move || editing.get()>
                 <Stack gap="xs">
@@ -230,10 +252,8 @@ fn StreamRow(
                     </About>
                 </Stack>
             </Show>
-            <Show when=is_expanded>
-                <StreamTeamsPanel stream_id=stream_id.get_value() busy outcome reload/>
-            </Show>
-            <Divider/>
+            <Text dimmed=true size="xs">"Teams"</Text>
+            <StreamTeamsPanel stream_id=stream_id.get_value() busy outcome/>
         </Stack>
     }
 }
@@ -244,9 +264,11 @@ fn StreamTeamsPanel(
     stream_id: String,
     busy: RwSignal<bool>,
     outcome: RwSignal<MutationOutcome>,
-    reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
+    // A change of the teams reads only the teams again. A new read of the
+    // streams would close the form above, with what a person typed in it.
+    let reload = RwSignal::new(0u32);
     let stream = StoredValue::new(stream_id);
     let member_teams = LocalResource::new(move || {
         auth.track_session();
@@ -283,7 +305,11 @@ fn StreamTeamsPanel(
             outcome,
             reload,
             format!("Kairos added the team \"{slug}\" to the stream."),
-            async move { api::add_stream_team(auth, &id, &team_id).await.map(|_| ()) },
+            async move {
+                api::add_stream_team(auth, &id, &team_id).await?;
+                add_slug.try_set(String::new());
+                Ok(())
+            },
         );
     };
 

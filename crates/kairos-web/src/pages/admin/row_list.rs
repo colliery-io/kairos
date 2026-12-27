@@ -1,8 +1,10 @@
 //! The list of an admin page (KAIROS-T-0863, KAIROS-D-0024): one line for
 //! each entry, with a filter box above the lines. A click on a line opens
-//! the entry in place, and the actions are in its "More" menu. A closed
-//! entry builds no form and reads nothing. An entry with a page of its own
-//! is an [`AdminLinkRow`]: a click opens that page (KAIROS-T-0864).
+//! the entry in place, and the actions are in its "More" menu. An entry
+//! that nobody opened builds no form and reads nothing. An entry that closes
+//! keeps its form, with the text in it (KAIROS-T-0888). An entry with a page
+//! of its own is an [`AdminLinkRow`]: a click opens that page
+//! (KAIROS-T-0864).
 //!
 //! The page makes one [`RowList`] outside its loaded data, so a new read of
 //! the list (each save makes one) keeps the open entries and the filter.
@@ -11,6 +13,7 @@ use std::collections::BTreeSet;
 
 use aurora_dark::components::{Button, Empty, Menu, Pill, TextInput};
 use aurora_dark::tokens::token;
+use leptos::context::Provider;
 use leptos::prelude::*;
 
 /// The open entries and the filter of one list.
@@ -49,6 +52,23 @@ impl RowList {
     /// Does the filter leave an entry with these texts? Tracked.
     fn shows(&self, texts: &[String]) -> bool {
         self.filter.with(|filter| matches(filter, texts))
+    }
+}
+
+/// The entry that a form is in, as a context of the form. A form stays while
+/// its entry is closed, so a refusal that comes then opens the entry again
+/// (KAIROS-T-0888).
+#[derive(Clone, Copy)]
+pub(crate) struct EntryOfForm {
+    list: RowList,
+    key: StoredValue<String>,
+}
+
+impl EntryOfForm {
+    pub fn show(&self) {
+        if let Some(key) = self.key.try_get_value() {
+            self.list.show(key);
+        }
     }
 }
 
@@ -115,6 +135,8 @@ pub(crate) fn AdminRow(
     let key = StoredValue::new(key);
     let open = Memo::new(move |_| key.with_value(|key| list.is_open(key)));
     let expanded = move || open.get().to_string();
+    // It stays true after the first open: a close hides the form only.
+    let opened = Memo::new(move |before: Option<&bool>| before == Some(&true) || open.get());
     let name = title.clone();
     let hidden = Memo::new(move |_| !list.shows(&texts));
     let children = StoredValue::new(children);
@@ -136,8 +158,17 @@ pub(crate) fn AdminRow(
                 </button>
                 <RowEnd name facts attention menu=Some(menu)/>
             </div>
-            <Show when=move || open.get()>
-                <div class="kairos-row__body">{children.with_value(|children| children())}</div>
+            <Show when=move || opened.get()>
+                <div
+                    class="kairos-row__body"
+                    style:display=move || if open.get() { "" } else { "none" }
+                >
+                    // A `provide_context` here would be one for all entries: a
+                    // component has no owner of its own.
+                    <Provider value=EntryOfForm { list, key }>
+                        {children.with_value(|children| children())}
+                    </Provider>
+                </div>
             </Show>
         </div>
     }

@@ -792,6 +792,86 @@ a.kairos-row__toggle {
   padding: var(--space-xs) 0 var(--space-md) var(--space-lg);
 }
 
+/* The history of an item (pages/activity/history.rs): the version list
+   beside the shown version. The list scrolls by itself, so a click on an old
+   version keeps the text in view. */
+.kairos-history {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-md);
+}
+
+.kairos-history__list {
+  max-height: 70vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.kairos-history__version {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 0;
+  border-left: 2px solid transparent;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kairos-history__version:hover {
+  background: var(--panel-2);
+}
+
+.kairos-history__version[aria-current="true"] {
+  border-left-color: var(--ice);
+  background: var(--ice-bg);
+}
+
+.kairos-history__version:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: -2px;
+}
+
+.kairos-history__number {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-family: var(--font-mono);
+}
+
+/* The old version stays, dim, until the next one is there. */
+.kairos-history__panel[aria-busy="true"] {
+  opacity: 0.5;
+}
+
+/* The menu opens to the left, so its button is at the right edge. */
+.kairos-history__more {
+  margin-left: auto;
+}
+
+.kairos-history__who {
+  color: var(--faint);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .kairos-history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kairos-history__list {
+    max-height: 30vh;
+  }
+}
+
 /* The columns of a board, one line each (pages/admin/board_columns.rs). */
 .kairos-columns__handle {
   padding: var(--space-xs);

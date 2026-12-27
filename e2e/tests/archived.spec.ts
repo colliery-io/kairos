@@ -152,14 +152,11 @@ test('an archived item reads, its history reads, and it can be restored', async 
     const banner = page.locator('[data-testid="archived-banner"]').first();
     await expect(banner).toBeVisible();
     await expect(banner).toContainText('Put away on');
-    // The versions are intact; rollback — a write — is off.
-    const versions = page.locator('.cl-panel', {
-      has: page.locator('.cl-panel__title', { hasText: 'Versions' }),
-    });
-    await expect(versions).toContainText('v1');
-    await expect(
-      versions.getByRole('button', { name: 'Roll back' }).first(),
-    ).toBeDisabled();
+    // The versions are intact; rollback — a write — is not there.
+    await page.locator('[data-testid="version-list"] [data-version="1"]').click();
+    const shown = page.locator('[data-testid="version-panel"][data-version="1"]');
+    await expect(shown).toBeVisible();
+    await expect(shown.getByRole('button', { name: /^More for/ })).toHaveCount(0);
   });
 
   await test.step('restore puts it back', async () => {

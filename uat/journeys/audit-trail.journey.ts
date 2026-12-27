@@ -119,7 +119,7 @@ journey(
       await page.locator('[data-testid="item-more"]').locator('button[aria-haspopup="menu"]').click();
       await page.locator('[data-testid="item-more"]').getByRole('menuitem', { name: 'History', exact: true }).click();
       await page.waitForURL(/\/activity\/history\//);
-      const rows = page.locator('tbody tr');
+      const rows = page.locator('.kairos-history__version');
       await expect(rows.first()).toBeVisible();
       const versions = await rows.count();
       expect(versions).toBeGreaterThanOrEqual(4);
@@ -129,8 +129,9 @@ journey(
 
     await step(alice, 'rolls back to the good version — and the snapshot is copied FORWARD, not restored in place', async () => {
       const page = await alice.gui();
-      const row = page.locator('tbody tr', { has: page.locator(`input[aria-label="diff from v${goodVersion}"]`) });
-      await row.getByRole('button', { name: 'Roll back', exact: true }).click();
+      await page.getByRole('button', { name: new RegExp(`^v${goodVersion}\\b`) }).click();
+      await page.getByRole('button', { name: `More for v${goodVersion}`, exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Roll back', exact: true }).click();
       const modal = page.locator('.cl-modal');
       await modal.getByRole('button', { name: 'Roll back', exact: true }).click();
       // The text of the notice is Simplified Technical English

@@ -303,8 +303,8 @@ pub(crate) mod item;
 pub use item::ItemPage;
 pub use item::rail::{PanelsSetting, provide_panels_setting};
 
-// Unified search + relationships explorer (KAIROS-T-0042): the A-0007
-// composable query page and the graph view at /search/relationships/:code.
+// Unified search (KAIROS-T-0042): the A-0007 composable query page. The graph
+// view is a tab of the item page; /search/relationships/:code goes to it.
 mod search;
 pub use search::{RelationshipsPage, SearchPage, ShellSearchBox};
 

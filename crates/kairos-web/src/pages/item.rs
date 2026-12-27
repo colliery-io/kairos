@@ -13,7 +13,7 @@
 //! - the owner board of a document, and the repositories that a document
 //!   or an ADR impacts ([`owner`], COLLIERY-T-0269);
 //! - relationships summary (linked; the full explorer is T-0042's
-//!   `/search/relationships/:code`) and the history link (T-0044's
+//!   Graph tab, KAIROS-T-0867) and the history link (T-0044's
 //!   `/activity/history/:code`); add and remove of an edge, and the
 //!   Parent picker, for a person who may edit an end ([`relations`],
 //!   KAIROS-T-0580);
@@ -104,10 +104,16 @@ fn tab_hrefs(code: &str) -> Option<(String, String)> {
     if code.is_empty() {
         return None;
     }
-    Some((
-        format!("/items/{code}"),
-        format!("/items/{code}?view=graph"),
-    ))
+    Some((format!("/items/{code}"), graph_href(code, &[])))
+}
+
+/// The Graph tab of an item. `trail`: the items that the focus came from.
+pub(crate) fn graph_href(code: &str, trail: &[String]) -> String {
+    if trail.is_empty() {
+        format!("/items/{code}?view=graph")
+    } else {
+        format!("/items/{code}?view=graph&trail={}", trail.join(","))
+    }
 }
 
 /// `/items/:code` — parse the family from the short code and hand off.
@@ -115,31 +121,32 @@ fn tab_hrefs(code: &str) -> Option<(String, String)> {
 pub fn ItemPage() -> impl IntoView {
     let params = use_params_map();
     let query = leptos_router::hooks::use_query_map();
+    let code = Memo::new(move |_| params.read().get("code").unwrap_or_default());
+    // KAIROS-T-0090: Details | Graph as ANCHOR tabs riding a `?view=` query
+    // param — plain history entries, so back and refresh keep the choice
+    // with zero effect plumbing. KAIROS-T-0867: a change of the tab keeps
+    // the page of the item, its header and its drafts.
+    let graph = Memo::new(move |_| query.read().get("view").as_deref() == Some("graph"));
+    let tab_value = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        tab_value.set(if graph.get() { "graph" } else { "details" }.to_string());
+    });
+    // COLLIERY-T-3100: the page came here from a retired code (see
+    // `ItemDetailView`). The notice names the two codes. The link of a tab
+    // does not name the retired code: the notice stays for this item, so the
+    // tabs do not move.
+    let retired = Memo::new(move |before: Option<&Option<(String, String)>>| {
+        let code = code.get();
+        query
+            .read()
+            .get("retired")
+            .filter(|retired| Family::of_short_code(retired).is_some() && *retired != code)
+            .map(|retired| (code.clone(), retired))
+            .or_else(|| before.cloned().flatten().filter(|(of, _)| *of == code))
+    });
     view! {
         {move || {
-            let code = params.read().get("code").unwrap_or_default();
-            // KAIROS-T-0090: Details | Graph as ANCHOR tabs riding a
-            // `?view=` query param — plain history entries, so back and
-            // refresh keep the choice with zero effect plumbing.
-            let graph_mode = query.read().get("view").as_deref() == Some("graph");
-            // COLLIERY-T-3100: the page came here from a retired code (see
-            // `ItemDetailView`). The notice names the two codes.
-            let retired_notice = query
-                .read()
-                .get("retired")
-                .filter(|retired| Family::of_short_code(retired).is_some() && *retired != code)
-                .map(|retired| {
-                    let text = format!(
-                        "The code {retired} is retired. The current code of this item is {code}."
-                    );
-                    view! {
-                        <div class="kairos-retired-code" data-testid="retired-code-notice">
-                            <Alert title="Retired code" color=token::GOLD>
-                                <Text size="sm">{text}</Text>
-                            </Alert>
-                        </div>
-                    }
-                });
+            let code = code.get();
             // KAIROS-T-0124 #2: the param can be empty for a frame while
             // the router settles — render nothing clickable until it is
             // resolved, so no tab is ever built from an empty code.
@@ -148,11 +155,23 @@ pub fn ItemPage() -> impl IntoView {
             };
             match Family::of_short_code(&code) {
                 Some(family) => {
-                    // COLLIERY-T-1836: Aurora route `Tabs` (links with
-                    // role="tab"); the query param selects the tab.
-                    let tab_value =
-                        RwSignal::new(if graph_mode { "graph" } else { "details" }.to_string());
-                    let tabs = view! {
+                    let notice_code = code.clone();
+                    view! {
+                        {move || retired.get().map(|(_, retired)| {
+                            let text = format!(
+                                "The code {retired} is retired. The current code of this item \
+                                 is {notice_code}."
+                            );
+                            view! {
+                                <div class="kairos-retired-code" data-testid="retired-code-notice">
+                                    <Alert title="Retired code" color=token::GOLD>
+                                        <Text size="sm">{text}</Text>
+                                    </Alert>
+                                </div>
+                            }
+                        })}
+                        // COLLIERY-T-1836: Aurora route `Tabs` (links with
+                        // role="tab"); the query param selects the tab.
                         <Tabs
                             tabs=vec![
                                 TabItem::new("details", "Details").href(details_href),
@@ -161,23 +180,8 @@ pub fn ItemPage() -> impl IntoView {
                             value=tab_value
                             label="Item views"
                         />
-                    };
-                    if graph_mode {
-                        view! {
-                            <PageHeader
-                                title=code.clone()
-                                sub="What does this depend on, what does it feed into, where does it sit?"
-                            />
-                            {tabs}
-                            <crate::pages::search::graph::GraphView short_code=code/>
-                        }.into_any()
-                    } else {
-                        view! {
-                            {retired_notice}
-                            {tabs}
-                            <ItemDetailView family code/>
-                        }.into_any()
-                    }
+                        <ItemDetailView family code graph/>
+                    }.into_any()
                 }
                 None => view! {
                     <PageHeader title=code.clone() sub="work item"/>
@@ -198,7 +202,12 @@ pub fn ItemPage() -> impl IntoView {
 /// mounted. A new code (a board move with a rename) is a new route, so a
 /// new page.
 #[component]
-fn ItemDetailView(family: Family, #[prop(into)] code: String) -> impl IntoView {
+fn ItemDetailView(
+    family: Family,
+    #[prop(into)] code: String,
+    /// The Graph tab is open.
+    graph: Memo<bool>,
+) -> impl IntoView {
     let auth = use_auth();
     let code = StoredValue::new(code);
     let reload = RwSignal::new(0u32);
@@ -214,12 +223,20 @@ fn ItemDetailView(family: Family, #[prop(into)] code: String) -> impl IntoView {
     // (the history entry is replaced), with the retired code in `?retired=`
     // for the notice of `ItemPage`.
     let navigate = leptos_router::hooks::use_navigate();
+    let query = leptos_router::hooks::use_query_map();
     Effect::new(move |_| {
         if let Some(Ok(item)) = detail.get() {
             let asked = code.get_value();
             if item.short_code != asked {
+                let mut view = String::new();
+                if graph.get_untracked() {
+                    view.push_str("&view=graph");
+                    if let Some(trail) = query.read_untracked().get("trail") {
+                        view.push_str(&format!("&trail={trail}"));
+                    }
+                }
                 navigate(
-                    &format!("/items/{}?retired={asked}", item.short_code),
+                    &format!("/items/{}?retired={asked}{view}", item.short_code),
                     leptos_router::NavigateOptions {
                         replace: true,
                         ..Default::default()
@@ -233,7 +250,7 @@ fn ItemDetailView(family: Family, #[prop(into)] code: String) -> impl IntoView {
         {move || match detail.get() {
             None => view! { <Loading label="Loading item…"/> }.into_any(),
             Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
-            Some(Ok(item)) => view! { <ItemLoaded item family/> }.into_any(),
+            Some(Ok(item)) => view! { <ItemLoaded item family graph/> }.into_any(),
         }}
     }
 }
@@ -257,7 +274,7 @@ fn takes_copy(shown_version: i32, incoming_version: i32) -> bool {
 /// path for a new copy: the live item page (KAIROS-T-0578) can call it for
 /// an event of this item.
 #[component]
-fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
+fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoView {
     let auth = use_auth();
     // Page-level transient notice (COLLIERY-T-1836: an Aurora toast).
     let toaster = use_toaster();
@@ -292,9 +309,6 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
         })
         .flatten();
     let site_href = StoredValue::new(site_href);
-    let (initial_title, initial_content, initial_version) =
-        (item.title.clone(), item.content.clone(), item.version);
-
     let current = RwSignal::new(item);
     // Show a new copy, unless it is older than the copy on the page. The
     // `try_` reads: the copy can come after the page is gone.
@@ -394,6 +408,10 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
     let metadata_read = RwSignal::new(None::<Vec<api::MetadataValue>>);
     let metadata_reload = RwSignal::new(0u32);
     let links_reload = RwSignal::new(0u32);
+    // The edges of the item changed: the Relationships panel and the progress
+    // of the children read again. The Graph tab can change an edge while the
+    // Details tab is hidden (KAIROS-T-0867).
+    let edges_reload = RwSignal::new(0u32);
     let run_reads = move |reads: live::Reads| {
         if reads.links {
             links_reload.try_update(|n| *n += 1);
@@ -488,7 +506,12 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
     let reload_live = Callback::new(move |()| {
         if let Some(next) = pending.get_untracked() {
             if next.short_code != code.get_value() {
-                navigate(&format!("/items/{}", next.short_code), Default::default());
+                let href = if graph.get_untracked() {
+                    graph_href(&next.short_code, &[])
+                } else {
+                    format!("/items/{}", next.short_code)
+                };
+                navigate(&href, Default::default());
                 return;
             }
             show(next);
@@ -620,6 +643,14 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
         )
     });
 
+    // The page owns it: the answer can come when the Graph tab is closed.
+    let on_linked = Callback::new(move |()| {
+        edges_reload.try_update(|n| *n += 1);
+    });
+    // The Details tab mounts when it opens the first time. Then it stays, so
+    // a look at the graph loses no draft (KAIROS-T-0867).
+    let details_seen =
+        Memo::new(move |seen: Option<&bool>| seen.copied().unwrap_or(false) || !graph.get());
     view! {
         {move || view! { <PageHeader title=title.get() sub=family.label()/> }}
         {move || cancellation.get().map(|mark| view! { <CancelledBanner mark/> })}
@@ -638,8 +669,8 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 />
             })
         }}
-        <Group justify="between">
-            <Group gap="sm">
+        <Group justify="between" wrap=true>
+            <Group gap="sm" wrap=true>
                 // The short code renders as its own element with a
                 // copy-link button (KAIROS-T-0076), not folded into the
                 // subtitle string.
@@ -668,8 +699,11 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
             </Group>
             // KAIROS-T-0835 (KAIROS-D-0024): one primary action, the move
             // forward. Edit and "Add note" are beside it. The rare and the
-            // dangerous actions are in the More menu.
-            <Group gap="sm">
+            // dangerous actions are in the More menu. The Graph tab has no
+            // actions. They keep their place there, so the header stays the
+            // same.
+            <div class="kairos-item__actions" class:kairos-item__actions--off=graph>
+            <Group gap="sm" wrap=true>
                 // Archived work is read-only server-side (every write path
                 // resolves live-only): the page says why the write actions
                 // are off.
@@ -762,6 +796,7 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                     </Menu>
                 </span>
             </Group>
+            </div>
         </Group>
         // KAIROS-T-0578: a change on the server that the page does not
         // show yet. Reload does not mount the page again.
@@ -782,15 +817,23 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 </Alert>
             </div>
         })}
-        <ChildrenProgressBar family code=code.get_value()/>
+        {move || graph.get().then(|| view! {
+            <crate::pages::search::graph::GraphView short_code=code.get_value()
+                on_linked=on_linked/>
+        })}
+        {move || details_seen.get().then(|| view! {
+        <div style:display=move || if graph.get() { "none" } else { "" }>
+        <ChildrenProgressBar family code=code.get_value() reload=edges_reload/>
         <div class="kairos-item__grid">
             <Stack gap="sm">
                 <ContentEditor
                     family
                     code=code.get_value()
-                    initial_title
-                    initial_content
-                    initial_version
+                    // The copy that the page shows now: it can be newer than
+                    // the first read when the Graph tab was open first.
+                    initial_title=current.with_untracked(|item| item.title.clone())
+                    initial_content=current.with_untracked(|item| item.content.clone())
+                    initial_version=current.with_untracked(|item| item.version)
                     read_only=edit_read_only
                     read_only_reason=edit_reason
                     server
@@ -892,7 +935,8 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 </RailSection>
                 // The things to add: one line, while they are closed.
                 <RailSection key="relationships" title="Relationships" inline=true>
-                    <RelationshipsPanel family code=code.get_value() may_link archived/>
+                    <RelationshipsPanel family code=code.get_value() may_link archived
+                        reload=edges_reload/>
                 </RailSection>
                 <RailSection key="metadata" title="Metadata" inline=true>
                     <MetadataPanel family code=code.get_value() read_only=edit_read_only
@@ -905,6 +949,8 @@ fn ItemLoaded(item: ItemDetail, family: Family) -> impl IntoView {
                 </RailSection>
             </div>
         </div>
+        </div>
+        })}
         <CreateDocumentDialog parent_code=code.get_value() open=create_open/>
         // The dialogs name the title: they mount again when it changes.
         {move || {
@@ -1488,11 +1534,17 @@ fn LifecyclePanel(
 /// correct reading, not a discrepancy to reconcile — containment is a
 /// fact about the record; progress is a fact about live work.
 #[component]
-fn ChildrenProgressBar(family: Family, #[prop(into)] code: String) -> impl IntoView {
+fn ChildrenProgressBar(
+    family: Family,
+    #[prop(into)] code: String,
+    /// The edges of the item changed.
+    reload: RwSignal<u32>,
+) -> impl IntoView {
     let auth = use_auth();
     let code = StoredValue::new(code);
     let progress = LocalResource::new(move || {
         auth.track_session();
+        let _ = reload.get();
         api::fetch_children_progress(auth, family, code.get_value())
     });
     view! {
@@ -2718,11 +2770,12 @@ fn RelationshipsPanel(
     #[prop(into)] code: String,
     #[prop(into)] may_link: Signal<bool>,
     #[prop(into)] archived: Signal<bool>,
+    /// The edges of the item changed, here or on the Graph tab.
+    reload: RwSignal<u32>,
 ) -> impl IntoView {
     let auth = use_auth();
     let toaster = use_toaster();
     let code = StoredValue::new(code);
-    let reload = RwSignal::new(0u32);
     let relationships = LocalResource::new(move || {
         auth.track_session();
         let _ = reload.get();
@@ -2736,7 +2789,10 @@ fn RelationshipsPanel(
     let remove = Callback::new(move |(edge_id, what): (String, String)| {
         leptos::task::spawn_local(async move {
             match super::search::data::delete_relationship(auth, &edge_id).await {
-                Ok(_) => on_changed.run(format!("Kairos removed the edge: {what}.")),
+                // The page can be gone when the answer comes.
+                Ok(_) => {
+                    on_changed.try_run(format!("Kairos removed the edge: {what}."));
+                }
                 Err(e) => {
                     toaster.error(format!(
                         "Kairos did not remove the edge: {}",
@@ -2811,7 +2867,7 @@ fn RelationshipList(
                      work only — progress is a fact about live work."
                 </Text>
             })}
-            <Anchor href=format!("/search/relationships/{code}")>
+            <Anchor href=graph_href(&code, &[])>
                 "Open the graph explorer"
             </Anchor>
         </Stack>

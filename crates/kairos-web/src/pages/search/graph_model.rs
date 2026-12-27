@@ -41,12 +41,7 @@ pub const SIBLING_LIMIT: usize = 5;
 pub fn edge_styles() -> Vec<EdgeStyle> {
     vec![
         EdgeStyle::new(OPEN, "Open blocker", Hue::Gold),
-        EdgeStyle::new(
-            RESOLVED,
-            "Resolved: one end is in a done column",
-            Hue::Muted,
-        )
-        .dashed(),
+        EdgeStyle::new(RESOLVED, "Resolved blocker", Hue::Muted).dashed(),
     ]
 }
 
@@ -422,6 +417,8 @@ pub fn canvas_data(
             if put_away {
                 dag = dag.archived(true).mark("put away", Hue::Gold);
             }
+            // The mark "done" is for the accessible name only: `app.css`
+            // hides it, because the green edge shows it (KAIROS-T-0867).
             if node.done {
                 dag = dag.done(true).mark("done", Hue::Ok);
             } else if state == WorkState::Blocked {

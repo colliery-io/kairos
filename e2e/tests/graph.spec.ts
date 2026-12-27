@@ -104,6 +104,21 @@ test('graph: badges → canvas → deterministic reload → expand → refocus/b
     await expect(page.locator('.kairos-graph__state--active')).toBeVisible();
     await expect(focusNode(page)).toHaveClass(/status-ice/);
 
+    // KAIROS-T-0867: the key is one line, and the help is behind "?".
+    const key = page.locator('.kairos-graph__key');
+    const tall = await key.evaluate((el) =>
+      Math.max(...[...el.querySelectorAll('span')].map((s) => s.getBoundingClientRect().bottom)) -
+      Math.min(...[...el.querySelectorAll('span')].map((s) => s.getBoundingClientRect().top)),
+    );
+    expect(tall).toBeLessThan(30);
+    await expect(page.getByTestId('graph-help')).toHaveCount(0);
+    const help = page.getByRole('button', { name: 'Help' });
+    await help.click();
+    await expect(page.getByTestId('graph-help')).toContainText('An arrow shows a block');
+    await expect(help).toHaveAttribute('aria-expanded', 'true');
+    await help.click();
+    await expect(page.getByTestId('graph-help')).toHaveCount(0);
+
     // Zoom and pan: the buttons change the zoom, Fit returns.
     const zoom = page.getByTestId('graph-zoom');
     const fitted = await zoom.textContent();
@@ -174,7 +189,7 @@ test('graph: badges → canvas → deterministic reload → expand → refocus/b
     // Click a non-focus node (the blocked task): a click selects it, and
     // the selection refocuses the graph.
     await nodeOf(page, 'PLATFORM-T-0002').click();
-    await page.waitForURL(/\/search\/relationships\/PLATFORM-T-0002\?trail=PLATFORM-T-0001/);
+    await page.waitForURL(/\/items\/PLATFORM-T-0002\?view=graph&trail=PLATFORM-T-0001/);
     await expect(page.getByText('trail:')).toBeVisible();
     await expect(focusNode(page)).toHaveAttribute('data-id', 'PLATFORM-T-0002');
 

@@ -12,7 +12,7 @@
 //! | `/boards/:board`| board view           | T-0040     |
 //! | `/items/:code`  | item detail          | T-0041     |
 //! | `/search`       | unified search       | T-0042     |
-//! | `/search/relationships/:code` | relationships explorer | T-0042 |
+//! | `/search/relationships/:code` | goes to the Graph tab of the item | T-0867 |
 //! | `/teams`        | "All teams": the boards of the organization, then each team | KAIROS-T-0832 |
 //! | `/teams/:slug`  | the About tab of a team (charter, roster, streams) | T-0067, KAIROS-T-0833 |
 //! | `/teams/:slug/board` | goes to the board of the team: its Board tab | KAIROS-T-0833 |

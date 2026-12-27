@@ -159,6 +159,8 @@ test('an edit in place changes only its words', async ({ page }) => {
   });
 
   await test.step('after the save, the cursor stays and the undo works', async () => {
+    // The click on Save took the focus, not the place of the cursor.
+    await writeArea(page).focus();
     await page.keyboard.type(' Again.');
     await save(page);
     expect((await stored()).content).toBe(`${edited} Again.`);

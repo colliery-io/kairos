@@ -286,6 +286,6 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
                 <Text size="xs" dimmed=true>"Kairos opens the editor."</Text>
             </span>
         })}
-        <div class="kairos-write kairos-markdown" data-testid="editor-write" node_ref=host></div>
+        <div class="kairos-write" data-testid="editor-write" node_ref=host></div>
     }
 }

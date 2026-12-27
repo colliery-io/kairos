@@ -1287,6 +1287,7 @@ a.kairos-row__toggle {
   --crepe-shadow-1: 0 0 0 1px var(--border-control);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
 }
 
 .kairos-write:empty {
@@ -1312,6 +1313,7 @@ a.kairos-row__toggle {
 .kairos-write .ProseMirror h6 {
   margin: var(--space-sm) 0 4px;
   padding: 0;
+  color: var(--fg-bright);
   font-weight: 700;
   line-height: inherit;
 }
@@ -1357,6 +1359,9 @@ a.kairos-row__toggle {
   margin: var(--space-sm) 0;
   padding: var(--space-sm);
   background: var(--inset);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
 }
 
 .kairos-write .ProseMirror pre code {
@@ -1365,6 +1370,8 @@ a.kairos-row__toggle {
 }
 
 .kairos-write .ProseMirror blockquote {
+  border-left: 3px solid var(--border-control);
+  color: var(--fg-2);
   margin: 6px 0;
   padding-left: var(--space-sm);
 }

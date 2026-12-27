@@ -840,8 +840,9 @@ a.kairos-row__toggle {
   box-shadow: inset 0 -2px 0 var(--ice);
 }
 
-/* A narrow screen: a line wraps, and each cell has its own label. */
-@media (max-width: 768px) {
+/* A screen that is too narrow for the table beside the nav: a line wraps,
+   and each cell has its own label. */
+@media (max-width: 1200px) {
   .kairos-columns thead {
     display: none;
   }

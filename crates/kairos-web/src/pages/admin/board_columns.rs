@@ -3,10 +3,13 @@
 //!
 //! - The name and the WIP limit edit in place: Enter saves, Escape cancels.
 //! - The handle moves a line: by drag, or with the arrow keys.
-//! - Rename, Mark done and Remove are in the "More" menu of the line.
+//! - Rename, Move up, Move down, Mark done and Remove are in the "More" menu
+//!   of the line. The moves are there for a touch screen, which has no drag.
 //!
 //! The page owns [`ColumnsState`]. Each change reads the board again and
 //! builds the table again, so an open edit and the focus live outside it.
+
+use std::collections::BTreeMap;
 
 use aurora_dark::components::{
     Button, ConfirmDialog, Group, Menu, MenuDivider, MenuItem, Panel, Pill, Stack, Table, Text,
@@ -40,14 +43,21 @@ struct Dragged {
     index: usize,
 }
 
+/// The text of an open cell, and why it is not saved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct OpenCell {
+    text: RwSignal<String>,
+    error: RwSignal<String>,
+}
+
 /// What a new read of the board must not lose.
 #[derive(Clone, Copy)]
 pub(crate) struct ColumnsState {
-    /// The cell that a person edits: the id of the column and the cell.
-    editing: RwSignal<Option<(String, Cell)>>,
-    text: RwSignal<String>,
-    /// Why the text of the open cell is not saved.
-    error: RwSignal<String>,
+    /// The open cells, each with its own text: a save or a click elsewhere
+    /// changes no other cell. The key is the id of the element of the cell.
+    cells: RwSignal<BTreeMap<String, OpenCell>>,
+    /// The page. The signals of an open cell live as long as it does.
+    owner: StoredValue<Owner>,
     new_name: RwSignal<String>,
     dragged: RwSignal<Option<Dragged>>,
     /// The line under the pointer during a drag.
@@ -57,38 +67,75 @@ pub(crate) struct ColumnsState {
     remove_open: RwSignal<bool>,
     /// The element that gets the focus in the next table.
     focus: StoredValue<Option<String>>,
+    /// A new table takes the place of the old one now. The browser takes the
+    /// focus from the old field, and that is not a person who leaves it.
+    rebuilding: StoredValue<bool>,
 }
 
 impl ColumnsState {
     pub fn new() -> Self {
         Self {
-            editing: RwSignal::new(None),
-            text: RwSignal::new(String::new()),
-            error: RwSignal::new(String::new()),
+            cells: RwSignal::new(BTreeMap::new()),
+            owner: StoredValue::new(Owner::current().unwrap_or_default()),
             new_name: RwSignal::new(String::new()),
             dragged: RwSignal::new(None),
             over: RwSignal::new(None),
             removing: RwSignal::new((String::new(), String::new())),
             remove_open: RwSignal::new(false),
             focus: StoredValue::new(None),
+            rebuilding: StoredValue::new(false),
         }
     }
 
-    fn edit(&self, column_id: String, cell: Cell, value: String) {
-        self.text.set(value);
-        self.error.set(String::new());
-        self.editing.set(Some((column_id, cell)));
+    /// Open a cell with the cursor in it. An open cell keeps its text.
+    fn edit(&self, element: String, value: String) {
+        let Some(owner) = self.owner.try_get_value() else {
+            return;
+        };
+        let cell = owner.with(|| OpenCell {
+            text: RwSignal::new(value),
+            error: RwSignal::new(String::new()),
+        });
+        self.cells
+            .try_update(|cells| cells.entry(element.clone()).or_insert(cell).to_owned());
+        focus_soon(element);
     }
 
-    /// Close the open cell. The page can be gone when a save ends.
-    fn close(&self) {
-        self.editing.try_set(None);
-        self.error.try_set(String::new());
+    fn close(&self, element: &str) {
+        self.cells.try_update(|cells| cells.remove(element));
     }
 
-    fn focus_next(&self, element: String) {
-        self.focus.try_set_value(Some(element));
+    /// A save of a cell ended well: close it. The focus stays on the cell
+    /// only when the person is still in it.
+    fn saved(&self, element: String) {
+        let still_there = focused_id().as_ref() == Some(&element);
+        self.close(&element);
+        if still_there {
+            self.focus.try_set_value(Some(element));
+        }
     }
+
+    /// A new table starts: the focus goes where it was, or where the last
+    /// change wants it.
+    fn start_table(&self) {
+        let wanted = self.focus.try_update_value(Option::take).flatten();
+        if let Some(element) = wanted.or_else(focused_id) {
+            focus_soon(element);
+        }
+        let rebuilding = self.rebuilding;
+        rebuilding.set_value(true);
+        request_animation_frame(move || {
+            rebuilding.try_set_value(false);
+        });
+    }
+}
+
+/// The id of the element of this table that has the focus.
+fn focused_id() -> Option<String> {
+    document()
+        .active_element()
+        .map(|element| element.id())
+        .filter(|id| id.starts_with("column-"))
 }
 
 fn cell_id(column_id: &str, cell: Cell) -> String {
@@ -166,9 +213,7 @@ pub(crate) fn ColumnsPanel(
     let auth = use_auth();
     let board = StoredValue::new(board_id);
     let position = next_position(&columns);
-    if let Some(element) = state.focus.try_update_value(Option::take).flatten() {
-        focus_soon(element);
-    }
+    state.start_table();
 
     let on_add = move |_| {
         let board_id = board.get_value();
@@ -246,7 +291,8 @@ pub(crate) fn ColumnsPanel(
                     </Text>
                     <Text dimmed=true size="xs">
                         "The board shows the columns in this order, from left to right. To move \
-                         a column, drag its handle, or push the up or down arrow key on it."
+                         a column, drag its handle, push the up or down arrow key on it, or use \
+                         its More menu."
                     </Text>
                     <Text dimmed=true size="xs">
                         "WIP limit: the board marks a column with more items than its limit. \
@@ -318,7 +364,10 @@ fn ColumnRow(
                 let column_id = dragged.column_id;
                 api::update_column(auth, &board_id, &column_id, None, Some(to as i32), None)
                     .await?;
-                state.focus_next(handle_id(&column_id));
+                // The person can be in a field by now: the focus stays there.
+                if focused_id().is_none() {
+                    state.focus.try_set_value(Some(handle_id(&column_id)));
+                }
                 Ok(())
             },
         );
@@ -329,10 +378,10 @@ fn ColumnRow(
         index,
     };
 
-    let on_save_name = Callback::new(move |()| {
-        let new_name = state.text.get_untracked().trim().to_string();
+    let on_save_name = Callback::new(move |cell: OpenCell| {
+        let new_name = cell.text.get_untracked().trim().to_string();
         if new_name.is_empty() {
-            state.error.set("Type a name.".to_string());
+            cell.error.set("Type a name.".to_string());
             return;
         }
         let (board_id, column_id) = ids.get_value();
@@ -344,17 +393,16 @@ fn ColumnRow(
             async move {
                 api::update_column(auth, &board_id, &column_id, Some(&new_name), None, None)
                     .await?;
-                state.close();
-                state.focus_next(cell_id(&column_id, Cell::Name));
+                state.saved(cell_id(&column_id, Cell::Name));
                 Ok(())
             },
         );
     });
-    let on_save_limit = Callback::new(move |()| {
-        let limit = match parse_wip_limit(&state.text.get_untracked()) {
+    let on_save_limit = Callback::new(move |cell: OpenCell| {
+        let limit = match parse_wip_limit(&cell.text.get_untracked()) {
             Ok(limit) => limit,
             Err(message) => {
-                state.error.set(message);
+                cell.error.set(message);
                 return;
             }
         };
@@ -369,8 +417,7 @@ fn ColumnRow(
             },
             async move {
                 api::set_column_wip_limit(auth, &board_id, &column_id, limit).await?;
-                state.close();
-                state.focus_next(cell_id(&column_id, Cell::WipLimit));
+                state.saved(cell_id(&column_id, Cell::WipLimit));
                 Ok(())
             },
         );
@@ -397,10 +444,21 @@ fn ColumnRow(
             <MenuItem on_click=Callback::new(move |()| {
                 // The menu gives the focus back to its button when it
                 // closes, so the cell opens after that.
-                let (column_id, name) = (ids.get_value().1, name.get_value());
-                request_animation_frame(move || state.edit(column_id, Cell::Name, name));
+                let element = ids.with_value(|ids| cell_id(&ids.1, Cell::Name));
+                let name = name.get_value();
+                request_animation_frame(move || state.edit(element, name));
             })>
                 "Rename"
+            </MenuItem>
+            <MenuItem disabled={index == 0} on_click=Callback::new(move |()| {
+                move_line(this_line(), index.saturating_sub(1));
+            })>
+                "Move up"
+            </MenuItem>
+            <MenuItem disabled={index + 1 == count} on_click=Callback::new(move |()| {
+                move_line(this_line(), index + 1);
+            })>
+                "Move down"
             </MenuItem>
             <MenuItem on_click=Callback::new(on_toggle_done)>
                 {if is_done { "Unmark done" } else { "Mark done" }}
@@ -457,6 +515,7 @@ fn ColumnRow(
                     tabindex="0"
                     draggable="true"
                     title="Drag, or use the arrow keys"
+                    aria-keyshortcuts="ArrowUp ArrowDown"
                     aria-label=format!(
                         "Move the column {column_name}, place {} of {count}. Use the arrow keys.",
                         index + 1
@@ -539,37 +598,39 @@ fn EditCell(
     shown: String,
     label: String,
     state: ColumnsState,
-    on_save: Callback<()>,
+    on_save: Callback<OpenCell>,
 ) -> impl IntoView {
+    // The value and the field have one id, so the focus finds each of them.
     let element = cell_id(&column_id, cell);
     let open = {
-        let column_id = column_id.clone();
-        Memo::new(move |_| {
-            state.editing.with(|editing| {
-                editing
-                    .as_ref()
-                    .is_some_and(|(id, open)| *id == column_id && *open == cell)
-            })
-        })
+        let element = element.clone();
+        Memo::new(move |_| state.cells.with(|cells| cells.get(&element).copied()))
     };
     move || {
-        let (column_id, value, element) = (column_id.clone(), value.clone(), element.clone());
-        if !open.get() {
+        let (value, element) = (value.clone(), element.clone());
+        let Some(open) = open.get() else {
             return view! {
                 <button
                     type="button"
-                    id=element
+                    id=element.clone()
                     class="kairos-columns__value"
                     aria-label=format!("{label}: {shown}")
                     title="Click to change"
-                    on:click=move |_| state.edit(column_id.clone(), cell, value.clone())
+                    on:click=move |_| state.edit(element.clone(), value.clone())
                 >
                     {shown.clone()}
                 </button>
             }
             .into_any();
-        }
-        let before = value.clone();
+        };
+        let unchanged = move || {
+            open.text
+                .try_with_untracked(|text| text.trim() == value)
+                .unwrap_or(false)
+        };
+        let id = element.clone();
+        let left = element.clone();
+        let is_unchanged = unchanged.clone();
         view! {
             <span
                 class="kairos-columns__field"
@@ -579,27 +640,27 @@ fn EditCell(
                     // not a save.
                     "Enter" if !ev.is_composing() => {
                         ev.prevent_default();
-                        if state.text.with_untracked(|text| text.trim() == before) {
-                            state.close();
+                        if is_unchanged() {
+                            state.close(&element);
                             focus_soon(element.clone());
                         } else {
-                            on_save.run(());
+                            on_save.run(open);
                         }
                     }
                     "Escape" => {
-                        state.close();
+                        state.close(&element);
                         focus_soon(element.clone());
                     }
                     _ => {}
                 }
                 on:focusout=move |_| {
-                    if state.text.with_untracked(|text| *text == value) {
-                        state.close();
+                    if !state.rebuilding.try_get_value().unwrap_or(true) && unchanged() {
+                        state.close(&left);
                     }
                 }
             >
-                <TextInput value=state.text aria_label=label.clone() error=state.error
-                    described_by=KEYS_ID autofocus=true/>
+                <TextInput id value=open.text aria_label=label.clone() error=open.error
+                    described_by=KEYS_ID/>
             </span>
         }
         .into_any()

@@ -7,7 +7,8 @@
 //      focus;
 //   3. Rename, Mark done and Remove are in the menu, and Remove asks;
 //   4. a new column works after the remove of a middle one;
-//   5. an open field and an open section stay after a save elsewhere;
+//   5. an open field and an open section stay after a save elsewhere, each
+//      field keeps its own text, and no field takes the focus back;
 //   6. the transitions, the members and the dispatch are closed sections, and
 //      the page does not scroll to the side at 390 px.
 //
@@ -48,6 +49,16 @@ test('board configuration: a table of columns that edit and move in place', asyn
     (await call('GET', `/api/boards/${id}`)).columns.map((c: any) => c.name);
   const nameCell = (name: string) => row(name).locator('[data-testid="column-name"]');
   const wipCell = (name: string) => row(name).locator('[data-testid="wip-limit"]');
+  // The page shows the message of a change before it reads the board again:
+  // wait for that read, and for the frames that show it.
+  const afterReload = async (change: () => Promise<unknown>) => {
+    const read = page.waitForResponse(
+      (res) => res.request().method() === 'GET' && res.url().endsWith(`/api/boards/${id}`),
+    );
+    await change();
+    await (await read).finished();
+    await page.waitForTimeout(300);
+  };
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
@@ -104,10 +115,39 @@ test('board configuration: a table of columns that edit and move in place', asyn
       );
       await expect(field).toHaveValue('many');
       const transitions = await openSection(page, 'Transitions');
-      await row('Next').getByRole('switch', { name: 'Keeps claims: Next' }).click();
+      // A second field: the first one keeps its text.
+      await nameCell('Blocked').getByRole('button').click();
+      const other = nameCell('Blocked').getByRole('textbox');
+      await other.fill('Waits');
+      await expect(field).toHaveValue('many');
+
+      const keeps = row('Next').getByRole('switch', { name: 'Keeps claims: Next' });
+      await afterReload(() => keeps.click());
       await expect(page.getByText('The column keeps claims now.')).toBeVisible();
       await expect(field).toHaveValue('many');
+      await expect(other).toHaveValue('Waits');
+      await expect(field).not.toBeFocused();
+      await expect(other).not.toBeFocused();
       await expect(transitions).toHaveAttribute('open', '');
+
+      // The save of one field leaves the other one, and its focus, alone.
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => (go = resolve));
+      await page.route(`**/api/boards/${id}/columns/*`, async (route) => {
+        await wait;
+        await route.continue();
+      });
+      await other.press('Enter');
+      await field.fill('7');
+      await afterReload(async () => go());
+      await expect(nameCell('Waits').getByRole('button')).toBeVisible();
+      await page.unroute(`**/api/boards/${id}/columns/*`);
+      await expect(field).toHaveValue('7');
+      await expect(field).toBeFocused();
+      await nameCell('Waits').getByRole('button').click();
+      await nameCell('Waits').getByRole('textbox').fill('Blocked');
+      await nameCell('Waits').getByRole('textbox').press('Enter');
+      await expect(row('Blocked')).toBeVisible();
       await field.fill('3');
       await field.press('Enter');
       await expect(wipCell('Active')).toHaveText('3');
@@ -147,6 +187,15 @@ test('board configuration: a table of columns that edit and move in place', asyn
       expect(await saved()).toEqual(['Backlog', 'Next', 'Blocked', 'Active', 'Completed']);
     });
 
+    await test.step('the menu moves a line too', async () => {
+      await expect(await rowAction(row('Backlog'), 'Move up')).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await (await rowAction(row('Next'), 'Move down')).click();
+      await expect.poll(order).toEqual(['Backlog', 'Blocked', 'Next', 'Active', 'Completed']);
+      await (await rowAction(row('Next'), 'Move up')).click();
+      await expect.poll(order).toEqual(['Backlog', 'Next', 'Blocked', 'Active', 'Completed']);
+    });
+
     await test.step('a drag moves a line up and down', async () => {
       const drag = (from: string, to: string) =>
         row(from).locator('.kairos-columns__handle').dragTo(row(to));
@@ -179,7 +228,7 @@ test('board configuration: a table of columns that edit and move in place', asyn
       await expect.poll(order).toEqual(['Backlog', 'Next', 'Active', 'Review', 'Completed']);
     });
 
-    await test.step('390 px: nothing scrolls to the side', async () => {
+    await test.step('nothing scrolls to the side, on each width', async () => {
       const wide = (at: Page) =>
         at.evaluate(() => {
           const box = document.querySelector('.kairos-page') as HTMLElement;
@@ -188,8 +237,10 @@ test('board configuration: a table of columns that edit and move in place', asyn
             box.scrollWidth - box.clientWidth,
           );
         });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await expect.poll(() => wide(page)).toBeLessThanOrEqual(0);
+      for (const width of [1201, 1000, 769, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect.poll(() => wide(page), { message: `${width} px` }).toBeLessThanOrEqual(0);
+      }
       const item = await rowAction(row('Next'), 'Rename');
       expect((await item.boundingBox())!.x).toBeGreaterThanOrEqual(0);
     });

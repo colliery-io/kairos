@@ -56,6 +56,7 @@ test('admin members: a service account, its keys, and the delete', async ({ page
     await test.step('login, open Members, make the service account', async () => {
       await login(page);
       await page.goto('/admin/members');
+      await page.getByRole('button', { name: 'New service account', exact: true }).click();
       const panel = page.locator('.cl-panel', {
         has: page.locator('.cl-panel__title', { hasText: 'Service accounts' }),
       });

@@ -792,6 +792,10 @@ a.kairos-row__toggle {
   padding: var(--space-xs) 0 var(--space-md) var(--space-lg);
 }
 
+.kairos-item__tabs {
+  margin-bottom: var(--space-sm);
+}
+
 /* The actions of the item header. The Graph tab has none: they keep their
    place, so the header stays the same. A narrow screen has no place to keep:
    there they are on a line of their own. */

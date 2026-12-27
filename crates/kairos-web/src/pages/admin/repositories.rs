@@ -39,7 +39,7 @@ use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{About, AdminRow, NoMatch, RowFilter, RowList};
+use super::row_list::{About, AdminRow, FormToggle, NoMatch, RowFilter, RowList};
 use super::{
     MutationNotice, MutationOutcome, REPOSITORY_SLUG_HINT, refusal_for, run_form_mutation,
     run_mutation,
@@ -329,10 +329,7 @@ pub fn AdminRepositoriesPage() -> impl IntoView {
 
     view! {
         <PageHeader title="Repositories" right=Box::new(move || view! {
-            <Button variant="default" size="xs"
-                on_click=Callback::new(move |()| registering.update(|open| *open = !*open))>
-                {move || if registering.get() { "Close the form" } else { "New repository" }}
-            </Button>
+            <FormToggle open=registering new="New repository"/>
         }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>

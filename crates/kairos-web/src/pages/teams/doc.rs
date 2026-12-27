@@ -108,7 +108,7 @@ pub fn TeamDocPage() -> impl IntoView {
             None => view! { <Loading label="Loading page…"/> }.into_any(),
             Some(Err(ApiError::Http { status: 404, .. })) => view! {
                 <PageHeader title="Team not found" sub="teams"/>
-                <Panel title="Not found" caption="nothing lives at this address">
+                <Panel title="Not found">
                     <Anchor href="/teams">"Back to the team directory"</Anchor>
                 </Panel>
             }.into_any(),
@@ -181,7 +181,7 @@ fn DocBody(
         let team_href = format!("/teams/{}", team.slug);
         return view! {
             <PageHeader title="Page not found" sub=format!("team · {}", team.slug)/>
-            <Panel title="Not found" caption="no page lives at this path">
+            <Panel title="Not found">
                 <Empty message=format!("Nothing at {path:?} — it may have been renamed or moved.")/>
                 <Anchor href=team_href>"Back to the team page"</Anchor>
             </Panel>
@@ -288,7 +288,7 @@ fn FolderIndex(
     let create_parent_id = folder.id.clone();
     let create_position = super::tree::next_position(&pages, Some(&folder.id));
     view! {
-        <Panel title="Contents" caption="pages and folders inside">
+        <Panel title="Contents">
             {if child_rows.is_empty() {
                 view! { <Empty message="This folder is empty."/> }.into_any()
             } else {
@@ -296,7 +296,7 @@ fn FolderIndex(
             }}
         </Panel>
         {manage.then(move || view! {
-            <Panel title="New page or folder" caption="created inside this folder">
+            <Panel title="New page or folder">
                 <super::tree::InlineCreate
                     team_id=create_team_id
                     parent_id=Some(create_parent_id)
@@ -358,7 +358,7 @@ fn PageView(
             let rendered = rendered.clone();
             let version_pill = version_pill.clone();
             view! {
-                <Panel title="Content" caption="markdown">
+                <Panel title="Content">
                     <Stack gap="sm">
                         <Group justify="between">
                             <Pill color=token::ICE>{version_pill}</Pill>
@@ -573,7 +573,7 @@ fn StructurePanel(
     };
 
     view! {
-        <Panel title="Manage" caption="rename · slug · move · archive">
+        <Panel title="Manage">
             <Stack gap="sm">
                 {move || error.get().map(|message| view! {
                     <Alert title="Change failed" color=token::BAD>

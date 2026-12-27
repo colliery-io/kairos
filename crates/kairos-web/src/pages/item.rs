@@ -172,6 +172,7 @@ pub fn ItemPage() -> impl IntoView {
                         })}
                         // COLLIERY-T-1836: Aurora route `Tabs` (links with
                         // role="tab"); the query param selects the tab.
+                        <div class="kairos-item__tabs">
                         <Tabs
                             tabs=vec![
                                 TabItem::new("details", "Details").href(details_href),
@@ -180,12 +181,13 @@ pub fn ItemPage() -> impl IntoView {
                             value=tab_value
                             label="Item views"
                         />
+                        </div>
                         <ItemDetailView family code graph/>
                     }.into_any()
                 }
                 None => view! {
                     <PageHeader title=code.clone() sub="work item"/>
-                    <Panel title="Not a short code" caption="items/:code">
+                    <Panel title="Not a short code">
                         <Empty message=format!(
                             "\"{code}\" is not an item short code (expected PREFIX-S|I|T|D|A-NNNN)."
                         )/>
@@ -710,7 +712,7 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                 {move || archived.get().then(|| view! {
                     <Text size="xs" dimmed=true>"read-only while put away"</Text>
                 })}
-                <PrimaryMove family code=code.get_value() board column_id archived on_moved/>
+                <PrimaryMove family code=code.get_value() board column_id archived editing on_moved/>
                 {move || (!edit_read_only.get() && !editing.get()).then(|| view! {
                     <span data-testid="item-edit">
                         <Button variant="default" size="xs"
@@ -2264,6 +2266,8 @@ fn PrimaryMove(
     board: LocalResource<Result<Option<api::BoardInfo>, ApiError>>,
     #[prop(into)] column_id: Signal<Option<String>>,
     #[prop(into)] archived: Signal<bool>,
+    /// The editor is open: "Save" is the filled button of the page then.
+    editing: RwSignal<bool>,
     on_moved: Callback<String>,
 ) -> impl IntoView {
     let code = StoredValue::new(code);
@@ -2274,7 +2278,7 @@ fn PrimaryMove(
             return None;
         }
         Some(view! {
-            <PrimaryMoveButtons family code=code.get_value() board from on_moved/>
+            <PrimaryMoveButtons family code=code.get_value() board from editing on_moved/>
         })
     }
 }
@@ -2285,6 +2289,7 @@ fn PrimaryMoveButtons(
     code: String,
     board: api::BoardInfo,
     from: String,
+    editing: RwSignal<bool>,
     on_moved: Callback<String>,
 ) -> impl IntoView {
     let auth = use_auth();
@@ -2336,10 +2341,17 @@ fn PrimaryMoveButtons(
                         {next.map(|target| {
                             let label = format!("Move to {}", target.1);
                             view! {
-                                <Button size="xs" loading=busy loading_label="Moving…"
-                                    on_click=Callback::new(move |_| go.run(target.clone()))>
-                                    {label}
-                                </Button>
+                                {move || {
+                                    let (target, label) = (target.clone(), label.clone());
+                                    let variant = if editing.get() { "default" } else { "filled" };
+                                    view! {
+                                        <Button variant size="xs" loading=busy
+                                            loading_label="Moving…"
+                                            on_click=Callback::new(move |_| go.run(target.clone()))>
+                                            {label}
+                                        </Button>
+                                    }
+                                }}
                             }
                         })}
                         {others.with_value(|others| !others.is_empty()).then(|| view! {
@@ -2571,7 +2583,7 @@ fn EdgeProposalsPanel(#[prop(into)] code: String) -> impl IntoView {
             Some(Ok(list)) => {
                 let this = code.get_value();
                 view! {
-                    <Panel title="Suggested links" caption="proposed by an agent">
+                    <Panel title="Suggested links">
                         <Stack gap="sm">
                             <Text dimmed=true size="xs">
                                 "An agent thinks these belong together. Nothing has been \
@@ -2954,7 +2966,7 @@ fn DevelopmentPanel(
                     })
                     .collect_view();
                 view! {
-                    <Panel title="Development" caption="branches, pull requests and issues">
+                    <Panel title="Development">
                         <Stack gap="xs">{rows}</Stack>
                     </Panel>
                 }

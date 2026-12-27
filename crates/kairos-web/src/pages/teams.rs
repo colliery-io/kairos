@@ -196,7 +196,7 @@ pub fn TeamPage() -> impl IntoView {
                 let slug = params.read().get("slug").unwrap_or_default();
                 view! {
                     <PageHeader title="Team not found" sub="teams"/>
-                    <Panel title="Not found" caption="nothing lives at this address">
+                    <Panel title="Not found">
                         <Empty message=format!("There is no team with slug {slug:?} — check the directory.")/>
                         <Anchor href="/teams">"Back to the team directory"</Anchor>
                     </Panel>

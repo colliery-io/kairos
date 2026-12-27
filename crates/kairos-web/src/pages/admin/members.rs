@@ -15,14 +15,15 @@
 //! agent keys) are hidden for that viewer; the server refuses them anyway.
 
 use aurora_dark::components::{
-    Anchor, Button, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Select,
-    Stack, Text, TextInput,
+    Anchor, Button, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
+    Pill, Select, Stack, Text, TextInput,
 };
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
 use super::api;
 use super::gating;
+use super::row_list::{Composer, FormToggle};
 use super::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::use_auth;
 
@@ -58,14 +59,50 @@ pub fn AdminMembersPage() -> impl IntoView {
         );
     };
 
+    let adding = RwSignal::new(false);
+    // What "Remove" asks about: the id and the name.
+    let deleting = RwSignal::new((String::new(), String::new()));
+    let delete_open = RwSignal::new(false);
+    let on_delete = move |()| {
+        let (id, name) = deleting.get_untracked();
+        delete_open.set(false);
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!(
+                "Kairos removed {name} from the organization, and revoked each agent key of \
+                 {name}."
+            ),
+            async move { api::remove_org_member(auth, &id).await.map(|_| ()) },
+        );
+    };
+
     view! {
-        <PageHeader title="Organization members" sub="The members of the organization, \
-                                                      and its admins."/>
+        <PageHeader title="Organization members"
+            sub="Click a name to set the grants of the person on many boards."
+            right=Box::new(move || view! {
+                <Show when=viewer_is_admin>
+                    <FormToggle open=adding new="New member"/>
+                </Show>
+            }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <Panel title="Members"
-                caption="Click a name to set the grants of the person on many boards. An \
-                         organization must have one admin or more (LAST_ADMIN).">
+            <Show when=viewer_is_admin>
+            <Composer open=adding>
+            <Panel title="Add member by email">
+                <Group align="end" gap="sm" wrap=true>
+                    <TextInput label="Email" value=add_email placeholder="someone@example.com"
+                        description="The person must log in to Kairos one time first."/>
+                    <Select label="Role"
+                        options=vec!["member".to_string(), "admin".to_string()]
+                        value=add_role/>
+                    <Button on_click=Callback::new(on_add)>"Add member"</Button>
+                </Group>
+            </Panel>
+            </Composer>
+            </Show>
+            <Panel title="Members">
                 {move || match members.get() {
                     None => view! { <Loading/> }.into_any(),
                     Some(Err(error)) => view! {
@@ -98,18 +135,8 @@ pub fn AdminMembersPage() -> impl IntoView {
                             );
                         };
                         let on_remove = move |_| {
-                            let user_id = user_id.get_value();
-                            let removed_email = removed_email.clone();
-                            run_mutation(
-                                busy, outcome, reload,
-                                format!(
-                                    "Kairos removed {removed_email} from the organization, \
-                                     and revoked each agent key of {removed_email}."
-                                ),
-                                async move {
-                                    api::remove_org_member(auth, &user_id).await.map(|_| ())
-                                },
-                            );
+                            deleting.set((user_id.get_value(), removed_email.clone()));
+                            delete_open.set(true);
                         };
                         let on_toggle_role = Callback::new(on_toggle_role);
                         let on_remove = Callback::new(on_remove);
@@ -145,21 +172,24 @@ pub fn AdminMembersPage() -> impl IntoView {
                 }}
             </Panel>
             <Show when=viewer_is_admin>
-            <Panel title="Add member by email"
-                caption="Kairos makes a user at the first login. You cannot add an email \
-                         before its first login.">
-                <Group align="end" gap="sm" wrap=true>
-                    <TextInput label="Email" value=add_email placeholder="someone@example.com"/>
-                    <Select label="Role"
-                        options=vec!["member".to_string(), "admin".to_string()]
-                        value=add_role/>
-                    <Button on_click=Callback::new(on_add)>"Add member"</Button>
-                </Group>
-            </Panel>
             <super::agent_keys::OrgAgentKeysPanel reload/>
             // KAIROS-T-0587: the service accounts and their keys.
             <super::service_accounts::ServiceAccountsPanel reload/>
             </Show>
         </Stack>
+        <ConfirmDialog
+            open=delete_open
+            title=Signal::derive(move || format!("Remove {}?", deleting.get().1))
+            confirm_label="Remove"
+            busy=busy
+            on_confirm=Callback::new(on_delete)
+        >
+            <Text size="sm">
+                "The person has no access to the organization after this. Kairos revokes each \
+                 agent key of the person. The strategies and the initiatives of the person \
+                 have no owner, and the claims of the person end. Kairos does not remove \
+                 the last admin."
+            </Text>
+        </ConfirmDialog>
     }
 }

@@ -19,7 +19,7 @@ use super::api;
 use super::board_columns::{ColumnsPanel, ColumnsState};
 use super::capabilities::{CapabilityEditor, CapabilityPills, EditorState};
 use super::gating;
-use super::row_list::{About, AdminLinkRow, NoMatch, RowFilter, RowList};
+use super::row_list::{About, AdminLinkRow, FormToggle, NoMatch, RowFilter, RowList};
 use super::{
     BOARD_FORM_FIELDS, MutationNotice, MutationOutcome, PREFIX_HINT, SLUG_HINT, refusal_for,
     run_form_mutation, run_mutation,
@@ -225,10 +225,7 @@ pub fn AdminBoardsPage() -> impl IntoView {
     view! {
         <PageHeader title="Boards" sub="Click a board to configure it." right=Box::new(move || view! {
             <Show when=move || is_admin()>
-                <Button variant="default" size="xs"
-                    on_click=Callback::new(move |()| creating.update(|open| *open = !*open))>
-                    {move || if creating.get() { "Close the form" } else { "New board" }}
-                </Button>
+                <FormToggle open=creating new="New board"/>
             </Show>
         }.into_any())/>
         <Stack gap="md">
@@ -238,8 +235,7 @@ pub fn AdminBoardsPage() -> impl IntoView {
             // them (KAIROS-T-0052).
             <Show when=move || is_admin()>
                 <div style:display=move || if creating.get() { "" } else { "none" }>
-                <Panel title="Create board" caption="A new board has the default columns \
-                                                     and transitions of its level.">
+                <Panel title="Create board">
                     <Stack gap="sm">
                         <Group gap="sm" wrap=true top=true>
                             <TextInput label="Name" value=name placeholder="e.g. Platform Initiatives"/>
@@ -254,6 +250,10 @@ pub fn AdminBoardsPage() -> impl IntoView {
                         <About>
                             <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
                             <Text dimmed=true size="xs" attr:data-testid="prefix-rule">{PREFIX_HINT}</Text>
+                            <Text dimmed=true size="xs">
+                                "A new board has the default columns and transitions of its \
+                                 level."
+                            </Text>
                         </About>
                         <Show when=move || matches!(level.get().as_str(), DELIVERY | ADR)>
                             {move || {
@@ -721,7 +721,7 @@ fn MembersPanel(
                         <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                     }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
-                        <Empty message=empty_message/>
+                        <Text size="sm">{empty_message}</Text>
                     }.into_any(),
                     Some(Ok(list)) => list.into_iter().map(|member| {
                         let editor = EditorState::from_capabilities(&member.capabilities);

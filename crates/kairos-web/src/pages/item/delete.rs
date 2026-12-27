@@ -173,12 +173,14 @@ fn DeleteFlow(
             on_confirm=confirm
             // KAIROS-T-0326 (Aurora 0.4.1): the warning goes before the
             // list of descendants, in the `notice` slot.
-            notice=std::sync::Arc::new(|| view! {
+            notice=std::sync::Arc::new(move || view! {
+                {move || impacts.with(|below| !below.is_empty()).then(|| view! {
                 <Alert title="This cascades" color=token::GOLD>
                     <Text size="sm" dimmed=true>
                         "Kairos archives this item and each live item below it (by parent edges). You can restore each one later. This list shows each item, and the report after the archive shows it again."
                     </Text>
                 </Alert>
+                })}
             }.into_any())
         >
             {move || match preview.get() {

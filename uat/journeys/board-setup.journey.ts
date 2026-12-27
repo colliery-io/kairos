@@ -109,6 +109,7 @@ journey(
     await step(alice, 'defines a field the team will fill in, scoped to tasks', async () => {
       const page = await alice.gui();
       await page.goto('/admin/metadata');
+      await page.getByRole('button', { name: 'New definition', exact: true }).click();
       const form = page.locator('.cl-panel', { hasText: 'Create definition' }).first();
       await form.locator('.cl-field', { hasText: 'Name' }).locator('input').fill('UAT Risk');
       await form.locator('.cl-field', { hasText: 'Slug' }).locator('input').fill(fieldSlug);
@@ -168,6 +169,7 @@ journey(
       const page = await alice.gui();
       const streamSlug = named('stream').slice(0, 40);
       await page.goto('/admin/streams');
+      await page.getByRole('button', { name: 'New stream', exact: true }).click();
       const form = page.locator('.cl-panel', { hasText: 'Create stream' }).first();
       await form.locator('.cl-field', { hasText: 'Name' }).locator('input').fill(`UAT ${streamSlug}`);
       await form.locator('.cl-field', { hasText: 'Slug' }).locator('input').fill(streamSlug);

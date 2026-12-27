@@ -49,9 +49,10 @@ pub(crate) fn StatePanel(state: Option<State>) -> impl IntoView {
         let rows = state_rows(&state);
         let pr = state.pr_url.clone();
         view! {
-            <Panel title="State" caption=caption>
+            <Panel title="State">
                 <div class="kairos-item__state" data-testid="state-panel">
                     <Stack gap="xs">
+                        <Text size="xs" dimmed=true attr:data-testid="state-writer">{caption}</Text>
                         {rows.into_iter().map(|(label, value)| {
                             let is_pr = label == "PR";
                             let href = pr.clone();

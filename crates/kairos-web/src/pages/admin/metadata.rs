@@ -4,13 +4,14 @@
 //! options for enums and forbids them otherwise — 422 `VALIDATION`).
 
 use aurora_dark::components::{
-    Button, Code, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Select,
-    Stack, Text, TextInput,
+    Button, Code, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
+    Pill, Select, Stack, Text, TextInput,
 };
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
 use super::api;
+use super::row_list::{Composer, FormToggle};
 use super::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::use_auth;
 
@@ -34,7 +35,7 @@ fn EnumOptionsEditor(options: RwSignal<Vec<String>>) -> impl IntoView {
     };
     view! {
         <Stack gap="xs">
-            <Text dimmed=true size="sm">"Values, in display order:"</Text>
+            <Text dimmed=true size="sm">"Values, one or more, in display order:"</Text>
             <Group gap="xs" wrap=true>
                 {move || options.get().into_iter().enumerate().map(|(index, option)| {
                     view! {
@@ -104,28 +105,31 @@ pub fn AdminMetadataPage() -> impl IntoView {
         );
     };
 
+    let creating = RwSignal::new(false);
+    // What "Delete" asks about: the id and the name.
+    let deleting = RwSignal::new((String::new(), String::new()));
+    let delete_open = RwSignal::new(false);
+    let on_delete = move |()| {
+        let (id, name) = deleting.get_untracked();
+        delete_open.set(false);
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("Kairos deleted the definition \"{name}\"."),
+            async move { api::delete_definition(auth, &id).await.map(|_| ()) },
+        );
+    };
+
     view! {
-        <PageHeader title="Metadata definitions" sub="The typed fields that an item can have."/>
+        <PageHeader title="Metadata definitions" sub="The typed fields that an item can have."
+            right=Box::new(move || view! {
+                <FormToggle open=creating new="New definition"/>
+            }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <Panel title="Definitions">
-                {move || match definitions.get() {
-                    None => view! { <Loading/> }.into_any(),
-                    Some(Err(error)) => view! {
-                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
-                    }.into_any(),
-                    Some(Ok(list)) if list.is_empty() => view! {
-                        <Empty message="The organization has no metadata definitions. \
-                                        Make one below."/>
-                    }.into_any(),
-                    Some(Ok(list)) => list.into_iter().map(|definition| {
-                        view! { <DefinitionRow definition busy outcome reload/> }
-                    }).collect_view().into_any(),
-                }}
-            </Panel>
-            <Panel title="Create definition"
-                caption="An enum definition must have one value or more. A string \
-                         definition and a date definition have no values.">
+            <Composer open=creating>
+            <Panel title="Create definition">
                 <Stack gap="sm">
                     <Group gap="sm" wrap=true top=true>
                         <TextInput label="Name" value=name placeholder="e.g. Priority"/>
@@ -142,7 +146,33 @@ pub fn AdminMetadataPage() -> impl IntoView {
                     </Group>
                 </Stack>
             </Panel>
+            </Composer>
+            <Panel title="Definitions">
+                {move || match definitions.get() {
+                    None => view! { <Loading/> }.into_any(),
+                    Some(Err(error)) => view! {
+                        <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
+                    }.into_any(),
+                    Some(Ok(list)) if list.is_empty() => view! {
+                        <Empty message="The organization has no metadata definitions. Select New definition to make one."/>
+                    }.into_any(),
+                    Some(Ok(list)) => list.into_iter().map(|definition| {
+                        view! { <DefinitionRow definition busy outcome reload deleting delete_open/> }
+                    }).collect_view().into_any(),
+                }}
+            </Panel>
         </Stack>
+        <ConfirmDialog
+            open=delete_open
+            title=Signal::derive(move || format!("Delete the definition {}?", deleting.get().1))
+            confirm_label="Delete"
+            busy=busy
+            on_confirm=Callback::new(on_delete)
+        >
+            <Text size="sm">
+                "Kairos refuses the delete while an item or a template uses the field."
+            </Text>
+        </ConfirmDialog>
     }
 }
 
@@ -154,6 +184,8 @@ fn DefinitionRow(
     busy: RwSignal<bool>,
     outcome: RwSignal<MutationOutcome>,
     reload: RwSignal<u32>,
+    deleting: RwSignal<(String, String)>,
+    delete_open: RwSignal<bool>,
 ) -> impl IntoView {
     let auth = use_auth();
     let definition_id = StoredValue::new(definition.id.clone());
@@ -168,7 +200,8 @@ fn DefinitionRow(
         let id = definition_id.get_value();
         let (n, s) = (edit_name.get_untracked(), edit_slug.get_untracked());
         let options = is_enum.then(|| edit_options.get_untracked());
-        editing.set(false);
+        // The form stays open: a refusal keeps the text. A success reads the
+        // list again, and the new row has a closed form.
         run_mutation(
             busy,
             outcome,
@@ -182,15 +215,8 @@ fn DefinitionRow(
         );
     };
     let on_delete = move |_| {
-        let id = definition_id.get_value();
-        let deleted_name = deleted_name.clone();
-        run_mutation(
-            busy,
-            outcome,
-            reload,
-            format!("Kairos deleted the definition \"{deleted_name}\"."),
-            async move { api::delete_definition(auth, &id).await.map(|_| ()) },
-        );
+        deleting.set((definition_id.get_value(), deleted_name.clone()));
+        delete_open.set(true);
     };
 
     view! {

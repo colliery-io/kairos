@@ -11,8 +11,8 @@
 //! `crate::api` helpers. The list routes have no pages (`{items, total}`).
 
 use aurora_dark::components::{
-    Alert, Button, Code, CopyButton, Divider, Empty, ErrorState, Group, Loading, Panel, Pill,
-    Stack, Switch, Text, TextInput,
+    Alert, Button, Code, CopyButton, Divider, ErrorState, Group, Loading, Panel, Pill, Stack,
+    Switch, Text, TextInput,
 };
 use aurora_dark::frame::ConfirmDialog;
 use aurora_dark::tokens::{ApiError, token};
@@ -20,6 +20,7 @@ use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::row_list::{About, Composer, FormToggle};
 use super::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::{Auth, use_auth};
 use crate::pages::agent_keys::{AgentKey as ApiKey, NewKey, create_body, day, day_and_time};
@@ -244,10 +245,9 @@ pub fn ServiceAccountsPanel(reload: RwSignal<u32>) -> impl IntoView {
         });
     });
 
+    let creating = RwSignal::new(false);
     view! {
-        <Panel title="Service accounts"
-            caption="A service account is an identity for a machine, not for a person. Its \
-                     keys act as the service account. Give each machine its own key.">
+        <Panel title="Service accounts">
             <Stack gap="sm">
                 <MutationNotice outcome/>
                 {move || shown.get().map(|made| {
@@ -277,18 +277,28 @@ pub fn ServiceAccountsPanel(reload: RwSignal<u32>) -> impl IntoView {
                         </Alert>
                     }
                 })}
-                <Group align="end" gap="sm" wrap=true>
-                    <TextInput label="Name" value=new_name placeholder="ci-runner"/>
-                    <Button disabled=busy on_click=on_create>"Make service account"</Button>
+                <Group>
+                    <FormToggle open=creating new="New service account"/>
                 </Group>
-                <Divider/>
+                <Composer open=creating>
+                    <Group align="end" gap="sm" wrap=true>
+                        <TextInput label="Name" value=new_name placeholder="ci-runner"/>
+                        <Button disabled=busy on_click=on_create>"Make service account"</Button>
+                    </Group>
+                    <About label="About service accounts">
+                        <Text dimmed=true size="xs">
+                            "A service account is an identity for a machine, not for a person. \
+                             Its keys act as the service account. Give each machine its own key."
+                        </Text>
+                    </About>
+                </Composer>
                 {move || match accounts.get() {
                     None => view! { <Loading/> }.into_any(),
                     Some(Err(error)) => view! {
                         <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                     }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
-                        <Empty message="The organization has no service accounts."/>
+                        <Text size="sm">"The organization has no service accounts."</Text>
                     }.into_any(),
                     Some(Ok(list)) => list.into_iter().map(|account| view! {
                         <ServiceAccountRow account busy outcome reload shown ask confirm_open/>

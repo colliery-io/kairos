@@ -39,6 +39,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_params_map;
 
 use super::api::{self, BoardGrantChange, UserBoardGrants, UserGrants};
+use super::row_list::About;
 use super::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::use_auth;
 
@@ -282,10 +283,18 @@ fn GrantsPanel(
         })
     };
     view! {
-        <Panel title="Boards"
-            caption="Tick a capability to grant it on a board. A cell is off when the \
-                     capability does not apply at the level of the board. The All boards \
-                     row ticks a column on each board where it applies.">
+        <Panel title="Boards">
+            <About label="About the grants">
+                <Text dimmed=true size="xs">
+                    "Tick a capability to grant it on a board. A cell is off when the \
+                     capability does not apply at the level of the board. The All boards row \
+                     ticks a column on each board where it applies."
+                </Text>
+                <Text dimmed=true size="xs">
+                    "A member of a team can do the daily work of the boards of the team with \
+                     no grant."
+                </Text>
+            </About>
             {move || if rows.with(|r| r.is_empty()) {
                 view! { <Empty message="You administer no board."/> }.into_any()
             } else {
@@ -511,9 +520,7 @@ fn TeamsPanel(
             .into_any()
     };
     view! {
-        <Panel title="Teams"
-            caption="A member of a team can do the daily work of the boards of the team \
-                     with no grant.">
+        <Panel title="Teams">
             <Stack gap="sm">
                 {current}
                 {move || match all_teams.get() {

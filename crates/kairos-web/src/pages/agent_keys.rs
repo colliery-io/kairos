@@ -16,8 +16,8 @@
 //! `crate::api` helpers (envelope-aware errors, the 401 hook).
 
 use aurora_dark::components::{
-    Alert, Button, Code, CopyButton, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
-    Pill, Stack, Switch, Text, TextInput,
+    Alert, Button, Code, ConfirmDialog, CopyButton, Divider, ErrorState, Group, Loading,
+    PageHeader, Panel, Pill, Stack, Switch, Text, TextInput,
 };
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
@@ -26,6 +26,7 @@ use serde_json::json;
 
 use super::admin::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::{Auth, use_auth};
+use crate::pages::admin::row_list::{About, Composer, FormToggle};
 
 /// mirror of: `kairos_client::types_service_accounts::ApiKey`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -229,11 +230,29 @@ pub fn AgentKeysPage() -> impl IntoView {
         });
     };
 
+    let creating = RwSignal::new(false);
+    // What "Revoke" asks about: the id and the name.
+    let deleting = RwSignal::new((String::new(), String::new()));
+    let delete_open = RwSignal::new(false);
+    let on_delete = move |()| {
+        let (id, name) = deleting.get_untracked();
+        delete_open.set(false);
+        run_mutation(
+            busy,
+            outcome,
+            reload,
+            format!("Kairos revoked the key {name}."),
+            async move { revoke_agent_key(auth, &id).await.map(|_| ()) },
+        );
+    };
+
     view! {
-        <PageHeader title="Agent keys" sub="An agent key lets an agent act as you. The agent \
-                                            gets your capabilities, and the history shows \
-                                            your name."/>
         <Stack gap="md">
+            <PageHeader title="Agent keys"
+                sub="An agent key lets an agent act as you, with your capabilities and your name."
+                right=Box::new(move || view! {
+                    <FormToggle open=creating new="New key"/>
+                }.into_any())/>
             <MutationNotice outcome/>
             {move || made.get().map(|(key_name, key)| {
                 let copied = key.clone();
@@ -271,10 +290,8 @@ pub fn AgentKeysPage() -> impl IntoView {
                     </Alert>
                 }
             })}
-            <Panel title="Make an agent key"
-                caption="Give each agent its own key. Then you can revoke one key and keep \
-                         the others. With no date, the key expires after the default time of \
-                         this server (90 days unless the operator changed it).">
+            <Composer open=creating>
+            <Panel title="Make an agent key">
                 <Group align="end" gap="sm" wrap=true>
                     <TextInput label="Name" value=name placeholder="laptop-claude-code"/>
                     <TextInput label="Expires at (optional)" value=expires_at
@@ -288,18 +305,26 @@ pub fn AgentKeysPage() -> impl IntoView {
                     <Switch checked=read_only label="Read-only"/>
                     <Button on_click=Callback::new(on_create)>"Make key"</Button>
                 </Group>
-
+                <About>
+                    <Text dimmed=true size="xs">
+                        "Give each agent its own key. Then you can revoke one key and keep \
+                         the others."
+                    </Text>
+                    <Text dimmed=true size="xs">
+                        "With no date, the key expires after the default time of this server: \
+                         90 days unless the operator changed it."
+                    </Text>
+                </About>
             </Panel>
-            <Panel title="Your agent keys"
-                caption="Kairos keeps the start of each key only. A revoked key stays in the \
-                         list.">
+            </Composer>
+            <Panel title="Your agent keys">
                 {move || match keys.get() {
                     None => view! { <Loading/> }.into_any(),
                     Some(Err(error)) => view! {
                         <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                     }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
-                        <Empty message="You have no agent keys."/>
+                        <Text size="sm">"You have no agent keys. Select New key to make one."</Text>
                     }.into_any(),
                     Some(Ok(list)) => list.into_iter().map(|key| {
                         let key_id = StoredValue::new(key.id.clone());
@@ -328,13 +353,8 @@ pub fn AgentKeysPage() -> impl IntoView {
                             });
                         };
                         let on_revoke = move |_| {
-                            let key_id = key_id.get_value();
-                            let revoked_name = revoked_name.clone();
-                            run_mutation(
-                                busy, outcome, reload,
-                                format!("Kairos revoked the key {revoked_name}."),
-                                async move { revoke_agent_key(auth, &key_id).await.map(|_| ()) },
-                            );
+                            deleting.set((key_id.get_value(), revoked_name.clone()));
+                            delete_open.set(true);
                         };
                         view! {
                             <div data-testid="agent-key">
@@ -381,8 +401,24 @@ pub fn AgentKeysPage() -> impl IntoView {
                         }
                     }).collect_view().into_any(),
                 }}
+                <About label="About the list">
+                    <Text dimmed=true size="xs">
+                        "Kairos keeps the start of each key only. A revoked key stays in the list."
+                    </Text>
+                </About>
             </Panel>
         </Stack>
+        <ConfirmDialog
+            open=delete_open
+            title=Signal::derive(move || format!("Revoke the key {}?", deleting.get().1))
+            confirm_label="Revoke"
+            busy=busy
+            on_confirm=Callback::new(on_delete)
+        >
+            <Text size="sm">
+                "The key stops now. An agent that uses the key gets 401. You cannot undo a revoke."
+            </Text>
+        </ConfirmDialog>
     }
 }
 

@@ -444,7 +444,7 @@ fn SummarySection(
     };
     let s = StoredValue::new(current.summary.clone());
     view! {
-        <Panel title="Summaries" caption="the model that writes the summaries of the code">
+        <Panel title="Summaries: the model that writes them">
             <Stack gap="sm" attr:data-testid="code-index-summary-settings">
                 <Show when=move || !editing.get()>
                     <Stack gap="xs" attr:data-testid="code-index-summary-view">
@@ -456,7 +456,7 @@ fn SummarySection(
                             {secret_text(&s.get_value().secret)}
                         </Text>
                         <Group gap="sm">
-                            <Button size="xs" on_click=Callback::new(move |_| editing.set(true))
+                            <Button variant="default" size="xs" on_click=Callback::new(move |_| editing.set(true))
                                 attr:data-testid="code-index-summary-edit">"Edit"</Button>
                             // A hosted provider needs its secret: to drop it, change
                             // the provider (the confirmation says the secret goes).
@@ -588,7 +588,7 @@ fn VectorSection(
     };
     let v = StoredValue::new(current.vectors.clone());
     view! {
-        <Panel title="Vectors" caption="the model that makes the vectors of the summaries">
+        <Panel title="Vectors: the model that makes them">
             <Stack gap="sm" attr:data-testid="code-index-vector-settings">
                 <Show when=move || !editing.get()>
                     <Stack gap="xs" attr:data-testid="code-index-vector-view">
@@ -599,7 +599,7 @@ fn VectorSection(
                             {secret_text(&v.get_value().secret)}
                         </Text>
                         <Group gap="sm">
-                            <Button size="xs" on_click=Callback::new(move |_| editing.set(true))
+                            <Button variant="default" size="xs" on_click=Callback::new(move |_| editing.set(true))
                                 attr:data-testid="code-index-vector-edit">"Edit"</Button>
                             {v.get_value().secret.set.then(|| view! {
                                 <Button variant="default" size="xs" bad=true
@@ -703,7 +703,7 @@ fn BuilderSection(
     let hosted = StoredValue::new(current.hosted_repositories.clone());
     let shown_default = StoredValue::new(current.default_summaries.clone());
     view! {
-        <Panel title="Builder" caption="how the builder uses a hosted provider">
+        <Panel title="Builder">
             <Stack gap="sm">
                 <Show when=move || !editing.get()>
                     <Stack gap="xs" attr:data-testid="code-index-builder-view">
@@ -724,7 +724,7 @@ fn BuilderSection(
                             }}
                         </Group>
                         <Group gap="sm">
-                            <Button size="xs" on_click=Callback::new(move |_| editing.set(true))
+                            <Button variant="default" size="xs" on_click=Callback::new(move |_| editing.set(true))
                                 attr:data-testid="code-index-builder-edit">"Edit"</Button>
                         </Group>
                     </Stack>
@@ -875,7 +875,7 @@ fn ReadTokens(outcome: RwSignal<MutationOutcome>) -> impl IntoView {
     let remove_title =
         Signal::derive(move || format!("Remove the read token of {}?", removing.get()));
     view! {
-        <Panel title="Read tokens by host" caption="the tokens that the builder uses for each repository on a host">
+        <Panel title="Read tokens by host">
             <Stack gap="sm" attr:data-testid="code-index-read-tokens">
                 {move || match tokens.get() {
                     None => view! { <Loading/> }.into_any(),
@@ -909,7 +909,7 @@ fn ReadTokens(outcome: RwSignal<MutationOutcome>) -> impl IntoView {
                 }}
                 <Show when=move || !editing.get()>
                     <Group gap="sm">
-                        <Button size="xs" on_click=Callback::new(move |_| editing.set(true))
+                        <Button variant="default" size="xs" on_click=Callback::new(move |_| editing.set(true))
                             attr:data-testid="code-index-read-token-add">"Set a token"</Button>
                     </Group>
                 </Show>
@@ -968,7 +968,7 @@ fn Breakers() -> impl IntoView {
         list_repositories(auth, None)
     });
     view! {
-        <Panel title="Breakers" caption="the repositories that the builder does not build now">
+        <Panel title="Breakers">
             <Stack gap="sm" attr:data-testid="code-index-breakers">
                 {move || match repos.get() {
                     None => view! { <Loading/> }.into_any(),

@@ -1015,7 +1015,6 @@ fn ManagePanel(
     view! {
         <Panel
             title="Manage links"
-            caption="org admin — the server checks the relationship rules and refuses a cycle"
         >
             <Stack gap="sm">
                 {move || feedback.get().map(|outcome| match outcome {

@@ -195,6 +195,38 @@ impl ApiError {
         }
     }
 
+    /// 403 `FORBIDDEN` for a write of a document or an ADR by a person who is
+    /// not a member of its owner team (KAIROS-A-0094). `owner` is the slug of
+    /// the team, or `organization` with `team_id` `None`. A creator can edit
+    /// what they created, so the text of an edit says so (`edit`).
+    ///
+    /// `details.required_capability` is `write_docs`: the name of this right
+    /// in the scope of an agent key. No board grants it, so
+    /// `details.board_id` is null. The caller checks the scope first
+    /// ([`ApiError::outside_key_scope_of`]).
+    pub fn docs_write_refused(owner: &str, team_id: Option<uuid::Uuid>, edit: bool) -> Self {
+        let who = match team_id {
+            Some(_) => format!(
+                "Only a member of the team {owner:?} or an organization admin can write the \
+                 documents and the ADRs of the team."
+            ),
+            None => "Only an organization admin can write the documents and the ADRs of the \
+                     organization."
+                .to_string(),
+        };
+        let creator = if edit {
+            " The creator of an item can also edit it."
+        } else {
+            ""
+        };
+        Self::forbidden(format!("{who}{creator}")).with_details(json!({
+            "required_capability": kairos_core::abac::WRITE_DOCS,
+            "board_id": null,
+            "team_id": team_id,
+            "owner": owner,
+        }))
+    }
+
     /// [`ApiError::key_scope`] when the request uses an agent key whose
     /// scope does not let it do `capability` on `board_id`; `None` when the
     /// scope lets it, or when the request has no scope (KAIROS-T-0536).

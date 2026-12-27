@@ -75,6 +75,15 @@ const NAMES: &[Name] = &[
     one("board", "a board"),
     one("to_board", "the board that an item moves to"),
     one("team", "a team"),
+    one(
+        "organization",
+        "the organization is the owner of a document (KAIROS-T-0893)",
+    ),
+    one("to_team", "the team that a document moves to"),
+    one(
+        "to_organization",
+        "the organization is the new owner of a document",
+    ),
     one("from_team", "the team that sends a request"),
     one("column", "a column"),
     one("to_column", "the column that a move ends in"),

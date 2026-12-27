@@ -62,8 +62,8 @@
 //!    so those types get no arm. `repository_id` keeps three types
 //!    (COLLIERY-T-0269): the tasks that link to the repository, and the
 //!    documents and the ADRs that impact it. `board_id` is the board that
-//!    an item is a card of. A document is a card of no board, the board
-//!    that it names as its owner too, so `board_id` excludes each document.
+//!    an item is a card of. A document has no board (KAIROS-A-0094), so
+//!    `board_id` excludes each document.
 //!    `ORDER BY` the field (`created_at`/`updated_at`/`title`/`relevance`),
 //!    then `short_code` for determinism, both text keys `COLLATE "C"` (the
 //!    byte order of a Rust `str`); `count(*) OVER ()` is the `total` before
@@ -597,9 +597,14 @@ fn applicable_types(filter: Option<&SearchFilter>) -> Vec<ItemType> {
             // initiative have no link to a repository.
             types.retain(|t| matches!(t, ItemType::Task | ItemType::Document | ItemType::Adr));
         }
-        if filter.team_id.is_some() || filter.task_type.is_some() || filter.work_class.is_some() {
-            // team_id, task_type, and work_class are task-level
-            // attributes.
+        if filter.team_id.is_some() {
+            // KAIROS-T-0893: a task has the team of its board, and a team
+            // owns documents and ADRs. A strategy and an initiative have
+            // links to teams, and no team of their own.
+            types.retain(|t| matches!(t, ItemType::Task | ItemType::Document | ItemType::Adr));
+        }
+        if filter.task_type.is_some() || filter.work_class.is_some() {
+            // task_type and work_class are task-level attributes.
             types.retain(|t| *t == ItemType::Task);
         }
         if filter.is_bucket.is_some() {
@@ -824,10 +829,11 @@ impl Ranking<'_> {
                         wheres.push(format!("column_id = {p}"));
                     }
                 }
+                if let Some(p) = &team {
+                    // Only the types with a `team_id` have an arm here.
+                    wheres.push(format!("team_id = {p}"));
+                }
                 if arm.task {
-                    if let Some(p) = &team {
-                        wheres.push(format!("team_id = {p}"));
-                    }
                     if let Some(p) = &repository {
                         wheres.push(format!("repository_id = {p}"));
                     }

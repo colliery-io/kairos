@@ -707,7 +707,7 @@ pub(crate) async fn set_parent(
 ///
 /// The `supports` edge of a document has a rule of its own
 /// (COLLIERY-T-0235). The caller must be able to edit the document. Each
-/// document has an owner board (COLLIERY-T-3109). So the last `supports`
+/// document has an owner (KAIROS-A-0094). So the last `supports`
 /// edge of a document can go.
 ///
 /// Goes

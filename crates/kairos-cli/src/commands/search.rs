@@ -35,7 +35,8 @@ pub struct SearchArgs {
     /// Restrict to items in this column: a name (with --board) or a UUID
     #[arg(long, value_name = "COLUMN")]
     pub column: Option<String>,
-    /// Restrict to tasks assigned to this team (slug or UUID)
+    /// Restrict to the tasks of this team, and the documents and the ADRs that
+    /// it owns (slug or UUID)
     #[arg(long, value_name = "TEAM")]
     pub team: Option<String>,
     /// Restrict to the items of this repository (slug or UUID): the tasks

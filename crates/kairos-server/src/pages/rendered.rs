@@ -244,7 +244,7 @@ fn item(
         title: &page.title,
         kind: &page.kind,
         status: page.status.as_deref(),
-        board_name: &page.board_name,
+        owner_name: &page.owner_name,
         updated_at: &page.updated_at,
         superseded_by,
     };
@@ -339,7 +339,7 @@ fn team_page(
         title: &node.title,
         kind: "page",
         status: None,
-        board_name: "",
+        owner_name: "",
         updated_at: &node.updated_at,
         superseded_by: None,
     };

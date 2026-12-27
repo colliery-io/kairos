@@ -352,7 +352,7 @@ pub(super) struct ItemHead<'a> {
     pub title: &'a str,
     pub kind: &'a str,
     pub status: Option<&'a str>,
-    pub board_name: &'a str,
+    pub owner_name: &'a str,
     pub updated_at: &'a DateTime<Utc>,
     /// A superseded ADR: the code and the page of the newer one.
     pub superseded_by: Option<(String, Option<String>)>,
@@ -375,7 +375,7 @@ pub(super) fn item_page(
                             " " span.kp-badge { (status) }
                         }
                     }
-                    " · " (head.board_name) " · " (date(head.updated_at))
+                    " · " (head.owner_name) " · " (date(head.updated_at))
                     " · " a href=(format!("/items/{}", head.code)) { "Open in Kairos" }
                 }
             }

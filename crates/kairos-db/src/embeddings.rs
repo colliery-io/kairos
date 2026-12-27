@@ -1210,9 +1210,10 @@ pub fn graph_facts(
     }
     let rows = sql_query(
         "WITH me AS ( \
-            SELECT t.repository_id, d.board_id \
+            SELECT t.repository_id, d.board_id, doc.team_id \
               FROM entity_directory d \
               LEFT JOIN tasks t ON t.id = d.id \
+              LEFT JOIN documents doc ON doc.id = d.id \
              WHERE d.id = $1 \
          ), \
          my_parents AS ( \
@@ -1234,9 +1235,11 @@ pub fn graph_facts(
                          AND t.repository_id = (SELECT repository_id FROM me), false) \
                     AS same_repository, \
                 COALESCE(d.board_id IS NOT NULL \
-                         AND d.board_id = (SELECT board_id FROM me), false) AS same_board \
+                         AND d.board_id = (SELECT board_id FROM me), false) \
+                    OR COALESCE(doc.team_id = (SELECT team_id FROM me), false) AS same_board \
            FROM entity_directory d \
            LEFT JOIN tasks t ON t.id = d.id \
+           LEFT JOIN documents doc ON doc.id = d.id \
           WHERE d.id = ANY($2)",
     )
     .bind::<SqlUuid, _>(item_id)
@@ -1268,7 +1271,8 @@ pub struct GraphFacts {
     pub shared_parent: bool,
     /// Same repository (KAIROS-A-0019: a strong prior for real coupling).
     pub same_repository: bool,
-    /// Same board.
+    /// Same board. For two documents, which have no board: the same owner
+    /// team (KAIROS-T-0893).
     pub same_board: bool,
 }
 

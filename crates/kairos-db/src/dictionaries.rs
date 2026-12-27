@@ -2,13 +2,12 @@
 //! decision 7, KAIROS-A-0079).
 //!
 //! A dictionary is a document made with the system template `dictionary`.
-//! An organization has one dictionary, and the board `strategy` owns it
-//! (KAIROS-A-0079). There are no team dictionaries:
-//! `items::create_document`, `items::set_document_board` and
-//! `items::restore_item` refuse a dictionary on any other board and name
-//! the board `strategy`. The board `strategy` owns at most one live
-//! dictionary: the same writes refuse a second one and name the first
-//! ([`live_dictionary_of_board`]).
+//! An organization has one dictionary, and the organization owns it
+//! (KAIROS-A-0079, KAIROS-A-0094): its `documents.team_id` is NULL. There are
+//! no team dictionaries: `items::create_document`,
+//! `items::set_document_owner` and `items::restore_item` refuse a
+//! dictionary of a team. There is at most one live dictionary: the same
+//! writes refuse a second one and name the first ([`live_dictionary`]).
 //!
 //! [`organization_dictionary`] gives its terms and its bad rows. Each
 //! reader uses it and nothing else: the check of the typed sections on an
@@ -27,10 +26,6 @@ use kairos_plain::{DictionaryEntry, DictionaryProblem, Vocabulary, parse_diction
 
 /// The slug of the system template of a dictionary.
 pub const DICTIONARY_TEMPLATE_SLUG: &str = "dictionary";
-
-/// The slug of the board that owns the dictionary of the organization: the
-/// only board that can own a dictionary (KAIROS-A-0079).
-pub const ORGANIZATION_BOARD_SLUG: &str = "strategy";
 
 /// The dictionary of the organization, read. With no dictionary, it has no
 /// code, no term and no problem.
@@ -92,25 +87,24 @@ pub fn is_dictionary_document(
     Ok(found.is_some())
 }
 
-/// The live dictionary document of `board_id`, as its id and its code.
+/// The live dictionary document of the organization, as its id and its code.
 ///
-/// The row of the board is locked (`FOR UPDATE`) to the end of the
-/// transaction, so two writes that each add a dictionary to the same board
-/// do not both see none. Call it in the transaction of the write.
-pub fn live_dictionary_of_board(
-    conn: &mut PgConnection,
-    board_id: Uuid,
-) -> Result<Option<(Uuid, String)>, DieselError> {
-    use crate::schema::{boards, documents, templates};
-    boards::table
-        .filter(boards::id.eq(board_id))
-        .select(boards::id)
-        .for_update()
-        .first::<Uuid>(conn)
-        .optional()?;
+/// The row of the template `dictionary` is locked (`FOR NO KEY UPDATE`) to
+/// the end of the transaction, so two writes that each add a dictionary do
+/// not both see none. The lock was on the owner board until KAIROS-T-0893,
+/// and the organization has no row of its own in the tenant. Each dictionary
+/// refers to this row, so it is there. Call it in the transaction of the
+/// write.
+pub fn live_dictionary(conn: &mut PgConnection) -> Result<Option<(Uuid, String)>, DieselError> {
+    use crate::schema::{documents, templates};
+    templates::table
+        .filter(templates::slug.eq(DICTIONARY_TEMPLATE_SLUG))
+        .select(templates::id)
+        .for_no_key_update()
+        .load::<Uuid>(conn)?;
     documents::table
         .inner_join(templates::table)
-        .filter(documents::board_id.eq(board_id))
+        .filter(documents::team_id.is_null())
         .filter(documents::deleted_at.is_null())
         .filter(templates::slug.eq(DICTIONARY_TEMPLATE_SLUG))
         .order(documents::short_code.asc())
@@ -119,17 +113,15 @@ pub fn live_dictionary_of_board(
         .optional()
 }
 
-/// The dictionary of the organization: the live dictionary of the live
-/// board `strategy` (KAIROS-A-0079). One statement.
+/// The dictionary of the organization: the live dictionary that no team owns
+/// (KAIROS-A-0094). One statement.
 pub fn organization_dictionary(
     conn: &mut PgConnection,
 ) -> Result<OrganizationDictionary, DieselError> {
-    use crate::schema::{boards, documents, templates};
+    use crate::schema::{documents, templates};
     let row: Option<(String, String)> = documents::table
         .inner_join(templates::table)
-        .inner_join(boards::table)
-        .filter(boards::slug.eq(ORGANIZATION_BOARD_SLUG))
-        .filter(boards::deleted_at.is_null())
+        .filter(documents::team_id.is_null())
         .filter(documents::deleted_at.is_null())
         .filter(templates::slug.eq(DICTIONARY_TEMPLATE_SLUG))
         .order(documents::short_code.asc())
@@ -153,8 +145,7 @@ pub fn organization_dictionary_sql() -> String {
         "(SELECT dd.content FROM documents dd \
             JOIN templates dtp ON dtp.id = dd.template_id \
                               AND dtp.slug = '{DICTIONARY_TEMPLATE_SLUG}' \
-            JOIN boards db ON db.id = dd.board_id AND db.deleted_at IS NULL \
-           WHERE db.slug = '{ORGANIZATION_BOARD_SLUG}' AND dd.deleted_at IS NULL \
+           WHERE dd.team_id IS NULL AND dd.deleted_at IS NULL \
            ORDER BY dd.short_code LIMIT 1)"
     )
 }
@@ -204,9 +195,9 @@ mod tests {
     }
 
     #[test]
-    fn the_sql_reads_the_board_strategy_and_the_template_dictionary() {
+    fn the_sql_reads_the_organization_and_the_template_dictionary() {
         let sql = organization_dictionary_sql();
-        assert!(sql.contains("db.slug = 'strategy'"), "{sql}");
+        assert!(sql.contains("dd.team_id IS NULL"), "{sql}");
         assert!(sql.contains("dtp.slug = 'dictionary'"), "{sql}");
     }
 }

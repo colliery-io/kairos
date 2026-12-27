@@ -17,8 +17,9 @@
 //! note locks its row, so two promotes at the same time make one item.
 //!
 //! Who may: the edit rule of the source item (the mark is an edit), and the
-//! right to create on the target board (`manage_adrs`, or
-//! `manage_documents` through [`crate::api::documents::create`]). Each
+//! right to create the new item (KAIROS-A-0094): for an ADR, that of the team
+//! of the board ([`crate::api::adrs::require_adr_create`]); for a document,
+//! that of the owner ([`crate::api::documents::create`]). Each
 //! check runs before the first write; the caller runs this in one
 //! transaction ([`crate::api::atomically`]).
 
@@ -28,10 +29,10 @@ use kairos_db::items;
 use kairos_db::models::RelationshipType;
 use uuid::Uuid;
 
-use crate::api::documents::{self, CreateWording, NewDocument};
+use crate::api::adrs::require_adr_create;
+use crate::api::documents::{self, CreateWording, NewDocument, OwnerInput};
 use crate::api::{
-    board_id_by_ref, map_graph_error, map_item_error, require_capability, require_edge_write,
-    require_item_edit,
+    board_id_by_ref, map_graph_error, map_item_error, require_edge_write, require_item_edit,
 };
 use crate::error::ApiError;
 
@@ -47,8 +48,10 @@ pub(crate) struct PromoteInput<'a> {
     pub note_id: &'a str,
     /// `adr` or `document`.
     pub kind: &'a str,
-    /// The target board, by slug or UUID.
-    pub board: &'a str,
+    /// The ADR board, by slug or UUID: for an ADR only.
+    pub board: Option<&'a str>,
+    /// The owner of a document: for a document only.
+    pub owner: OwnerInput<'a>,
     /// The title of the new item; the first line of the note when absent.
     pub title: Option<&'a str>,
 }
@@ -82,7 +85,6 @@ pub(crate) fn parse_kind(kind: &str, wording: CreateWording) -> Result<ItemType,
 /// Promote the note: the new item, its edge, and the line on the note.
 pub(crate) fn promote_note(
     conn: &mut PgConnection,
-    slug: &str,
     role: kairos_db::models::OrgRole,
     user: Uuid,
     input: PromoteInput<'_>,
@@ -90,12 +92,37 @@ pub(crate) fn promote_note(
 ) -> Result<Promoted, ApiError> {
     let (source_id, source_type, source_code) = input.source;
     let kind = parse_kind(input.kind, wording)?;
-    if input.board.trim().is_empty() {
-        return Err(ApiError::validation(format!(
-            "The {} has no {}. Send the slug or the id of the board that gets the new item.",
-            wording.request, wording.board
-        ))
-        .with_details(serde_json::json!({ "field": "board" })));
+    // KAIROS-A-0094: an ADR goes on a board, and a document has an owner.
+    let board = input.board.map(str::trim).filter(|board| !board.is_empty());
+    let names_owner =
+        input.owner.organization || input.owner.team.is_some_and(|team| !team.trim().is_empty());
+    match (kind, board, names_owner) {
+        (ItemType::Adr, None, _) => {
+            return Err(ApiError::validation(format!(
+                "The {} has no board. An ADR goes on an ADR board. Send board: the slug or \
+                 the id of the ADR board.",
+                wording.request
+            ))
+            .with_details(serde_json::json!({ "field": "board" })));
+        }
+        (ItemType::Adr, Some(_), true) => {
+            return Err(ApiError::validation(format!(
+                "The {} names an owner for an ADR. The team of the ADR board owns the ADR. \
+                 Send board, and no {} and no organization.",
+                wording.request,
+                wording.team.trim_matches('`')
+            ))
+            .with_details(serde_json::json!({ "field": "team" })));
+        }
+        (ItemType::Document, Some(_), _) => {
+            return Err(ApiError::validation(format!(
+                "The {} has a board. A document has no board. Send {}, the slug or the id of \
+                 the owner team. For the organization, send {}.",
+                wording.request, wording.team, wording.organization
+            ))
+            .with_details(serde_json::json!({ "field": "board", "did_you_mean": "team" })));
+        }
+        _ => {}
     }
     // The mark on the note is an edit of the source item.
     require_item_edit(conn, role, user, source_id, source_type)?;
@@ -154,8 +181,8 @@ pub(crate) fn promote_note(
 
     let (created_code, created_id) = match kind {
         ItemType::Adr => {
-            let board_id = board_id_by_ref(conn, input.board)?;
-            require_capability(conn, slug, Some(board_id), user, "manage_adrs")?;
+            let board_id = board_id_by_ref(conn, board.unwrap_or_default())?;
+            require_adr_create(conn, role, user, Some(board_id))?;
             let created = items::create_adr(
                 conn,
                 items::CreateAdr {
@@ -192,14 +219,13 @@ pub(crate) fn promote_note(
         ItemType::Document => {
             let created = documents::create(
                 conn,
-                slug,
                 role,
                 user,
                 NewDocument {
                     title: &title,
                     content: Some(&new_content),
                     template_id: None,
-                    board: Some(input.board),
+                    owner: input.owner,
                     parent: supports.then_some(source_code),
                     before_write: None,
                 },

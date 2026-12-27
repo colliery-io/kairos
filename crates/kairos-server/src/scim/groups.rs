@@ -823,21 +823,22 @@ pub(crate) async fn delete_group(
                         if item_count == 1 { "" } else { "s" },
                     )));
                 }
-                // COLLIERY-T-0269: the same rule as `DELETE /api/teams/{id}`
-                // for a board that is the owner of live documents.
-                let documents = kairos_db::items::live_documents_of_board(conn, board.id)
-                    .map_err(ScimError::internal)?;
-                if !documents.is_empty() {
-                    return Err(ScimError::mutability(format!(
-                        "The {kind} board {:?} of the team {:?} is the owner of {} live \
-                         document{}. Name a different board for each document or archive \
-                         it. Then delete the group.",
-                        board.name,
-                        team.slug,
-                        documents.len(),
-                        if documents.len() == 1 { "" } else { "s" },
-                    )));
-                }
+            }
+            // KAIROS-A-0094: the same rule as `DELETE /api/teams/{id}` for a
+            // team that owns live documents or ADRs.
+            let docs =
+                kairos_db::items::live_docs_of_team(conn, team.id).map_err(ScimError::internal)?;
+            if !docs.is_empty() {
+                let named: Vec<&str> = docs.iter().take(20).map(String::as_str).collect();
+                return Err(ScimError::mutability(format!(
+                    "The team {:?} owns {} live document{} or ADR{}: [{}]. Archive each one, \
+                     or give a document to a different owner. Then delete the group.",
+                    team.slug,
+                    docs.len(),
+                    if docs.len() == 1 { "" } else { "s" },
+                    if docs.len() == 1 { "" } else { "s" },
+                    named.join(", "),
+                )));
             }
             diesel::update(teams::table.filter(teams::id.eq(team.id)))
                 .set((

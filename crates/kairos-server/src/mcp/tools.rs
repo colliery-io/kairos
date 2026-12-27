@@ -18,7 +18,7 @@
 //!   or a create asks [`require_capability`]. The REMOVE of an edge asks
 //!   [`crate::api::remove_edge`] (COLLIERY-T-0235): the same rule, but for
 //!   the `supports` edge of a document. COLLIERY-T-0269 added no tool: the
-//!   owner board of a document is an argument of `create_item` and of
+//!   owner of a document is an argument of `create_item` and of
 //!   `move_item`, and the relationship `impacts` is a relationship of
 //!   `link_items` and of `unlink_items`. Each calls the function that the
 //!   REST handler calls ([`crate::api::documents`],
@@ -509,12 +509,14 @@ pub struct SearchParams {
 pub struct SearchFilterParams {
     /// Restrict to entity types: strategy | initiative | task | document | adr.
     pub entity_type: Option<Vec<String>>,
-    /// Restrict to items on this board, by slug or UUID.
+    /// Restrict to items on this board, by slug or UUID. No document matches:
+    /// a document has no board.
     pub board: Option<String>,
     /// Restrict to items in this column, by name (with `board`) or UUID
     /// (KAIROS-T-0552).
     pub column: Option<String>,
-    /// Restrict to tasks of this team, by slug or UUID.
+    /// Restrict to the tasks of this team, and the documents and the ADRs
+    /// that it owns, by slug or UUID.
     pub team: Option<String>,
     /// Restrict to the items of this repository (slug or UUID): the tasks
     /// that link to it, and the documents and the ADRs that impact it.
@@ -590,9 +592,15 @@ pub struct CreateItemParams {
     /// The item's title.
     pub title: String,
     /// Target board, by slug or UUID; optional when only one board of the
-    /// level exists. For a document: the OWNER board, required, and its
-    /// prefix gives the document's code.
+    /// level exists. Not for a document: a document has no board.
     pub board: Option<String>,
+    /// Documents only: the owner team (slug or UUID). Send it, or
+    /// `organization: true`. Its members write the document, and its
+    /// delivery board gives the prefix of the code.
+    pub team: Option<String>,
+    /// Documents only: `true` makes the organization the owner, in place of
+    /// `team`. Only an organization admin can.
+    pub organization: Option<bool>,
     /// Parent item's short code: the `parent` edge (for a document or an
     /// ADR, the `supports` edge).
     pub parent: Option<String>,
@@ -787,17 +795,22 @@ pub struct MoveItemParams {
     /// With `short_codes`, `rename` is true unless you send false.
     #[serde(default)]
     pub short_codes: Option<Vec<String>>,
-    /// The board to move it to, by slug (e.g. "web-delivery") or UUID. A
-    /// task must have it: a delivery board, and the task lands in the
-    /// entry column of that board. For a document it is the new owner
-    /// board, of each level. A document must have it too: the owner board
-    /// of a document cannot be removed.
+    /// Tasks: the delivery board to move it to, by slug (e.g.
+    /// "web-delivery") or UUID. A task must have it, and the task lands in
+    /// the entry column of that board. Not for a document.
     pub to_board: Option<String>,
-    /// Give the item the next code of the target board (default false).
+    /// Documents: the new owner team (slug or UUID). Send it, or
+    /// `to_organization: true`.
+    #[serde(default)]
+    pub to_team: Option<String>,
+    /// Documents: `true` makes the organization the new owner, in place of
+    /// `to_team`. Only an organization admin can.
+    #[serde(default)]
+    pub to_organization: Option<bool>,
+    /// Give the item the next code of the target (default false).
     /// The old code is retired: a read with it finds the item. Each
     /// reference to the old code in the text of the items changes to the
-    /// new code, one time. A code in a URL or a path does not change. A
-    /// document needs `to_board` for a rename.
+    /// new code, one time. A code in a URL or a path does not change.
     #[serde(default)]
     pub rename: Option<bool>,
     /// A key that you choose for this call: 8 to 128 characters of letters,
@@ -911,9 +924,17 @@ pub struct PromoteNoteParams {
     pub note_id: String,
     /// What the note becomes: adr | document.
     pub kind: String,
-    /// The board that gets the new item (slug or UUID): an ADR board for
-    /// an adr, the owner board for a document.
-    pub board: String,
+    /// For an adr, required: the ADR board that gets it (slug or UUID).
+    #[serde(default)]
+    pub board: Option<String>,
+    /// For a document: the owner team (slug or UUID). Send it, or
+    /// `organization: true`.
+    #[serde(default)]
+    pub team: Option<String>,
+    /// For a document: `true` makes the organization the owner, in place of
+    /// `team`. Only an organization admin can.
+    #[serde(default)]
+    pub organization: Option<bool>,
     /// The title of the new item. Default: the first line of the note.
     #[serde(default)]
     pub title: Option<String>,
@@ -1373,11 +1394,12 @@ pub struct GrantCapabilityParams {
     /// The member of the organization: `me`, a user id, an email, a user
     /// name, or the name of a service account.
     pub user: String,
-    /// A board capability (manage_tasks, manage_documents, manage_adrs,
-    /// manage_initiatives, manage_strategies, transition_items,
-    /// configure_boards, administer_members, pages, purge, member,
-    /// approve_proposals, or a glob: *, manage_*, configure_*,
-    /// transition_*), or manage_structure.
+    /// A board capability (manage_tasks, manage_initiatives,
+    /// manage_strategies, transition_items, configure_boards,
+    /// administer_members, pages, purge, member, approve_proposals, or a
+    /// glob: *, manage_*, configure_*, transition_*), or manage_structure.
+    /// No capability writes documents and ADRs: add the person to the
+    /// owner team.
     pub capability: String,
     /// The board, by slug or UUID. A board capability needs it. For
     /// manage_structure, omit it for a grant at the organization.
@@ -1819,6 +1841,15 @@ impl KairosMcp {
             for (_, slug, name, team_type) in member_teams {
                 out.push_str(&format!("- {slug} — {name} ({team_type})\n"));
             }
+            // KAIROS-A-0094: the right on documents and ADRs is not on a board.
+            out.push_str(if is_admin {
+                "You can write the documents and the ADRs of each team and of the \
+                 organization.\n"
+            } else {
+                "You can write the documents and the ADRs of your teams. The create of a \
+                 document names the slug of its owner team. Only an organization admin writes \
+                 those of the organization.\n"
+            });
             // KAIROS-T-0107: the repositories my teams own. A task on any
             // board may link to any of them (COLLIERY-A-0023).
             {
@@ -1853,8 +1884,7 @@ impl KairosMcp {
                     .push(capability);
             }
             // COLLIERY-T-3108: the capabilities the team rule gives on each
-            // board of my teams, with no grant (KAIROS-T-0072). The ADR
-            // board of a team adds `manage_adrs`.
+            // board of my teams, with no grant (KAIROS-T-0072).
             let team_boards: Vec<(String, String, BoardLevel, String)> = boards::table
                 .inner_join(teams::table)
                 .filter(boards::team_id.eq_any(&my_team_ids))
@@ -3283,7 +3313,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "One item by short code: type, board and column, who created it and when, version, markdown content and then its notes (each one under `## Note n-3 (date, name)`), metadata, relationships (parent chain, children, blockers and blocked, supporting documents; a done end is marked [done], a cancelled one [cancelled]), and as it applies: the claim of a task in Active, the owner and teams of a strategy or initiative, the owner board and impacted repositories of a document or ADR, the cancel mark of a task, the external references (URIs with a label) of any item, and its edge proposals (each pending one and the 5 newest decided ones, with the state). At the end, `## Terms used`: the meaning of each dictionary term that the title, the content or the notes use, the longest term first. A retired code finds the item and names the current code."
+        description = "One item by short code: type, board and column, who created it and when, version, markdown content and then its notes (each one under `## Note n-3 (date, name)`), metadata, relationships (parent chain, children, blockers and blocked, supporting documents; a done end is marked [done], a cancelled one [cancelled]), and as it applies: the claim of a task in Active, the owner and teams of a strategy or initiative, the owner (a team or the organization) and impacted repositories of a document or ADR, the cancel mark of a task, the external references (URIs with a label) of any item, and its edge proposals (each pending one and the 5 newest decided ones, with the state). At the end, `## Terms used`: the meaning of each dictionary term that the title, the content or the notes use, the longest term first. A retired code finds the item and names the current code."
     )]
     pub async fn get_item(
         &self,
@@ -3565,7 +3595,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Create a work item: strategy, initiative, task, document or ADR. Send no content: the create writes the template of the type as version 1 and gives it back in the answer; fill in each section with `update_item` (send version 1) or `edit_item`. A call with `content` is refused. There is no `column` argument: the item goes to the entry column of its board, and only `transition_item` moves it. `board` is a slug or UUID; it defaults when only one board of the level exists. `parent` (short code) makes the parent edge; for a document or an ADR, the supports edge. Tasks only: `repository`, an optional link that chooses no board; the board decides the team. When you split work into tasks, `link_items` `blocks` from each blocker to each task that must wait; parallel tasks get no edge. On a board you do not manage the task is a request (support lane; `work_class: planned` refused). `from_team` names the sending team: when it is not the board's team the task is a request whoever sends it, so an agent in a board session sends its own team. Initiatives only: `complexity`, and `bucket_type`, which makes a bucket; `set_complexity` changes the complexity later. Documents: `board` is required: the owner board, which needs `manage_documents` and gives the right to edit; to say a document is about a repository, `link_items` with `impacts` after. ADRs: `board` is an ADR board. Returns the new short code. Send a `request_key` when you may retry this call."
+        description = "Create a work item: strategy, initiative, task, document or ADR. Send no content: the create writes the template of the type as version 1 and gives it back in the answer; fill in each section with `update_item` (send version 1) or `edit_item`. A call with `content` is refused. There is no `column` argument: the item goes to the entry column of its board, and only `transition_item` moves it. `board` is a slug or UUID; it defaults when only one board of the level exists. `parent` (short code) makes the parent edge; for a document or an ADR, the supports edge. Tasks only: `repository`, an optional link that chooses no board; the board decides the team. When you split work into tasks, `link_items` `blocks` from each blocker to each task that must wait; parallel tasks get no edge. On a board you do not manage the task is a request (support lane; `work_class: planned` refused). `from_team` names the sending team: when it is not the board's team the task is a request whoever sends it, so an agent in a board session sends its own team. Initiatives only: `complexity`, and `bucket_type`, which makes a bucket; `set_complexity` changes the complexity later. Documents: name one owner, `team` (you must be a member) or `organization: true` (an organization admin); a document has no `board`. To say a document is about a repository, `link_items` with `impacts` after. ADRs: `board` is an ADR board, and its team owns the ADR. Returns the new short code. Send a `request_key` when you may retry this call."
     )]
     pub async fn create_item(
         &self,
@@ -3588,7 +3618,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. You can edit an item that you created, or with `manage_<type>` on its board."
+        description = "Replace an item's full content (and optionally title) under optimistic concurrency: pass the `version` you read. A stale version returns CONFLICT with the current version + content so you can reconcile. For small targeted edits prefer edit_item. You can edit an item that you created, or with `manage_<type>` on its board; a document or an ADR, as a member of its owner team."
     )]
     pub async fn update_item(
         &self,
@@ -3605,7 +3635,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Targeted server-side edit of an item's content: exact search/replace applied to the CURRENT version (retries once on a concurrent-edit race). Fails if `search` is not found, or is ambiguous when replace_all is false. When the text differs only in whitespace, the refusal quotes the exact text to send. You can edit an item that you created, or with `manage_<type>` on its board. Send a `request_key` when you may retry this call."
+        description = "Targeted server-side edit of an item's content: exact search/replace applied to the CURRENT version (retries once on a concurrent-edit race). Fails if `search` is not found, or is ambiguous when replace_all is false. When the text differs only in whitespace, the refusal quotes the exact text to send. You can edit an item that you created, or with `manage_<type>` on its board; a document or an ADR, as a member of its owner team. Send a `request_key` when you may retry this call."
     )]
     pub async fn edit_item(
         &self,
@@ -3624,7 +3654,7 @@ impl KairosMcp {
 
     // KAIROS-T-0367: a note in one call, with no version and no anchor.
     #[tool(
-        description = "Append a note to an item. The note gets the next id, and `get_item` shows it after the content under a heading with the date and your name: `## Note n-3 (2026-10-11, Robin)`. The result names the id: cite it as `note n-3 on ACME-T-0012`. Send no version and no anchor text. A note is not part of the content: it writes no version, and an edit of the content does not change it. Two notes at the same time both stay. The text is markdown, and headings are allowed. Use it to record work, a finding or a decision on an item. You can append to an item that you created, or with `manage_<type>` on its board. Send a `request_key` when you may retry this call."
+        description = "Append a note to an item. The note gets the next id, and `get_item` shows it after the content under a heading with the date and your name: `## Note n-3 (2026-10-11, Robin)`. The result names the id: cite it as `note n-3 on ACME-T-0012`. Send no version and no anchor text. A note is not part of the content: it writes no version, and an edit of the content does not change it. Two notes at the same time both stay. The text is markdown, and headings are allowed. Use it to record work, a finding or a decision on an item. You can append to an item that you created, or with `manage_<type>` on its board; to a document or an ADR, as a member of its owner team. Send a `request_key` when you may retry this call."
     )]
     pub async fn append_note(
         &self,
@@ -3867,14 +3897,13 @@ impl KairosMcp {
         .await
     }
 
-    // COLLIERY-T-0269: the change of the owner board of a document is in
-    // this tool, and not in `update_item`. `update_item` replaces content
+    // KAIROS-A-0094: the change of the owner of a document is in this tool, and not in `update_item`. `update_item` replaces content
     // under a version check, and the edit rule is its gate. The change of
     // an owner is no content: it writes no version. Its gate is the gate
-    // of a move: the capability on the board that the item leaves and on
-    // the board that it goes to, and nothing for the creator.
+    // of a move: the right on the side that the item leaves and on the side
+    // that it goes to, and nothing for the creator.
     #[tool(
-        description = "Move a TASK to another team's delivery board, or a DOCUMENT to another owner board (`to_board`: slug or UUID), instead of recreating it. A task lands in the target's entry column and gets its team; it keeps its repository. Needs `manage_tasks` (a document: `manage_documents`) on both boards; creating the item gives no right. `rename: true` gives the item the next code of the target board; the old code is retired, still finds the item, and is replaced once in the text of items. Between columns of one board, use `transition_item`. Many tasks to one board in one call: `short_codes` (1 to 200) in place of `short_code`; each task moves on its own, a refused task is named with the reason, and `rename` is true unless you send false (KAIROS-T-0776). Send a `request_key` when you may retry this call."
+        description = "Move a TASK to another team's delivery board (`to_board`: slug or UUID), or a DOCUMENT to another owner (`to_team`: slug or UUID, or `to_organization: true`), instead of recreating it. A task lands in the target's entry column and gets its team; it keeps its repository. A task needs `manage_tasks` on both boards; a document needs membership of the owner team now and of the new one; creating the item gives no right. `rename: true` gives the item the next code of the target; the old code is retired, still finds the item, and is replaced once in the text of items. Between columns of one board, use `transition_item`. Many tasks to one board in one call: `short_codes` (1 to 200) in place of `short_code`; each task moves on its own, a refused task is named with the reason, and `rename` is true unless you send false (KAIROS-T-0776). Send a `request_key` when you may retry this call."
     )]
     pub async fn move_item(
         &self,
@@ -3883,9 +3912,16 @@ impl KairosMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let (auth, tenant) = Self::caller(&context)?;
         let user = auth.user_id;
+        let role = tenant.role;
         let slug = tenant.slug.clone();
         let keyed = super::request_key::keyed_call(&auth, "move_item", &params);
         self.run_keyed_tool(&tenant, keyed, move |conn| {
+            let owner = crate::api::documents::OwnerInput {
+                team: params.to_team.as_deref(),
+                organization: params.to_organization.unwrap_or(false),
+            };
+            let names_owner =
+                owner.organization || owner.team.is_some_and(|team| !team.trim().is_empty());
             // KAIROS-T-0776: many tasks to one board.
             if let Some(codes) = &params.short_codes {
                 if params.short_code.is_some() {
@@ -3893,6 +3929,9 @@ impl KairosMcp {
                         "The call has `short_code` and `short_codes`. Send one of them.",
                     )
                     .with_details(json!({ "field": "short_codes" })));
+                }
+                if names_owner {
+                    return Err(owner_of_a_task_refused());
                 }
                 let board = params.to_board.as_deref().ok_or_else(|| {
                     ApiError::validation(
@@ -3917,21 +3956,36 @@ impl KairosMcp {
             })?;
             let rename = params.rename.unwrap_or(false);
             let item = load_item(conn, short_code, Liveness::LiveOnly)?;
-            let to_board = crate::api::documents::board_to_set(params.to_board.as_deref());
+            let to_board = params
+                .to_board
+                .as_deref()
+                .map(str::trim)
+                .filter(|board| !board.is_empty());
             if item.item_type == ItemType::Document {
-                let to_board = to_board
-                    .ok_or_else(|| crate::api::documents::board_is_required("field", "to_board"))?;
-                return move_document(conn, &slug, user, &item, to_board, rename);
+                if to_board.is_some() {
+                    return Err(ApiError::validation(format!(
+                        "The call has `to_board`, and {} is a document. A document has no \
+                         board: a team or the organization owns it. Send `to_team`, the slug \
+                         or the id of the new owner team. For the organization, send \
+                         `to_organization: true`.",
+                        item.short_code
+                    ))
+                    .with_details(json!({ "field": "to_board", "did_you_mean": "to_team" })));
+                }
+                return move_document(conn, role, user, &item, owner, rename);
             }
             if item.item_type != ItemType::Task {
                 return Err(ApiError::validation(format!(
                     "The {} {} is not a task and not a document. Only a task can move to \
                      a different delivery board, and only a document can move to a \
-                     different owner board. Use transition_item to move an item between \
+                     different owner. Use transition_item to move an item between \
                      the columns of its board.",
                     item.item_type, item.short_code
                 ))
                 .with_details(json!({ "field": "short_code" })));
+            }
+            if names_owner {
+                return Err(owner_of_a_task_refused());
             }
             let to_board = to_board.ok_or_else(|| {
                 ApiError::validation(format!(
@@ -4225,7 +4279,7 @@ impl KairosMcp {
 
     // KAIROS-T-0505: a note becomes a draft ADR or document.
     #[tool(
-        description = "Turn a note into a draft ADR or document in one call: `short_code` of the item, `note_id` as `get_item` lists it (n-3), `kind` adr | document, `board` (slug or UUID) that gets the new item, optional `title` (default: the first line of the note). The new item has the text of the note and a line `From note n-3 on CODE (author, date)`; it `supports` the item when the item is a strategy, an initiative or a task. The note gets the mark `Promoted to <code>`. A note is promoted one time only: a second promote is refused with CONFLICT and the code. Needs the edit rule on the item and the right to create on the board (manage_adrs or manage_documents). Send a `request_key` when you may retry this call."
+        description = "Turn a note into a draft ADR or document in one call: `short_code` of the item, `note_id` as `get_item` lists it (n-3), `kind` adr | document, optional `title` (default: the first line of the note). The new item has the text of the note and a line `From note n-3 on CODE (author, date)`; it `supports` the item when the item is a strategy, an initiative or a task. The note gets the mark `Promoted to <code>`. A note is promoted one time only: a second promote is refused with CONFLICT and the code. An adr needs `board`, the ADR board (slug or UUID). A document needs its owner: `team` (slug or UUID) or `organization: true`. Needs the edit rule on the item, and membership of the team that owns the new item. Send a `request_key` when you may retry this call."
     )]
     pub async fn promote_note(
         &self,
@@ -4234,7 +4288,6 @@ impl KairosMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let (auth, tenant) = Self::caller(&context)?;
         let user = auth.user_id;
-        let slug = tenant.slug.clone();
         let role = tenant.role;
         let keyed = super::request_key::keyed_call(&auth, "promote_note", &params);
         self.run_keyed_tool(&tenant, keyed, move |conn| {
@@ -4242,21 +4295,25 @@ impl KairosMcp {
             let promoted = atomically(conn, |conn| {
                 crate::promote::promote_note(
                     conn,
-                    &slug,
                     role,
                     user,
                     crate::promote::PromoteInput {
                         source: (item.id, item.item_type, &item.short_code),
                         note_id: &params.note_id,
                         kind: &params.kind,
-                        board: &params.board,
+                        board: params.board.as_deref(),
+                        owner: crate::api::documents::OwnerInput {
+                            team: params.team.as_deref(),
+                            organization: params.organization.unwrap_or(false),
+                        },
                         title: params.title.as_deref(),
                     },
                     crate::api::documents::CreateWording {
                         request: "call",
                         details_key: "field",
-                        board: "`board`",
-                        parent: "`board`",
+                        team: "`team`",
+                        organization: "`organization: true`",
+                        parent: "`short_code`",
                     },
                 )
             })?;
@@ -4289,7 +4346,7 @@ impl KairosMcp {
     // `transition_item` cannot move it. REST and this tool call one
     // function (`crate::api::documents::change_lifecycle`).
     #[tool(
-        description = "Set the lifecycle of a DOCUMENT: `lifecycle` is draft, review, published or archived. You can move a document from each value to each other value. A document is not on a board, so `transition_item` does not move it. A value that the document already has changes nothing. The edit rule applies: the creator of the document, or `manage_documents` on its owner board. `promote_note` makes a draft: publish it with this tool."
+        description = "Set the lifecycle of a DOCUMENT: `lifecycle` is draft, review, published or archived. You can move a document from each value to each other value. A document is not on a board, so `transition_item` does not move it. A value that the document already has changes nothing. The edit rule applies: the creator of the document, a member of its owner team, or an organization admin. `promote_note` makes a draft: publish it with this tool."
     )]
     pub async fn set_lifecycle(
         &self,
@@ -5072,7 +5129,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Remove a relationship edge between two items (by short code and relationship type). The rule of link_items applies: you can edit one of the two items. To remove a `supports` edge of a document, you must be able to edit the document. The owner board of the document does not change, so a document can lose its last `supports` edge. For the relationship `impacts`, `target` is the slug or the UUID of the repository, and you must be able to edit the document or the ADR. For `external`, `target` is the URI of the reference."
+        description = "Remove a relationship edge between two items (by short code and relationship type). The rule of link_items applies: you can edit one of the two items. To remove a `supports` edge of a document, you must be able to edit the document. The owner of the document does not change, so a document can lose its last `supports` edge. For the relationship `impacts`, `target` is the slug or the UUID of the repository, and you must be able to edit the document or the ADR. For `external`, `target` is the URI of the reference."
     )]
     pub async fn unlink_items(
         &self,
@@ -5617,7 +5674,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Add a member of the organization to a team, as POST /api/teams/{id}/members does. A team member gets manage_tasks, manage_documents and transition_items on the boards of the team with no grant, and manage_adrs on the ADR board of the team. `team` is a slug or UUID. `user` is a user id, an email, a user name, or the name of a service account. Requires the organization admin role or `manage_structure` on the organization."
+        description = "Add a member of the organization to a team, as POST /api/teams/{id}/members does. A team member gets manage_tasks and transition_items on the boards of the team with no grant, and writes the documents and the ADRs of the team. `team` is a slug or UUID. `user` is a user id, an email, a user name, or the name of a service account. Requires the organization admin role or `manage_structure` on the organization."
     )]
     pub async fn add_team_member(
         &self,
@@ -5649,7 +5706,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "Grant a capability to a member (`user`: `me`, a user id, an email, a user name or a service-account name). A board capability (manage_tasks, manage_documents, manage_adrs, manage_initiatives, manage_strategies, transition_items, configure_boards, administer_members, pages, purge, member, approve_proposals, or a glob such as manage_*) needs `board` and `administer_members` there, or `manage_structure`. `manage_structure` (only an org admin grants it): with no `board`, the structure of the organization; with `board`, that board's columns, transitions, members and grants."
+        description = "Grant a capability to a member (`user`: `me`, a user id, an email, a user name or a service-account name). A board capability (manage_tasks, manage_initiatives, manage_strategies, transition_items, configure_boards, administer_members, pages, purge, member, approve_proposals, or a glob such as manage_*) needs `board` and `administer_members` there, or `manage_structure`. `manage_structure` (only an org admin grants it): with no `board`, the structure of the organization; with `board`, that board's columns, transitions, members and grants."
     )]
     pub async fn grant_capability(
         &self,
@@ -7051,10 +7108,13 @@ pub fn get_item_text(conn: &mut PgConnection, short_code: &str) -> Result<String
     if kairos_db::item_owners::is_subject(item.item_type) {
         out.push_str(&crate::owners::owner_line(facts.owner()));
     }
-    // COLLIERY-T-0269: the owner of a document. It is a board and
-    // not a position, so the line has no column.
-    if item.item_type == ItemType::Document && item.board_id.is_some() {
-        out.push_str(&format!("- owner board: {}\n", facts.board_slug()?));
+    // KAIROS-A-0094: the owner of a document or an ADR.
+    if matches!(item.item_type, ItemType::Document | ItemType::Adr) {
+        out.push_str(&match (&facts.owner_team, item.team_id) {
+            (Some(team), _) => format!("- owner: team {team}\n"),
+            (None, Some(team_id)) => format!("- owner: team {team_id}\n"),
+            (None, None) => "- owner: the organization\n".to_string(),
+        });
     }
     // KAIROS-T-0561: the creator, because the edit rule names the creator.
     out.push_str(&facts.creator_line(item.created_at));
@@ -7297,6 +7357,7 @@ fn terms_used_section<'a>(
 /// `task_claims::display_names` gives it.
 const ITEM_FACTS_SQL: &str = "\
     SELECT b.slug AS board_slug, \
+           (SELECT ow.slug FROM teams ow WHERE ow.id = $7) AS owner_team, \
            c.name AS column_name, \
            COALESCE(c.is_done, false) AS column_done, \
            COALESCE(c.claims, false) AS column_claims, \
@@ -7398,6 +7459,9 @@ const ITEM_FACTS_SQL: &str = "\
 struct ItemFacts {
     #[diesel(sql_type = SqlNullable<SqlText>)]
     board_slug: Option<String>,
+    /// The slug of the owner team of a document or an ADR.
+    #[diesel(sql_type = SqlNullable<SqlText>)]
+    owner_team: Option<String>,
     #[diesel(sql_type = SqlNullable<SqlText>)]
     column_name: Option<String>,
     #[diesel(sql_type = diesel::sql_types::Bool)]
@@ -7617,6 +7681,7 @@ fn item_facts(conn: &mut PgConnection, item: &ItemView) -> Result<ItemFacts, Api
         .bind::<SqlNullable<SqlUuid>, _>(item.repository_id)
         .bind::<SqlNullable<SqlUuid>, _>(item.template_id)
         .bind::<SqlUuid, _>(item.created_by)
+        .bind::<SqlNullable<SqlUuid>, _>(item.team_id)
         .get_result(conn)
         .map_err(ApiError::internal)
 }
@@ -7633,6 +7698,9 @@ struct ItemView {
     content: String,
     version: i32,
     board_id: Option<Uuid>,
+    /// The owner team of a document or an ADR (KAIROS-A-0094); `None` is the
+    /// organization, and each other type.
+    team_id: Option<Uuid>,
     column_id: Option<Uuid>,
     task_type: Option<TaskType>,
     /// Planned/Support lane (KAIROS-T-0077; tasks only).
@@ -7702,6 +7770,7 @@ fn load_item(
         content: row.content,
         version: row.version,
         board_id: row.board_id,
+        team_id: row.team_id,
         column_id: row.column_id,
         task_type: row.task_type,
         work_class: row.work_class,
@@ -7828,9 +7897,9 @@ struct LoadedKey {
 /// The statement of [`load_item`] (KAIROS-T-0626). `hit` is the code in
 /// `entity_directory`, or else the item of the retired code `$1` (a code
 /// is held or retired, never the two). Then the row of the item's own
-/// table: each LEFT JOIN matches for one type only. A document has an
-/// owner board and no column (COLLIERY-T-0269), so no reader takes it for
-/// a card.
+/// table: each LEFT JOIN matches for one type only. A document has no
+/// board and no column, so no reader takes it for a card. `team_id` is the
+/// owner of a document or an ADR (KAIROS-A-0094).
 const LOAD_ITEM_SQL: &str = "\
     WITH hit AS ( \
         (SELECT d.id, d.entity_type, NULL::text AS retired, 0 AS pick \
@@ -7846,7 +7915,8 @@ const LOAD_ITEM_SQL: &str = "\
            COALESCE(s.title, i.title, t.title, o.title, a.title) AS title, \
            COALESCE(s.content, i.content, t.content, o.content, a.content) AS content, \
            COALESCE(s.version, i.version, t.version, o.version, a.version) AS version, \
-           COALESCE(s.board_id, i.board_id, t.board_id, o.board_id, a.board_id) AS board_id, \
+           COALESCE(s.board_id, i.board_id, t.board_id, a.board_id) AS board_id, \
+           COALESCE(o.team_id, a.team_id) AS team_id, \
            COALESCE(s.column_id, i.column_id, t.column_id, a.column_id) AS column_id, \
            t.task_type, t.work_class, t.repository_id, o.lifecycle, i.complexity, \
            i.bucket_type, o.template_id, a.decision_maker, a.decision_date, \
@@ -7885,6 +7955,8 @@ struct LoadedItem {
     version: i32,
     #[diesel(sql_type = SqlNullable<SqlUuid>)]
     board_id: Option<Uuid>,
+    #[diesel(sql_type = SqlNullable<SqlUuid>)]
+    team_id: Option<Uuid>,
     #[diesel(sql_type = SqlNullable<SqlUuid>)]
     column_id: Option<Uuid>,
     #[diesel(sql_type = SqlNullable<SqlText>)]
@@ -8914,28 +8986,48 @@ fn external_refs_of_related(
         .collect())
 }
 
-/// The move of a DOCUMENT to a different owner board (COLLIERY-T-0269):
-/// `move_item` for a document. The rule and the write are those of
-/// `PATCH /api/documents/{short_code}/board`
-/// ([`crate::api::documents::change_board`]).
+/// The refusal of `to_team` or `to_organization` for a task (KAIROS-T-0893).
+fn owner_of_a_task_refused() -> ApiError {
+    ApiError::validation(
+        "The arguments `to_team` and `to_organization` apply to a document. A task moves to a \
+         board. Send `to_board`, the slug or the id of the delivery board.",
+    )
+    .with_details(json!({ "field": "to_team", "did_you_mean": "to_board" }))
+}
+
+/// The change of the owner of a DOCUMENT (KAIROS-A-0094): `move_item` for a
+/// document. The rule and the write are those of
+/// `PATCH /api/documents/{short_code}/owner`
+/// ([`crate::api::documents::change_owner`]).
 fn move_document(
     conn: &mut PgConnection,
-    slug: &str,
+    role: OrgRole,
     user: Uuid,
     item: &ItemView,
-    to_board: &str,
+    owner: crate::api::documents::OwnerInput<'_>,
     rename: bool,
 ) -> Result<String, ApiError> {
-    let change = crate::api::documents::change_board(conn, slug, user, item.id, to_board, rename)?;
+    let wording = crate::api::documents::CreateWording {
+        request: "call",
+        details_key: "field",
+        team: "`to_team`",
+        organization: "`to_organization: true`",
+        parent: "`short_code`",
+    };
+    let change =
+        crate::api::documents::change_owner(conn, role, user, item.id, owner, rename, wording)?;
     if !change.changed {
         return Ok(format!(
-            "No change to {}: its owner board is {} already.",
-            item.short_code, change.to.slug
+            "No change to {}: its owner is {} already.",
+            item.short_code,
+            change.to.words()
         ));
     }
     let mut out = format!(
-        "Moved {}: owner board {} -> {}.",
-        item.short_code, change.from.slug, change.to.slug
+        "Moved {}: owner {} -> {}.",
+        item.short_code,
+        change.from.words(),
+        change.to.words()
     );
     if let Some(rename) = &change.rename {
         out.push_str(&rename_lines(rename));
@@ -9391,9 +9483,8 @@ fn map_link_error(e: GraphError) -> ApiError {
 // ---------------------------------------------------------------------------
 
 /// The capabilities that membership of the owning team implies on a board
-/// of `level` (KAIROS-T-0072; the ADR board of a team adds `manage_adrs`,
-/// COLLIERY-T-3108; a strategy or initiative board adds its `manage_<type>`,
-/// KAIROS-T-0440). The vocabulary is `kairos_core::abac`.
+/// of `level` (KAIROS-T-0072; a strategy or initiative board adds its
+/// `manage_<type>`, KAIROS-T-0440). The vocabulary is `kairos_core::abac`.
 /// The policies of a board for `my_boards` and `set_board_policy`
 /// (KAIROS-T-0641), or `None` when its level has none.
 fn policy_text(board: &Board) -> Option<String> {
@@ -9701,6 +9792,8 @@ fn resolve_template(conn: &mut PgConnection, reference: &str) -> Result<Uuid, Ap
 /// the page `mcp-tools.md` say the same ("Tasks only", ...).
 pub(crate) const TYPE_ONLY_FIELDS: &[(&str, ItemType)] = &[
     ("template", ItemType::Document),
+    ("team", ItemType::Document),
+    ("organization", ItemType::Document),
     ("task_type", ItemType::Task),
     ("repository", ItemType::Task),
     ("work_class", ItemType::Task),
@@ -9722,9 +9815,12 @@ pub(crate) fn type_plural(item_type: ItemType) -> &'static str {
     }
 }
 
-/// The value of a [`TYPE_ONLY_FIELDS`] argument in the parameters.
-fn type_only_value<'a>(params: &'a CreateItemParams, field: &str) -> Option<&'a String> {
-    match field {
+/// Whether the call has a value for a [`TYPE_ONLY_FIELDS`] argument.
+fn has_type_only_value(params: &CreateItemParams, field: &str) -> bool {
+    let value = match field {
+        // `false` names no owner, as an absent one does.
+        "organization" => return params.organization == Some(true),
+        "team" => params.team.as_ref(),
         "template" => params.template.as_ref(),
         "task_type" => params.task_type.as_ref(),
         "repository" => params.repository.as_ref(),
@@ -9735,7 +9831,8 @@ fn type_only_value<'a>(params: &'a CreateItemParams, field: &str) -> Option<&'a 
         "decision_maker" => params.decision_maker.as_ref(),
         "decision_date" => params.decision_date.as_ref(),
         other => unreachable!("{other} is not in TYPE_ONLY_FIELDS"),
-    }
+    };
+    value.is_some()
 }
 
 /// Reject each type-specific field supplied for the wrong item type (agents
@@ -9743,7 +9840,7 @@ fn type_only_value<'a>(params: &'a CreateItemParams, field: &str) -> Option<&'a 
 /// field in `details.field` (KAIROS-T-0690).
 fn reject_type_only_fields(params: &CreateItemParams, item_type: ItemType) -> Result<(), ApiError> {
     for &(field, applies_to) in TYPE_ONLY_FIELDS {
-        if applies_to == item_type || type_only_value(params, field).is_none() {
+        if applies_to == item_type || !has_type_only_value(params, field) {
             continue;
         }
         let mut message = format!(
@@ -9751,6 +9848,19 @@ fn reject_type_only_fields(params: &CreateItemParams, item_type: ItemType) -> Re
              {item_type}.",
             type_plural(applies_to)
         );
+        if field == "team" {
+            message.push_str(match item_type {
+                ItemType::Task => {
+                    " A task gets the team of its board. Send `board`, the delivery board of \
+                     the team."
+                }
+                ItemType::Adr => {
+                    " The team of the ADR board owns the ADR. Send `board`, the ADR board of \
+                     the team."
+                }
+                _ => " Send `board`.",
+            });
+        }
         if field == "repository" && matches!(item_type, ItemType::Document | ItemType::Adr) {
             message.push_str(&format!(
                 " To say that the {item_type} impacts a repository, create the {item_type}. \
@@ -9762,8 +9872,8 @@ fn reject_type_only_fields(params: &CreateItemParams, item_type: ItemType) -> Re
     Ok(())
 }
 
-/// The create_item body: resolve the target board (or parent, for
-/// documents), enforce `manage_<type>` (A-0006), create through the T-0012
+/// The create_item body: resolve the target board (or the owner, for
+/// documents), enforce the create gate, create through the T-0012
 /// service, then write the `parent`/`supports` edge when `parent` is given.
 ///
 /// COLLIERY-T-0227: the caller runs this in ONE transaction
@@ -9806,10 +9916,19 @@ fn create_item_impl(
         return Err(crate::claims::content_on_create_refused(true));
     }
 
-    // Documents: an owner is REQUIRED, which is `board`, or `parent`, or
-    // the two (COLLIERY-T-0269). The rule, the gate and the refusals are
-    // those of POST /api/documents: the two call one function.
+    // Documents: an owner is REQUIRED, `team` or `organization: true`
+    // (KAIROS-A-0094). The rule, the gate and the refusals are those of
+    // POST /api/documents: the two call one function. A `board` is refused
+    // here, because the tool has that argument for the other types.
     if item_type == ItemType::Document {
+        if params.board.is_some() {
+            return Err(ApiError::validation(
+                "The argument `board` does not apply to a document. A document has no board: \
+                 a team or the organization owns it. Send `team`, the slug or the id of the \
+                 owner team. For the organization, send `organization: true`.",
+            )
+            .with_details(json!({ "field": "board", "did_you_mean": "team" })));
+        }
         // Until COLLIERY-T-0269 the tool did not read `repository` for a
         // document, and it did not say so: `reject_type_only_fields` refuses it.
         let template_id = params
@@ -9821,7 +9940,7 @@ fn create_item_impl(
         // of the typed sections applies from the first edit. `content` is
         // refused above (KAIROS-T-0794), so `given` is none.
         let given = params.content.as_deref().filter(|c| !c.trim().is_empty());
-        let check_sections = |conn: &mut PgConnection, _board: Uuid| -> Result<(), ApiError> {
+        let check_sections = |conn: &mut PgConnection| -> Result<(), ApiError> {
             let (Some(template_id), Some(given)) = (template_id, given) else {
                 return Ok(());
             };
@@ -9830,21 +9949,24 @@ fn create_item_impl(
         };
         let created = crate::api::documents::create(
             conn,
-            slug,
             role,
             user,
             crate::api::documents::NewDocument {
                 title: &params.title,
                 content: params.content.as_deref(),
                 template_id,
-                board: params.board.as_deref(),
+                owner: crate::api::documents::OwnerInput {
+                    team: params.team.as_deref(),
+                    organization: params.organization.unwrap_or(false),
+                },
                 parent: params.parent.as_deref(),
                 before_write: Some(&check_sections),
             },
             crate::api::documents::CreateWording {
                 request: "call",
                 details_key: "field",
-                board: "`board`",
+                team: "`team`",
+                organization: "`organization: true`",
                 parent: "`parent`",
             },
         )?;
@@ -9852,7 +9974,7 @@ fn create_item_impl(
             "Created document {}: {} (version 1)",
             created.document.short_code, created.document.title
         );
-        out.push_str(&format!(", owner board {}", created.board.slug));
+        out.push_str(&format!(", owner {}", created.owner.words()));
         if let Some(parent_code) = &created.parent {
             out.push_str(&format!(", supports {parent_code}"));
         }
@@ -9934,13 +10056,17 @@ fn create_item_impl(
             Some(reference) => board_by_ref(conn, reference)?,
             None => default_board_for(conn, level_of(item_type))?,
         };
-        require_capability(
-            conn,
-            slug,
-            Some(board.id),
-            user,
-            manage_capability(item_type),
-        )?;
+        if item_type == ItemType::Adr {
+            crate::api::adrs::require_adr_create(conn, role, user, Some(board.id))?;
+        } else {
+            require_capability(
+                conn,
+                slug,
+                Some(board.id),
+                user,
+                manage_capability(item_type),
+            )?;
+        }
         (board, None, None)
     };
 
@@ -9954,8 +10080,8 @@ fn create_item_impl(
     //
     // COLLIERY-T-0228: WHO may write the edge is the link rule, and it is
     // asked below, after the create, when the two ends exist. Until then
-    // this place held two stand-ins for it: `manage_documents` on the board
-    // of the parent for an ADR, and a copy of the rule for `parent` that
+    // this place held two stand-ins for it: a capability on the board of the
+    // parent for an ADR, and a copy of the rule for `parent` that
     // took a board in place of the item that was not there yet. The caller
     // is the creator of the new item, so the link rule lets the caller
     // link it. What is left as the gate of the create is the create gate
@@ -10879,9 +11005,10 @@ fn watches_text(items: &[kairos_client::types_notifications::WatchedItem]) -> St
         };
         let archived = if w.archived { " · archived" } else { "" };
         // KAIROS-T-0763: where the item is, who claims it, its last change.
-        let place = match (&w.board, &w.column) {
-            (Some(board), Some(column)) => format!(" · {board} / {column}"),
-            (Some(board), None) => format!(" · {board}"),
+        let place = match (&w.board, &w.column, &w.owner) {
+            (Some(board), Some(column), _) => format!(" · {board} / {column}"),
+            (Some(board), None, _) => format!(" · {board}"),
+            (None, _, Some(owner)) => format!(" · owner: {owner}"),
             _ => String::new(),
         };
         let claim = w
@@ -12051,7 +12178,11 @@ mod t0691_tests {
             super::reject_type_only_fields(&params(value), item_type).expect_err("a refusal")
         };
         for &(field, applies_to) in TYPE_ONLY_FIELDS {
-            let value = serde_json::json!({"item_type": "x", "title": "t", field: "v"});
+            let given = match field {
+                "organization" => serde_json::json!(true),
+                _ => serde_json::json!("v"),
+            };
+            let value = serde_json::json!({"item_type": "x", "title": "t", field: given});
             assert!(super::reject_type_only_fields(&params(value.clone()), applies_to).is_ok());
             for &other in ItemType::ALL.iter().filter(|&&t| t != applies_to) {
                 let err = refusal(value.clone(), other);

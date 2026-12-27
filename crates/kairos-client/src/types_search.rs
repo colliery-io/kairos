@@ -83,9 +83,9 @@ pub struct SearchFilter {
     /// accepts it; send `team`. Not with `team`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<String>,
-    /// Restrict to tasks of this team, by slug or UUID (KAIROS-T-0368; a
-    /// task-level attribute, other entity types are excluded). Not with
-    /// `team_id`.
+    /// Restrict to the tasks of this team, and the documents and the ADRs
+    /// that it owns (KAIROS-T-0893), by slug or UUID (KAIROS-T-0368).
+    /// Strategies and initiatives are excluded. Not with `team_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
     /// Restrict to the items of this repository (slug or UUID of a live
@@ -94,7 +94,7 @@ pub struct SearchFilter {
     /// COLLIERY-T-0259). The items of a repository are the tasks that link
     /// to it, and the documents and the ADRs that impact it
     /// (COLLIERY-T-0269). Strategies and initiatives are excluded. With
-    /// `team_id`, `task_type` or `work_class`, only tasks match.
+    /// `task_type` or `work_class`, only tasks match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
     /// Restrict to tasks of these types (`task|bug|tech_debt|support|spike`;

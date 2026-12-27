@@ -16,7 +16,11 @@
 //!   pseudo-capability (`manage_service_accounts`, ...). The scope treats
 //!   each such name as [`MANAGE_STRUCTURE`].
 //! - With a list of boards, an action on a board needs the board in the
-//!   list. An action with no board is outside such a scope.
+//!   list. An action with no board is outside such a scope. A document has
+//!   no board (KAIROS-A-0094): the delivery board of its owner team stands
+//!   for it here (`kairos_db::abac::doc_scope_board`), so a key for the
+//!   board of a team writes the documents of that team. For an ADR it is
+//!   the board of the ADR.
 //!
 //! A key with no scope (each key made before KAIROS-T-0536) has no limit:
 //! the server keeps `None` for it, not a [`KeyScope`].
@@ -25,25 +29,30 @@ use std::collections::BTreeSet;
 
 use uuid::Uuid;
 
-use crate::abac::{CAPABILITIES, FILE_BACKLOG, MANAGE_STRUCTURE, PURGE};
+use crate::abac::{CAPABILITIES, FILE_BACKLOG, MANAGE_STRUCTURE, PURGE, WRITE_DOCS};
 
 /// The capabilities that a scope can name: the grantable vocabulary
-/// ([`CAPABILITIES`]), [`MANAGE_STRUCTURE`] and the computed
-/// [`FILE_BACKLOG`]. Each other name is refused.
+/// ([`CAPABILITIES`]), [`MANAGE_STRUCTURE`], the computed
+/// [`FILE_BACKLOG`], and [`WRITE_DOCS`] for the documents and the ADRs
+/// (KAIROS-T-0893). Each other name is refused.
 pub fn scope_capabilities() -> Vec<&'static str> {
     let mut all: Vec<&'static str> = CAPABILITIES.to_vec();
     all.push(MANAGE_STRUCTURE);
     all.push(FILE_BACKLOG);
+    all.push(WRITE_DOCS);
     all
 }
 
 /// Is `name` a capability that a scope can name?
 pub fn is_scope_capability(name: &str) -> bool {
-    CAPABILITIES.contains(&name) || name == MANAGE_STRUCTURE || name == FILE_BACKLOG
+    CAPABILITIES.contains(&name)
+        || name == MANAGE_STRUCTURE
+        || name == FILE_BACKLOG
+        || name == WRITE_DOCS
 }
 
 /// The capabilities that a scope can name, as a constant list.
-pub const SCOPE_CAPABILITIES_LEN: usize = CAPABILITIES.len() + 2;
+pub const SCOPE_CAPABILITIES_LEN: usize = CAPABILITIES.len() + 3;
 
 /// The capabilities that the default scope of a new agent key leaves out.
 pub const DEFAULT_SCOPE_EXCLUDES: &[&str] = &[PURGE, MANAGE_STRUCTURE];
@@ -180,6 +189,7 @@ mod tests {
             PAGES,
             MEMBER,
             FILE_BACKLOG,
+            WRITE_DOCS,
         ] {
             assert!(
                 default.allows(capability, Some(Uuid::nil())),

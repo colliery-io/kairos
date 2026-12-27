@@ -117,7 +117,7 @@ impl IntoDto<dto::Document> for Document {
             short_code: self.short_code,
             title: self.title,
             content: self.content,
-            board_id: self.board_id.to_string(),
+            team_id: self.team_id.map(|id| id.to_string()),
             // Pure conversion has no link; [`attach_impacts`] reads the
             // links of a batch in one query.
             impacts: Vec::new(),
@@ -175,6 +175,7 @@ impl IntoDto<dto::Adr> for Adr {
             short_code: self.short_code,
             title: self.title,
             content: self.content,
+            team_id: self.team_id.map(|id| id.to_string()),
             board_id: self.board_id.map(|id| id.to_string()),
             column_id: self.column_id.map(|id| id.to_string()),
             // As for a document: [`attach_impacts`] reads the links.
@@ -372,6 +373,7 @@ impl IntoCard<cards::AdrCard> for Adr {
             short_code: self.short_code,
             title: self.title,
             content: Some(self.content),
+            team_id: self.team_id.map(|id| id.to_string()),
             board_id: self.board_id.map(|id| id.to_string()),
             column_id: self.column_id.map(|id| id.to_string()),
             impacts: Vec::new(),
@@ -397,6 +399,7 @@ impl IntoCard<cards::AdrCard> for AdrCardRow {
             short_code: self.short_code,
             title: self.title,
             content: None,
+            team_id: self.team_id.map(|id| id.to_string()),
             board_id: self.board_id.map(|id| id.to_string()),
             column_id: self.column_id.map(|id| id.to_string()),
             impacts: Vec::new(),
@@ -423,7 +426,7 @@ impl IntoCard<cards::DocumentCard> for Document {
             id: self.id.to_string(),
             short_code: self.short_code,
             title: self.title,
-            board_id: self.board_id.to_string(),
+            team_id: self.team_id.map(|id| id.to_string()),
             impacts: Vec::new(),
             template_id: self.template_id.map(|id| id.to_string()),
             lifecycle: self.lifecycle.to_string(),

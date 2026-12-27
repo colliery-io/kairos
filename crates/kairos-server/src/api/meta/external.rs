@@ -47,7 +47,7 @@ use uuid::Uuid;
 
 use super::resolve_family_item;
 use crate::api::convert::external_ref;
-use crate::api::{Liveness, manage_capability_of, missing_item_edit, short_code_of};
+use crate::api::{Liveness, missing_item_edit, short_code_of};
 use crate::app::AppState;
 use crate::body::ApiJson;
 use crate::error::ApiError;
@@ -73,24 +73,21 @@ fn require_edit(
     user: Uuid,
     (item_id, item_type): (Uuid, ItemType),
 ) -> Result<(), ApiError> {
-    let Some(board_id) = missing_item_edit(conn, role, user, item_id, item_type)? else {
+    let Some(missing) = missing_item_edit(conn, role, user, item_id, item_type)? else {
         return Ok(());
     };
     let short_code = short_code_of(conn, item_id)?;
-    let capability = manage_capability_of(item_type);
-    let need = match board_id {
-        Some(_) => format!("You need {capability:?} on the board of {short_code}."),
-        None => format!("{short_code} has no board."),
-    };
+    let need = missing.need(&short_code);
     Err(ApiError::forbidden(format!(
         "To change an external reference of {short_code}, you must be able to edit \
-         {short_code}. {need} The creator of {short_code} and an organization admin can also \
+         {short_code}. You need {need}. The creator of {short_code} and an organization admin can also \
          change it."
     ))
     .with_details(json!({
         "relationship": external_refs::RELATIONSHIP,
-        "required_capability": capability,
-        "board_id": board_id,
+        "required_capability": missing.capability,
+        "board_id": missing.board_id(),
+        "team_id": missing.team_id(),
     })))
 }
 

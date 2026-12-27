@@ -568,6 +568,7 @@ pub struct AdrCardRow {
     pub id: Uuid,
     pub short_code: String,
     pub title: String,
+    pub team_id: Option<Uuid>,
     pub board_id: Option<Uuid>,
     pub column_id: Option<Uuid>,
     pub decision_maker: Option<String>,

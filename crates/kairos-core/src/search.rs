@@ -138,8 +138,9 @@ pub struct SearchFilter {
     /// Restrict to items in this board column (excludes documents).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column_id: Option<Uuid>,
-    /// Restrict to tasks assigned to this team (`team_id` is a task-level
-    /// attribute; other entity types are excluded).
+    /// Restrict to the tasks of this team, and the documents and the ADRs
+    /// that it owns (KAIROS-T-0893). Strategies and initiatives are
+    /// excluded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_id: Option<Uuid>,
     /// Restrict to the items of this repository (KAIROS-T-0104, A-0019,

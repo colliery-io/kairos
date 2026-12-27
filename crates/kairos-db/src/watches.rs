@@ -97,10 +97,13 @@ pub struct WatchedItem {
     pub with_children: bool,
     #[diesel(sql_type = Timestamptz)]
     pub created_at: DateTime<Utc>,
-    /// The name of the board of the item (the owner board of a document,
-    /// KAIROS-T-0763).
+    /// The name of the board of the item (KAIROS-T-0763). A document has none.
     #[diesel(sql_type = Nullable<Text>)]
     pub board: Option<String>,
+    /// The name of the owner team of a document, or `Organization`
+    /// (KAIROS-A-0094). `None` for the other types.
+    #[diesel(sql_type = Nullable<Text>)]
+    pub owner: Option<String>,
     /// The name of the column of the item. A document has no column.
     #[diesel(sql_type = Nullable<Text>)]
     pub column: Option<String>,
@@ -172,6 +175,8 @@ pub fn list(conn: &mut PgConnection, user: Uuid) -> Result<Vec<WatchedItem>, Die
         "SELECT w.item_id, d.short_code, d.entity_type, d.title, \
                 (d.deleted_at IS NOT NULL) AS archived, w.with_children, w.created_at, \
                 b.name AS board, col.name AS \"column\", \
+                CASE WHEN d.entity_type = 'document' \
+                     THEN COALESCE(ot.name, 'Organization') END AS owner, \
                 COALESCE(NULLIF(btrim(u.display_name), ''), u.email) AS claim, \
                 p.updated_at, \
                 CASE WHEN col.is_done THEN 'done' \
@@ -196,9 +201,11 @@ pub fn list(conn: &mut PgConnection, user: Uuid) -> Result<Vec<WatchedItem>, Die
                  UNION ALL SELECT id, board_id, column_id, updated_at FROM initiatives \
                  UNION ALL SELECT id, board_id, column_id, updated_at FROM strategies \
                  UNION ALL SELECT id, board_id, column_id, updated_at FROM adrs \
-                 UNION ALL SELECT id, board_id, NULL::uuid, updated_at FROM documents) p \
+                 UNION ALL SELECT id, NULL::uuid, NULL::uuid, updated_at FROM documents) p \
              ON p.id = d.id \
            LEFT JOIN boards b ON b.id = p.board_id \
+           LEFT JOIN documents doc ON doc.id = d.id \
+           LEFT JOIN teams ot ON ot.id = doc.team_id \
            LEFT JOIN board_columns col ON col.id = p.column_id \
            LEFT JOIN task_claims cl ON cl.task_id = d.id \
            LEFT JOIN public.users u ON u.id = cl.user_id \

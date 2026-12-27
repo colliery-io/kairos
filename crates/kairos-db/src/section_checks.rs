@@ -11,7 +11,7 @@
 //! - Each content write of a document checks the whole new content in its
 //!   transaction ([`on_document_write`]): `items::create_document`, the
 //!   content writes of `items` (REST and MCP update and edit, rollback) and
-//!   `items::set_document_board`. So a fix clears the mark at once.
+//!   `items::set_document_owner`. So a fix clears the mark at once.
 //! - A write of the typed sections of a template ([`mark_template_stale`])
 //!   sets `stale` on the checks of its documents. A change of the
 //!   dictionary of the organization ([`mark_dictionary_stale`],

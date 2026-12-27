@@ -9,7 +9,7 @@
 //!
 //! - Each row whose `entity_id` is the item: a move, a cancel, a board
 //!   move, a claim, a hand-off, a release, a lane, a repository, a
-//!   lifecycle, an owner board, a metadata value, a state write, a link to
+//!   lifecycle, an owner, a metadata value, a state write, a link to
 //!   a URI, a repository or a team, a create, an archive, a restore and a
 //!   rename. A kind that this module does not know is a line too
 //!   ([`describe`]): a new kind shows, with its action and its details.
@@ -446,11 +446,16 @@ fn field<'a>(details: &'a str, key: &str) -> Option<&'a str> {
     details.split(' ').find_map(|part| part.strip_prefix(key))
 }
 
-/// An `update` row about an item: the owner board, a metadata value, the
+/// An `update` row about an item: the owner, a metadata value, the
 /// state, or the triage of an agent.
 fn describe_update(details: &str) -> Option<String> {
     if let Some(rest) = details.strip_prefix("owner_board:") {
         return Some(format!("owner board: {}", change(rest)));
+    }
+    // KAIROS-T-0893: a team, or the organization. The rows before it name a
+    // board.
+    if let Some(rest) = details.strip_prefix("owner:") {
+        return Some(format!("owner: {}", change(rest)));
     }
     if let Some(rest) = details.strip_prefix(METADATA_PREFIX) {
         let (slug, value) = rest.split_once('=').unwrap_or((rest, ""));

@@ -371,9 +371,8 @@ pub struct ItemOwnerResponse {
 
 /// A supporting document, as returned by `/api/documents`. Documents do not
 /// live on boards: a document is never a card, and it has no column. A
-/// document has an owner (COLLIERY-T-0269): the board that the document
-/// names (`board_id`). Each document has one (COLLIERY-T-3109). The `lifecycle` is an
-/// editorial label (KAIROS-T-0078), and never a board position.
+/// document has one owner: a team (`team_id`), or the organization
+/// (KAIROS-A-0094). The `lifecycle` is an editorial label (KAIROS-T-0078), and never a board position.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Document {
     /// Entity id (UUID).
@@ -383,10 +382,10 @@ pub struct Document {
     pub title: String,
     /// Markdown content.
     pub content: String,
-    /// The owner board (UUID): the board that the document names
-    /// (COLLIERY-T-0269). It gives the right to edit the document, and the
-    /// prefix of its code. Each document has one (COLLIERY-T-3109).
-    pub board_id: String,
+    /// The owner team (UUID). Null: the organization owns the document
+    /// (KAIROS-A-0094). A member of the owner team can write the document.
+    /// Only an organization admin can write a document of the organization.
+    pub team_id: Option<String>,
     /// The repositories that the document impacts (COLLIERY-T-0269), by
     /// slug. An `impacts` link says what the document is about. It gives
     /// no right.
@@ -489,7 +488,12 @@ pub struct Adr {
     pub title: String,
     /// Markdown content.
     pub content: String,
-    /// ADR board (UUID), if placed on one.
+    /// The owner team (UUID): the team of the board at the create. Null: the
+    /// organization owns the ADR (KAIROS-A-0094). A member of the owner team
+    /// can write the ADR.
+    pub team_id: Option<String>,
+    /// ADR board (UUID), if placed on one. The board gives the column, and
+    /// no right to write the ADR.
     pub board_id: Option<String>,
     /// Current column (UUID), if placed on a board.
     pub column_id: Option<String>,
@@ -673,29 +677,29 @@ pub struct SetComplexityRequest {
     pub complexity: String,
 }
 
-/// Body of `POST /api/documents`. A document has an owner board from its
-/// create (COLLIERY-T-0269), and `board` is required (COLLIERY-T-3109).
-/// The document names that board as its owner, and its code gets the
-/// prefix of that board. The caller needs `manage_documents` on that
-/// board.
+/// Body of `POST /api/documents`. A document has one owner (KAIROS-A-0094):
+/// a team, or the organization. Send exactly one of `team` and
+/// `organization: true`. The code of the document gets the prefix of the
+/// delivery board of the team, or the prefix of the organization. A member of
+/// the team, or an organization admin, can create it. For the
+/// organization, only an admin can.
 ///
 /// With `parent_short_code`, the document also supports that item: a
 /// strategy, an initiative, or a task. The server creates the `supports`
 /// edge. The parent gives no authority over the document.
 ///
-/// The server refuses a body with no `board`, or with a null or empty
-/// `board`: 422 `VALIDATION`, and `details.field` is `board`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// The server refuses a body with no owner, or with the two: 422
+/// `VALIDATION`, and `details.field` is `team`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateDocumentRequest {
     pub title: String,
-    /// The owner board (slug or UUID), required: a live board of each
-    /// level. The document is not a card of the board. An absent or null
-    /// value reads as empty, so that the server gives the refusal that
-    /// names `board`.
-    #[serde(default, deserialize_with = "null_as_empty")]
-    #[schema(required = true)]
-    pub board: String,
+    /// The owner team (slug or UUID). Send it, or `organization: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+    /// `true`: the organization owns the document. Send it, or `team`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub organization: bool,
     /// The text to write after the create (KAIROS-T-0792, KAIROS-A-0087).
     /// kairos-client does not send it: a create writes the template of the
     /// type as version 1, and the client sends this text as an update of
@@ -711,40 +715,29 @@ pub struct CreateDocumentRequest {
     pub parent_short_code: Option<String>,
 }
 
-/// Body of `PATCH /api/documents/{short_code}/board` (COLLIERY-T-0269):
-/// change the owner board of a document.
+/// Body of `PATCH /api/documents/{short_code}/owner` (KAIROS-T-0893): change
+/// the owner of a document. Send exactly one of `team` and
+/// `organization: true`: a document always has one owner (KAIROS-A-0094).
+/// The server refuses none, or the two: 422 `VALIDATION`, and
+/// `details.field` is `team`.
 ///
-/// `board` is required. Its value is the slug or the id of a live board.
-/// Each document has an owner board (COLLIERY-T-3109), and you cannot
-/// remove it. The server refuses an absent, null or empty `board`: 422
-/// `VALIDATION`, and `details.field` is `board`.
-///
-/// The board that the document has changes nothing: the response is 200,
+/// The owner that the document has changes nothing: the response is 200,
 /// and the server writes nothing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SetDocumentBoardRequest {
-    /// The new owner board (slug or UUID). An absent or null value reads
-    /// as empty, so that the server gives the refusal that names `board`.
-    #[serde(default, deserialize_with = "null_as_empty")]
-    #[schema(required = true)]
-    pub board: String,
+pub struct SetDocumentOwnerRequest {
+    /// The new owner team (slug or UUID). Send it, or `organization: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+    /// `true`: the organization becomes the owner. Send it, or `team`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub organization: bool,
     /// COLLIERY-T-3101 (default `false`): the document also gets the next
-    /// code of its new owner board. Kairos retires the old code and changes
-    /// the references to it one time. A rename needs a new board.
+    /// code of its new owner. Kairos retires the old code and changes the
+    /// references to it one time. A rename needs a new owner with a
+    /// different code prefix.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rename: bool,
-}
-
-/// A string field that reads a null as an empty string. With
-/// `#[serde(default)]` an absent field is empty too. The server then
-/// refuses the empty value with a message that names the field
-/// (COLLIERY-T-3109).
-fn null_as_empty<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// Body of `POST /api/adrs`. `board_id`/`column_id` follow the DDL rule:
@@ -1117,9 +1110,17 @@ pub struct AppendNoteRequest {
 pub struct PromoteNoteRequest {
     /// `adr` or `document`.
     pub kind: String,
-    /// The board that gets the new item (slug or UUID). An ADR board for
-    /// an ADR; the owner board for a document.
-    pub board: String,
+    /// For an ADR only, and required there: the ADR board that gets it (slug
+    /// or UUID).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
+    /// For a document only: the owner team (slug or UUID). Send it, or
+    /// `organization: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+    /// For a document only. `true`: the organization owns the document.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub organization: bool,
     /// The title of the new item. Default: the first line of the note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,

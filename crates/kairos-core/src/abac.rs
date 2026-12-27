@@ -43,10 +43,16 @@ pub const MANAGE_STRATEGIES: &str = "manage_strategies";
 pub const MANAGE_INITIATIVES: &str = "manage_initiatives";
 /// Create, update, delete tasks.
 pub const MANAGE_TASKS: &str = "manage_tasks";
-/// Create, update, delete documents.
-pub const MANAGE_DOCUMENTS: &str = "manage_documents";
-/// Create, update, delete ADRs.
-pub const MANAGE_ADRS: &str = "manage_adrs";
+/// Write the documents and the ADRs, and the pages and announcements of a
+/// team (KAIROS-T-0893, KAIROS-A-0094). It is NOT a board capability, and
+/// nobody grants it: the right comes from the owner of the item
+/// ([`Authority`]). It is a name for the scope of an agent key
+/// ([`crate::key_scope`]), and for `details.required_capability` of a
+/// refusal.
+pub const WRITE_DOCS: &str = "write_docs";
+/// The two board capabilities that [`WRITE_DOCS`] took the place of. A
+/// refusal of one of them says what to do in its place.
+pub const REMOVED_DOC_CAPABILITIES: &[&str] = &["manage_documents", "manage_adrs"];
 /// Move items between board columns.
 pub const TRANSITION_ITEMS: &str = "transition_items";
 /// Modify board columns, transitions, settings.
@@ -119,8 +125,6 @@ pub const CAPABILITIES: &[&str] = &[
     MANAGE_STRATEGIES,
     MANAGE_INITIATIVES,
     MANAGE_TASKS,
-    MANAGE_DOCUMENTS,
-    MANAGE_ADRS,
     TRANSITION_ITEMS,
     CONFIGURE_BOARDS,
     ADMINISTER_MEMBERS,
@@ -135,17 +139,17 @@ pub const GLOBS: &[&str] = &[GLOB_ALL, GLOB_MANAGE, GLOB_CONFIGURE, GLOB_TRANSIT
 
 /// The capabilities IMPLIED by membership of a board's owning team
 /// (KAIROS-T-0072 amendment to A-0006): day-to-day delivery work only.
-/// Deliberately narrow — no `configure_*`, no `administer_members`, and none of
-/// the strategy/initiative/ADR `manage_*` families. The one widening is
-/// `manage_adrs` on the ADR board of the team
-/// ([`TEAM_ADR_BOARD_IMPLIED_CAPABILITIES`], COLLIERY-T-3108). On strategy
+/// Deliberately narrow — no `configure_*`, no `administer_members`, and none
+/// of the strategy/initiative `manage_*` families. The documents and the
+/// ADRs of the team are not here: that right comes from the owner of the
+/// item, not from a board ([`Authority`], KAIROS-A-0094). On strategy
 /// and initiative boards, membership of the BOARD (any grant on it) gives
 /// the edit and the move of its items
 /// ([`STRATEGY_BOARD_MEMBER_CAPABILITIES`], KAIROS-T-0410). Since
 /// KAIROS-T-0440 such a board has a team too, and the members of that team
 /// get the same ([`team_capabilities`]). Since KAIROS-T-0541 the board
 /// membership is the grant of [`MEMBER`], not any grant.
-pub const TEAM_IMPLIED_CAPABILITIES: &[&str] = &[MANAGE_TASKS, MANAGE_DOCUMENTS, TRANSITION_ITEMS];
+pub const TEAM_IMPLIED_CAPABILITIES: &[&str] = &[MANAGE_TASKS, TRANSITION_ITEMS];
 
 /// Does membership of the board's owning team satisfy `required` on its
 /// own (KAIROS-T-0072)? Exact vocabulary membership — implied capabilities
@@ -155,51 +159,23 @@ pub fn team_implies(required: &str) -> bool {
     TEAM_IMPLIED_CAPABILITIES.contains(&required)
 }
 
-/// The capabilities implied by membership of the team that owns an ADR
-/// board (COLLIERY-T-3108): the delivery set plus `manage_adrs`. A team
-/// writes its own delivery ADRs with no grant. The organization ADR board
-/// has no team, so this never applies there: `manage_adrs` on it stays an
-/// explicit grant.
-pub const TEAM_ADR_BOARD_IMPLIED_CAPABILITIES: &[&str] = &[
-    MANAGE_TASKS,
-    MANAGE_DOCUMENTS,
-    TRANSITION_ITEMS,
-    MANAGE_ADRS,
-];
-
-/// Does membership of the team that owns an ADR board satisfy `required`
-/// on that board (COLLIERY-T-3108)? Exact vocabulary membership, as for
-/// [`team_implies`].
-pub fn team_implies_on_adr_board(required: &str) -> bool {
-    TEAM_ADR_BOARD_IMPLIED_CAPABILITIES.contains(&required)
-}
-
 /// The capabilities implied by membership of the team that owns a strategy
 /// board (KAIROS-T-0440, KAIROS-A-0026): the delivery set plus what board
 /// membership gives there ([`STRATEGY_BOARD_MEMBER_CAPABILITIES`]).
-pub const TEAM_STRATEGY_BOARD_IMPLIED_CAPABILITIES: &[&str] = &[
-    MANAGE_TASKS,
-    MANAGE_DOCUMENTS,
-    TRANSITION_ITEMS,
-    MANAGE_STRATEGIES,
-];
+pub const TEAM_STRATEGY_BOARD_IMPLIED_CAPABILITIES: &[&str] =
+    &[MANAGE_TASKS, TRANSITION_ITEMS, MANAGE_STRATEGIES];
 
 /// As [`TEAM_STRATEGY_BOARD_IMPLIED_CAPABILITIES`], for the team that owns
 /// an initiative board.
-pub const TEAM_INITIATIVE_BOARD_IMPLIED_CAPABILITIES: &[&str] = &[
-    MANAGE_TASKS,
-    MANAGE_DOCUMENTS,
-    TRANSITION_ITEMS,
-    MANAGE_INITIATIVES,
-];
+pub const TEAM_INITIATIVE_BOARD_IMPLIED_CAPABILITIES: &[&str] =
+    &[MANAGE_TASKS, TRANSITION_ITEMS, MANAGE_INITIATIVES];
 
 /// The capabilities that membership of the owning team gives on a board of
 /// the level `board_level` (the text of `boards.board_level`): the delivery
-/// set, widened on an ADR board (`manage_adrs`), a strategy board
-/// (`manage_strategies`) and an initiative board (`manage_initiatives`).
+/// set, widened on a strategy board (`manage_strategies`) and an initiative
+/// board (`manage_initiatives`).
 pub fn team_capabilities(board_level: &str) -> &'static [&'static str] {
     match board_level {
-        "adr" => TEAM_ADR_BOARD_IMPLIED_CAPABILITIES,
         "strategy" => TEAM_STRATEGY_BOARD_IMPLIED_CAPABILITIES,
         "initiative" => TEAM_INITIATIVE_BOARD_IMPLIED_CAPABILITIES,
         _ => TEAM_IMPLIED_CAPABILITIES,
@@ -282,11 +258,12 @@ pub const BOARD_LEVELS: &[&str] = &["strategy", "initiative", "delivery", "adr"]
 
 /// The grantable capabilities that APPLY on a board of the level
 /// `board_level` (KAIROS-T-0413): the capabilities that authorize a write
-/// that a board of that level can have. A board holds one item type and
-/// documents, so each level has one
-/// `manage_<type>`, and `manage_documents`, `transition_items`,
-/// `configure_boards`, `administer_members` and `approve_proposals`
-/// (KAIROS-T-0659). An unknown level has none.
+/// that a board of that level can have. A board holds one item type, so
+/// each level but the ADR level has one `manage_<type>`, and
+/// `transition_items`, `configure_boards`, `administer_members` and
+/// `approve_proposals` (KAIROS-T-0659). An ADR is written by its owner team
+/// (KAIROS-A-0094), so an ADR board has no `manage_<type>`. An unknown level
+/// has none.
 ///
 /// The ONE map of levels to capabilities: the server refuses a grant of a
 /// different capability in the change of the grants of one person over
@@ -295,7 +272,6 @@ pub const BOARD_LEVELS: &[&str] = &["strategy", "initiative", "delivery", "adr"]
 pub fn capabilities_of_level(board_level: &str) -> &'static [&'static str] {
     const STRATEGY: &[&str] = &[
         MANAGE_STRATEGIES,
-        MANAGE_DOCUMENTS,
         TRANSITION_ITEMS,
         CONFIGURE_BOARDS,
         ADMINISTER_MEMBERS,
@@ -304,7 +280,6 @@ pub fn capabilities_of_level(board_level: &str) -> &'static [&'static str] {
     ];
     const INITIATIVE: &[&str] = &[
         MANAGE_INITIATIVES,
-        MANAGE_DOCUMENTS,
         TRANSITION_ITEMS,
         CONFIGURE_BOARDS,
         ADMINISTER_MEMBERS,
@@ -313,7 +288,6 @@ pub fn capabilities_of_level(board_level: &str) -> &'static [&'static str] {
     ];
     const DELIVERY: &[&str] = &[
         MANAGE_TASKS,
-        MANAGE_DOCUMENTS,
         TRANSITION_ITEMS,
         CONFIGURE_BOARDS,
         ADMINISTER_MEMBERS,
@@ -322,8 +296,6 @@ pub fn capabilities_of_level(board_level: &str) -> &'static [&'static str] {
         APPROVE_PROPOSALS,
     ];
     const ADR: &[&str] = &[
-        MANAGE_ADRS,
-        MANAGE_DOCUMENTS,
         TRANSITION_ITEMS,
         CONFIGURE_BOARDS,
         ADMINISTER_MEMBERS,
@@ -401,8 +373,9 @@ pub fn structure_covers(required: &str) -> bool {
 pub struct EditFacts {
     /// The principal created the item (`created_by`).
     pub created_item: bool,
-    /// The principal holds `manage_<type>` on the authorization board of
-    /// the item. `false` when the item has no authorization board.
+    /// The principal holds the right that the [`Authority`] of the item
+    /// asks: `manage_<type>` on its board, or membership of its owner team.
+    /// `false` for an item of the organization.
     pub holds_manage: bool,
     /// The principal is an admin of the organization.
     pub is_org_admin: bool,
@@ -433,8 +406,9 @@ pub enum EditUse {
 /// account, may edit an item when ONE of these is true:
 ///
 /// 1. the principal created the item,
-/// 2. the principal holds `manage_<type>` on the authorization board of the
-///    item,
+/// 2. the principal holds `manage_<type>` on the board of a strategy, an
+///    initiative or a task, or is a member of the owner team of a document
+///    or an ADR (KAIROS-A-0094),
 /// 3. the principal is an admin of the organization,
 /// 4. the item is a task and the principal has its claim (KAIROS-T-0532),
 ///    for an edit that is not an archive or a restore.
@@ -462,8 +436,28 @@ pub fn may_edit_item(facts: EditFacts) -> bool {
     facts.created_item || facts.holds_manage || facts.is_org_admin || facts.holds_claim
 }
 
-/// The `manage_<type>` capability of an item type: the capability of the
-/// edit rule ([`may_edit_item`]). One function for the server and for the
+/// Where the right to write an item comes from (KAIROS-T-0893,
+/// KAIROS-A-0094).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Authority {
+    /// A strategy, an initiative or a task: `manage_<type>` on this board.
+    Board(uuid::Uuid),
+    /// A document or an ADR of a team: membership of this team.
+    Team(uuid::Uuid),
+    /// A document or an ADR of the organization: the admin role only.
+    Organization,
+}
+
+impl Authority {
+    /// The authority of a document or of an ADR, from its owner team.
+    pub fn of_owner(team_id: Option<uuid::Uuid>) -> Self {
+        team_id.map_or(Authority::Organization, Authority::Team)
+    }
+}
+
+/// The capability of the edit rule ([`may_edit_item`]) of an item type:
+/// `manage_<type>` for work, [`WRITE_DOCS`] for a document and an ADR. One
+/// function for the server and for the
 /// cascade of an archive (COLLIERY-T-0234), so the refusal of an edit and
 /// the reason of an archive name the same capability.
 pub fn manage_capability(item_type: crate::short_code::ItemType) -> &'static str {
@@ -472,8 +466,7 @@ pub fn manage_capability(item_type: crate::short_code::ItemType) -> &'static str
         ItemType::Strategy => MANAGE_STRATEGIES,
         ItemType::Initiative => MANAGE_INITIATIVES,
         ItemType::Task => MANAGE_TASKS,
-        ItemType::Document => MANAGE_DOCUMENTS,
-        ItemType::Adr => MANAGE_ADRS,
+        ItemType::Document | ItemType::Adr => WRITE_DOCS,
     }
 }
 
@@ -543,7 +536,7 @@ pub fn edge_create(
 /// that can edit the parent and not the document cannot take that
 /// statement away. Until COLLIERY-T-3109 a document could have no board,
 /// and its earliest parent gave it its authority, so the remove of a
-/// parent could also move the authority. Each document has an owner board
+/// parent could also move the authority. Each document has an owner (KAIROS-A-0094)
 /// now, and a `supports` edge gives no authority, but the rule of WHO
 /// stays.
 pub fn may_unlink_document_parent(may_edit_document: bool) -> bool {
@@ -657,8 +650,7 @@ mod tests {
         assert!(structure_covers(ADMINISTER_MEMBERS));
         for capability in [
             MANAGE_TASKS,
-            MANAGE_DOCUMENTS,
-            MANAGE_ADRS,
+            WRITE_DOCS,
             MANAGE_STRATEGIES,
             MANAGE_INITIATIVES,
             TRANSITION_ITEMS,
@@ -689,7 +681,7 @@ mod tests {
                 "{capability} must match itself"
             );
         }
-        assert!(!capability_matches(MANAGE_TASKS, MANAGE_DOCUMENTS));
+        assert!(!capability_matches(MANAGE_TASKS, MANAGE_INITIATIVES));
         assert!(!capability_matches(MANAGE_TASKS, "manage_task"));
         assert!(!capability_matches(MANAGE_TASKS, "manage_taskss"));
         // Matching is case-sensitive, like LIKE.
@@ -712,19 +704,15 @@ mod tests {
 
     #[test]
     fn manage_glob_matches_manage_capabilities_only() {
-        for capability in [
-            MANAGE_STRATEGIES,
-            MANAGE_INITIATIVES,
-            MANAGE_TASKS,
-            MANAGE_DOCUMENTS,
-            MANAGE_ADRS,
-        ] {
+        for capability in [MANAGE_STRATEGIES, MANAGE_INITIATIVES, MANAGE_TASKS] {
             assert!(
                 capability_matches(GLOB_MANAGE, capability),
                 "manage_* must cover {capability}"
             );
         }
         assert!(!capability_matches(GLOB_MANAGE, TRANSITION_ITEMS));
+        // KAIROS-A-0094: no board grant but the bare star names the docs.
+        assert!(!capability_matches(GLOB_MANAGE, WRITE_DOCS));
         assert!(!capability_matches(GLOB_MANAGE, CONFIGURE_BOARDS));
         // 'manage_tasks' LIKE 'manage_%' semantics: the bare prefix matches too.
         assert!(capability_matches(GLOB_MANAGE, "manage_"));
@@ -780,7 +768,7 @@ mod tests {
     fn non_matching_prefixes_are_rejected() {
         assert!(!capability_matches("manag_*", MANAGE_TASKS));
         assert!(!capability_matches("xmanage_*", MANAGE_TASKS));
-        assert!(!capability_matches("manage_t*", MANAGE_DOCUMENTS));
+        assert!(!capability_matches("manage_t*", MANAGE_INITIATIVES));
         // A specific grant never satisfies a glob-shaped requirement.
         assert!(!capability_matches(MANAGE_TASKS, GLOB_MANAGE));
     }
@@ -853,7 +841,7 @@ mod tests {
         let grants = vec![MANAGE_TASKS.to_string(), GLOB_CONFIGURE.to_string()];
         assert!(is_authorized(&grants, MANAGE_TASKS));
         assert!(is_authorized(&grants, CONFIGURE_BOARDS));
-        assert!(!is_authorized(&grants, MANAGE_DOCUMENTS));
+        assert!(!is_authorized(&grants, MANAGE_INITIATIVES));
         assert!(!is_authorized(&grants, TRANSITION_ITEMS));
         // No grants, no access.
         assert!(!is_authorized(&[], MANAGE_TASKS));
@@ -880,12 +868,11 @@ mod tests {
     #[test]
     fn team_implies_only_the_delivery_set() {
         assert!(team_implies(MANAGE_TASKS));
-        assert!(team_implies(MANAGE_DOCUMENTS));
         assert!(team_implies(TRANSITION_ITEMS));
 
         assert!(!team_implies(MANAGE_STRATEGIES));
         assert!(!team_implies(MANAGE_INITIATIVES));
-        assert!(!team_implies(MANAGE_ADRS));
+        assert!(!team_implies(WRITE_DOCS));
         assert!(!team_implies(CONFIGURE_BOARDS));
         assert!(!team_implies(ADMINISTER_MEMBERS));
         // Globs are grant-side forms, never implied requirements.
@@ -893,16 +880,13 @@ mod tests {
         assert!(!team_implies(GLOB_MANAGE));
     }
 
-    /// COLLIERY-T-3108: on the ADR board of the team, membership also
-    /// implies `manage_adrs` — and still nothing configuration- or
-    /// membership-shaped.
     /// KAIROS-T-0440: the team of a strategy or initiative board gets what
     /// board membership gives there, and nothing configuration- or
     /// membership-shaped.
     #[test]
     fn team_capabilities_follow_the_level() {
         assert_eq!(team_capabilities("delivery"), TEAM_IMPLIED_CAPABILITIES);
-        assert!(team_capabilities("adr").contains(&MANAGE_ADRS));
+        assert_eq!(team_capabilities("adr"), TEAM_IMPLIED_CAPABILITIES);
         for level in ["strategy", "initiative"] {
             for member in board_member_capabilities(level) {
                 assert!(
@@ -917,19 +901,24 @@ mod tests {
         assert!(!team_capabilities("initiative").contains(&MANAGE_STRATEGIES));
     }
 
+    /// KAIROS-T-0893 (KAIROS-A-0094): the right to write a document or an
+    /// ADR is not a board capability. No board can grant it, and the two
+    /// names that it took the place of are gone.
     #[test]
-    fn team_implies_on_adr_board_adds_manage_adrs_only() {
-        for implied in TEAM_IMPLIED_CAPABILITIES {
-            assert!(team_implies_on_adr_board(implied), "{implied:?}");
+    fn no_board_capability_writes_docs() {
+        use crate::short_code::ItemType;
+        assert_eq!(manage_capability(ItemType::Document), WRITE_DOCS);
+        assert_eq!(manage_capability(ItemType::Adr), WRITE_DOCS);
+        for name in REMOVED_DOC_CAPABILITIES.iter().chain([&WRITE_DOCS]) {
+            assert!(!CAPABILITIES.contains(name), "{name}");
+            for level in BOARD_LEVELS {
+                assert!(!capabilities_of_level(level).contains(name), "{name}");
+                assert!(!team_capabilities(level).contains(name), "{name}");
+            }
         }
-        assert!(team_implies_on_adr_board(MANAGE_ADRS));
-
-        assert!(!team_implies_on_adr_board(MANAGE_STRATEGIES));
-        assert!(!team_implies_on_adr_board(MANAGE_INITIATIVES));
-        assert!(!team_implies_on_adr_board(CONFIGURE_BOARDS));
-        assert!(!team_implies_on_adr_board(ADMINISTER_MEMBERS));
-        assert!(!team_implies_on_adr_board(GLOB_ALL));
-        assert!(!team_implies_on_adr_board(GLOB_MANAGE));
+        let team = uuid::Uuid::from_u128(1);
+        assert_eq!(Authority::of_owner(Some(team)), Authority::Team(team));
+        assert_eq!(Authority::of_owner(None), Authority::Organization);
     }
 
     /// KAIROS-T-0410: membership of a strategy or initiative board gives the
@@ -950,8 +939,7 @@ mod tests {
         ] {
             for capability in [
                 MANAGE_TASKS,
-                MANAGE_DOCUMENTS,
-                MANAGE_ADRS,
+                WRITE_DOCS,
                 CONFIGURE_BOARDS,
                 ADMINISTER_MEMBERS,
                 FILE_BACKLOG,
@@ -990,7 +978,6 @@ mod tests {
             ADMINISTER_MEMBERS,
             MANAGE_STRATEGIES,
             MANAGE_INITIATIVES,
-            MANAGE_DOCUMENTS,
             GLOB_MANAGE,
             GLOB_CONFIGURE,
             GLOB_TRANSITION,
@@ -1012,26 +999,26 @@ mod tests {
     }
 
     /// KAIROS-T-0413: each level has the `manage_<type>` of its item type
-    /// and the five capabilities that each board has. Each applicable
+    /// and the four capabilities that each board has. An ADR board has no
+    /// `manage_<type>` (KAIROS-A-0094). Each applicable
     /// capability is grantable, and each grantable capability applies on
     /// some level.
     #[test]
     fn the_capabilities_of_each_level() {
         let common = [
-            MANAGE_DOCUMENTS,
             TRANSITION_ITEMS,
             CONFIGURE_BOARDS,
             ADMINISTER_MEMBERS,
             APPROVE_PROPOSALS,
         ];
         for (level, own) in [
-            ("strategy", MANAGE_STRATEGIES),
-            ("initiative", MANAGE_INITIATIVES),
-            ("delivery", MANAGE_TASKS),
-            ("adr", MANAGE_ADRS),
+            ("strategy", Some(MANAGE_STRATEGIES)),
+            ("initiative", Some(MANAGE_INITIATIVES)),
+            ("delivery", Some(MANAGE_TASKS)),
+            ("adr", None),
         ] {
             let applies = capabilities_of_level(level);
-            assert!(applies.contains(&own), "{level}");
+            assert!(own.is_none_or(|own| applies.contains(&own)), "{level}");
             for capability in common {
                 assert!(applies.contains(&capability), "{level} {capability}");
             }
@@ -1043,7 +1030,8 @@ mod tests {
                 _ => 0,
             };
             // KAIROS-T-0659: `approve_proposals` on each level.
-            assert_eq!(applies.len(), 6 + extra, "{level}");
+            let own = usize::from(own.is_some());
+            assert_eq!(applies.len(), 4 + own + extra, "{level}");
             assert!(applies.iter().all(|c| CAPABILITIES.contains(c)));
         }
         assert!(!capabilities_of_level("delivery").contains(&MANAGE_STRATEGIES));
@@ -1241,7 +1229,6 @@ mod tests {
     fn purge_is_an_explicit_grant_that_membership_does_not_imply() {
         assert!(CAPABILITIES.contains(&PURGE));
         assert!(!team_implies(PURGE));
-        assert!(!team_implies_on_adr_board(PURGE));
         for level in BOARD_LEVELS {
             assert!(!team_capabilities(level).contains(&PURGE), "{level}");
             assert!(

@@ -105,7 +105,8 @@ pub struct GraphRelation {
     pub shared_parent: bool,
     /// Same repository — a strong prior for genuine coupling (KAIROS-A-0019).
     pub same_repository: bool,
-    /// Same board.
+    /// Same board. For two documents, which have no board: the same owner team
+    /// (KAIROS-T-0893).
     pub same_board: bool,
 }
 

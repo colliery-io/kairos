@@ -4,7 +4,8 @@
 //! A move keeps the short code of the item unless the caller asks for a
 //! rename. [`rename_item`] does the rename, in the transaction of the move:
 //!
-//! 1. The item gets the next code of its new board
+//! 1. The item gets the next code with the prefix of its new board, or of
+//!    its new owner for a document
 //!    ([`crate::items::next_short_code`]).
 //! 2. The old code goes into `retired_codes`
 //!    ([`crate::retired_codes::retire_code`]), so it is never issued again,
@@ -51,11 +52,10 @@ pub struct CodeRename {
 /// A refusal of [`rename_item`].
 #[derive(Debug, thiserror::Error)]
 pub enum RenameError {
-    /// The code of the item has the prefix of the target board already.
+    /// The code of the item has the prefix of the target already.
     #[error(
-        "The code {code} has the prefix {prefix} of the target board already. A rename \
-         gives the item a code with the prefix of the target board. Do the move with no \
-         rename."
+        "The code {code} has the prefix {prefix} of the target already. A rename gives the \
+         item a code with the prefix of the target. Do the move with no rename."
     )]
     NotNeeded { code: String, prefix: String },
     /// The item or the board is not there, or the code cannot be issued.
@@ -105,9 +105,10 @@ struct VersionRow {
     version: i32,
 }
 
-/// Give the item `item_id` of `item_type` the next code of `board_id` (the
-/// board that the item is on after the move; `None` for no board), retire
-/// its old code for `reason`, and change the references to the old code in
+/// Give the item `item_id` of `item_type` the next code with `prefix` (that
+/// of the board or of the owner after the move:
+/// [`crate::items::code_prefix_for`],
+/// [`crate::items::code_prefix_of_owner`]), retire its old code for `reason`, and change the references to the old code in
 /// the text of each item of the tenant. See the module docs.
 ///
 /// Call it in the transaction of the move, after the item is on its new
@@ -116,7 +117,7 @@ pub fn rename_item(
     conn: &mut PgConnection,
     item_type: ItemType,
     item_id: Uuid,
-    board_id: Option<Uuid>,
+    prefix: &str,
     actor: Uuid,
     reason: &str,
 ) -> Result<CodeRename, RenameError> {
@@ -134,14 +135,13 @@ pub fn rename_item(
                 id: item_id,
             })?
             .short_code;
-        let prefix = items::code_prefix_for(conn, board_id)?;
         if parse_short_code(&old_code).is_some_and(|(p, _, _)| p == prefix) {
             return Err(RenameError::NotNeeded {
                 code: old_code,
-                prefix,
+                prefix: prefix.to_string(),
             });
         }
-        let new_code = items::next_short_code(conn, item_type, board_id)?;
+        let new_code = items::next_short_code(conn, item_type, prefix)?;
         sql_query(format!(
             "UPDATE {table} SET short_code = $2, updated_by = $3, updated_at = now() WHERE id = $1"
         ))

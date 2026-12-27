@@ -1,6 +1,6 @@
 //! `GET /api/org/dictionary` (KAIROS-T-0734): the dictionary of the
-//! organization. An organization has one dictionary, on the board
-//! `strategy`, and no team has a dictionary (KAIROS-A-0079). The read is
+//! organization. An organization has one dictionary, the organization owns
+//! it, and no team has a dictionary (KAIROS-A-0079, KAIROS-A-0094). The read is
 //! [`kairos_db::dictionaries::organization_dictionary`].
 //!
 //! Each member of the organization can read it, as for the items. The web

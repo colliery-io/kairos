@@ -151,3 +151,30 @@ test('local login: the session survives a reload and a new tab, and logout ends 
   await page.reload();
   await expect(page.getByRole('link', { name: 'All teams', exact: true })).toBeHidden();
 });
+
+test('login: one filled button, "Sign in" when both ways in show', async ({ page }) => {
+  // KAIROS-T-0887. The server of the suite has both ways in. The other two
+  // deployments are its answer with one way taken out.
+  const config = await (await page.request.get('/api/config')).json();
+  expect(config.local_auth, 'the suite runs with local accounts').toBe(true);
+  expect(config.authorization_endpoint, 'and with an issuer').toBeTruthy();
+  const filled = page.locator('.cl-btn--filled');
+  const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+  const logIn = page.getByRole('button', { name: 'Log in' });
+
+  for (const [change, main, other] of [
+    [{}, signIn, logIn],
+    [{ issuer: null, authorization_endpoint: null }, logIn, signIn],
+    [{ local_auth: false }, signIn, logIn],
+  ] as const) {
+    await page.route('**/api/config', (route) =>
+      route.fulfill({ json: { ...config, ...change } }),
+    );
+    await page.goto('/login');
+    await expect(main).toBeVisible({ timeout: 30_000 });
+    await expect(filled).toHaveCount(1);
+    await expect(main).toHaveClass(/cl-btn--filled/);
+    await expect(other).toHaveCount(Object.keys(change).length === 0 ? 1 : 0);
+    await page.unroute('**/api/config');
+  }
+});

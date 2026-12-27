@@ -407,7 +407,7 @@ fn unified_search_pipeline() {
     let d1 = items::create_document(
         &mut conn,
         CreateDocument {
-            board_id: initiative_board,
+            team_id: None,
             title: "Search design notes",
             content: Some("Hydration pipeline and traversal sketches"),
             template_id: None,
@@ -526,6 +526,33 @@ fn unified_search_pipeline() {
     // (COLLIERY-T-0216). t4 is on that board too, and is archived.
     let (results, _) = run(&mut conn, json!({"filter": {"team_id": auth_team.id}}));
     assert_eq!(all_ids(&results), HashSet::from([t1.id, t2.id, t3.id]));
+    // KAIROS-T-0893: and the live documents and ADRs that the team owns.
+    let own = |conn: &mut PgConnection, team: Option<Uuid>| {
+        diesel::update(schema::documents::table.filter(schema::documents::id.eq(d1.id)))
+            .set(schema::documents::team_id.eq(team))
+            .execute(conn)
+            .expect("the owner of the document");
+        diesel::update(schema::adrs::table.filter(schema::adrs::id.eq(a1.id)))
+            .set(schema::adrs::team_id.eq(team))
+            .execute(conn)
+            .expect("the owner of the ADR");
+    };
+    own(&mut conn, Some(auth_team.id));
+    let (results, _) = run(&mut conn, json!({"filter": {"team_id": auth_team.id}}));
+    assert_eq!(
+        all_ids(&results),
+        HashSet::from([t1.id, t2.id, t3.id, d1.id, a1.id])
+    );
+    // With a filter of the tasks, only tasks match.
+    let (results, _) = run(
+        &mut conn,
+        json!({"filter": {"team_id": auth_team.id, "task_type": ["task", "bug"]}}),
+    );
+    assert!(results.documents.is_empty() && results.adrs.is_empty());
+    // A document has no board, so the filter of a board excludes it.
+    let (results, _) = run(&mut conn, json!({"filter": {"board_id": t1.board_id}}));
+    assert!(!all_ids(&results).contains(&d1.id));
+    own(&mut conn, None);
 
     // is_bucket
     let (results, _) = run(&mut conn, json!({"filter": {"is_bucket": true}}));

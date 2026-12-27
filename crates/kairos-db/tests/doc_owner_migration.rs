@@ -7,6 +7,9 @@
 //! - nothing else of a row changes,
 //! - a second run does not take back a later change of owner.
 //!
+//! The next migrations: the board of a document goes, and `write_docs` takes
+//! the place of two board capabilities.
+//!
 //! Against real Postgres from the compose stack. Each test owns a scratch
 //! database.
 
@@ -26,6 +29,12 @@ const UP: &str = include_str!("../migrations/tenant/2026-12-28-000100_doc_owner_
 const DOWN: &str = include_str!("../migrations/tenant/2026-12-28-000100_doc_owner_team/down.sql");
 const VALIDATE: &str =
     include_str!("../migrations/tenant/2026-12-28-000200_doc_owner_team_validate/up.sql");
+
+/// The migration that removes `documents.board_id`, after the two above.
+const NO_BOARD_UP: &str =
+    include_str!("../migrations/tenant/2026-12-28-000400_documents_have_no_board/up.sql");
+const NO_BOARD_DOWN: &str =
+    include_str!("../migrations/tenant/2026-12-28-000400_documents_have_no_board/down.sql");
 
 /// Two teams with their boards, and an item for each case. The code of an
 /// item says what its owner must be.
@@ -102,12 +111,11 @@ fn rest(conn: &mut PgConnection) -> String {
     .rows
 }
 
-#[test]
-fn a_doc_gets_the_team_of_its_board_or_the_organization() {
+/// A scratch database with the tenant `acme` and one user, pinned.
+fn tenant(base_name: &str) -> (PgConnection, scratch::ScratchGuard) {
     let admin_url =
         std::env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_string());
-    let name: &'static str =
-        Box::leak(scratch::scratch_db_name("kairos_doc_owner_t0893_test").into_boxed_str());
+    let name: &'static str = Box::leak(scratch::scratch_db_name(base_name).into_boxed_str());
     let mut admin = PgConnection::establish(&admin_url)
         .expect("compose postgres (is the stack up? `angreal services up`)");
     for sql in [
@@ -118,7 +126,7 @@ fn a_doc_gets_the_team_of_its_board_or_the_organization() {
             .execute(&mut admin)
             .expect("scratch database");
     }
-    let _guard = scratch::ScratchGuard::new(name);
+    let guard = scratch::ScratchGuard::new(name);
     let (base, _) = admin_url.rsplit_once('/').expect("a database in the URL");
     let mut conn = PgConnection::establish(&format!("{base}/{name}")).expect("scratch");
     run_public_migrations(&mut conn).expect("public migrations");
@@ -129,6 +137,15 @@ fn a_doc_gets_the_team_of_its_board_or_the_organization() {
          VALUES (gen_random_uuid(), 'dex|robin', 'robin', 'robin@example.test', 'Robin');",
     )
     .expect("a user");
+    (conn, guard)
+}
+
+#[test]
+fn a_doc_gets_the_team_of_its_board_or_the_organization() {
+    let (mut conn, _guard) = tenant("kairos_doc_owner_t0893_test");
+    // The state before KAIROS-T-0893: a document has a board, and no team.
+    conn.batch_execute(NO_BOARD_DOWN)
+        .expect("the column of the board");
     conn.batch_execute(DATA).expect("the data");
     conn.batch_execute(DOWN).expect("the state before");
     let before = rest(&mut conn);
@@ -151,4 +168,132 @@ fn a_doc_gets_the_team_of_its_board_or_the_organization() {
     let again = owners(&mut conn);
     let moved = again.iter().find(|r| r.short_code == "TEAM-D-0001");
     assert_eq!(moved.expect("the document").team, None);
+
+    // The board of a document goes, and its owner and the rest stay.
+    let owned = format!("{:?}", owners(&mut conn));
+    conn.batch_execute(NO_BOARD_UP).expect("no board");
+    conn.batch_execute(NO_BOARD_UP).expect("no board, again");
+    assert!(!rest(&mut conn).contains("\"board_id\": \"00000000-0000-7000-8000-0000000000a1\""));
+    assert_eq!(format!("{:?}", owners(&mut conn)), owned);
+
+    // The way back: the delivery board of the team, and a strategy board for
+    // the organization.
+    conn.batch_execute(NO_BOARD_DOWN).expect("down");
+    let boards: Vec<Row> = sql_query(
+        "SELECT d.short_code, b.slug AS team FROM documents d \
+           JOIN boards b ON b.id = d.board_id ORDER BY 1",
+    )
+    .load(&mut conn)
+    .expect("reading the boards");
+    let boards: Vec<(&str, &str)> = boards
+        .iter()
+        .map(|r| (r.short_code.as_str(), r.team.as_deref().unwrap_or("")))
+        .collect();
+    assert_eq!(
+        boards,
+        [
+            ("ORG-D-0001", "strategy"),
+            ("TEAM-D-0001", "strategy"),
+            ("TEAM-D-0002", "a-work"),
+            ("TEAM-D-0003", "a-work"),
+        ]
+    );
+}
+
+const CAPABILITY_UP: &str =
+    include_str!("../migrations/tenant/2026-12-28-000300_write_docs_capability/up.sql");
+const CAPABILITY_DOWN: &str =
+    include_str!("../migrations/tenant/2026-12-28-000300_write_docs_capability/down.sql");
+
+#[derive(QueryableByName)]
+struct NameAndList {
+    #[diesel(sql_type = Text)]
+    name: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    list: Option<String>,
+}
+
+/// `name -> the capabilities of the scope`, `None` for no scope.
+fn scopes(conn: &mut PgConnection) -> Vec<(String, Option<String>)> {
+    sql_query(
+        "SELECT name, array_to_string(scope_capabilities, ',') AS list FROM api_keys ORDER BY name",
+    )
+    .load::<NameAndList>(conn)
+    .expect("reading the scopes")
+    .into_iter()
+    .map(|r| (r.name, r.list))
+    .collect()
+}
+
+/// A key that could write documents or ADRs can still write docs, and a key
+/// that could not does not get the right. The board grants of the two names
+/// go, and no other grant does.
+#[test]
+fn write_docs_takes_the_place_of_the_two_capabilities() {
+    let (mut conn, _guard) = tenant("kairos_write_docs_t0893_test");
+    conn.batch_execute(
+        "INSERT INTO api_keys (user_id, name, token_hash, prefix, created_by, scope_capabilities, \
+                               scope_boards) \
+         SELECT u.id, v.name, v.name, 'p', u.id, v.scope, \
+                CASE WHEN v.name = 'on a board' \
+                     THEN ARRAY(SELECT id FROM boards WHERE slug = 'strategy') END \
+           FROM (VALUES \
+             ('both', ARRAY['manage_adrs','manage_documents','purge']), \
+             ('documents', ARRAY['manage_documents','manage_tasks']), \
+             ('adrs', ARRAY['manage_adrs']), \
+             ('on a board', ARRAY['manage_documents']), \
+             ('neither', ARRAY['manage_tasks']), \
+             ('glob', ARRAY['*','manage_*']), \
+             ('read only', ARRAY[]::text[]), \
+             ('no scope', NULL)) AS v (name, scope), public.users u; \
+         INSERT INTO board_member_capabilities (board_id, user_id, capability, granted_by) \
+         SELECT b.id, u.id, c, u.id FROM boards b, public.users u, \
+                unnest(ARRAY['manage_documents','manage_adrs','manage_*','*','member']) AS c \
+          WHERE b.slug = 'strategy';",
+    )
+    .expect("the keys and the grants");
+    // Each user of the scratch database holds the grants; one user is there.
+    let after = |list: Option<&str>| list.map(str::to_string);
+    let expected = [
+        ("adrs", after(Some("write_docs"))),
+        ("both", after(Some("purge,write_docs"))),
+        ("documents", after(Some("manage_tasks,write_docs"))),
+        ("glob", after(Some("*,manage_*"))),
+        ("neither", after(Some("manage_tasks"))),
+        ("no scope", None),
+        ("on a board", after(Some("write_docs"))),
+        ("read only", after(Some(""))),
+    ]
+    .map(|(name, list)| (name.to_string(), list));
+    for run in ["first", "second"] {
+        conn.batch_execute(CAPABILITY_UP).expect("the migration");
+        assert_eq!(scopes(&mut conn), expected, "the {run} run");
+        let grants: Vec<NameAndList> = sql_query(
+            "SELECT DISTINCT capability AS name, NULL::text AS list \
+               FROM board_member_capabilities ORDER BY 1",
+        )
+        .load(&mut conn)
+        .expect("reading the grants");
+        let mut grants: Vec<&str> = grants.iter().map(|g| g.name.as_str()).collect();
+        grants.sort_unstable();
+        assert_eq!(grants, ["*", "manage_*", "member"], "the {run} run");
+    }
+    // The boards of a scope stay.
+    let limited: Vec<NameAndList> = sql_query(
+        "SELECT name, array_length(scope_boards, 1)::text AS list FROM api_keys \
+          WHERE scope_boards IS NOT NULL",
+    )
+    .load(&mut conn)
+    .expect("the boards");
+    assert_eq!(limited.len(), 1);
+    assert_eq!(limited[0].list.as_deref(), Some("1"));
+
+    // The way back gives the two names to a key with the new one.
+    conn.batch_execute(CAPABILITY_DOWN).expect("down");
+    let back = scopes(&mut conn);
+    assert!(back.contains(&(
+        "both".to_string(),
+        Some("manage_adrs,manage_documents,purge".to_string())
+    )));
+    assert!(back.contains(&("neither".to_string(), Some("manage_tasks".to_string()))));
 }

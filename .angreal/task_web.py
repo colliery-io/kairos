@@ -6,7 +6,8 @@ flows share: it ensures the wasm32 target + trunk exist (cargo-native, no
 Homebrew — trunk installs into target/tools/ unless already on PATH) and
 runs `trunk build` in crates/kairos-web. `angreal web lint` is the
 conventions grep from docs/gui-conventions.md (tokens only, no hardcoded
-colors).
+colors). `angreal web editor` builds the vendored Markdown editor again
+(KAIROS-T-0903); `angreal test editor` tests it.
 """
 
 import re
@@ -29,6 +30,8 @@ WASM_PROFILE = "wasm-release"
 # in the same change that grows the bundle, with the reason in the commit.
 WASM_BUDGET_FILE = WEB_CRATE / "wasm-size-budget"
 TOOLS_ROOT = TARGET_DIR / "tools"
+# KAIROS-T-0903: the source of vendor/editor.
+EDITOR_DIR = WEB_CRATE / "editor"
 # Pinned like the diesel CLI in task_db.py: upgrades are deliberate.
 TRUNK_VERSION = "0.21.14"
 WASM_TARGET = "wasm32-unknown-unknown"
@@ -217,3 +220,57 @@ def lint():
         return 1
     print("kairos-web token rule: clean (no raw color literals)")
     return 0
+
+
+def install_editor_packages():
+    """`npm ci` in the editor folder: the exact versions of its lock file.
+    No install script runs: the build does not need one."""
+    npm = shutil.which("npm")
+    if not npm:
+        print("npm not found: install Node 22 or later", file=sys.stderr)
+        return 1
+    return subprocess.run(
+        [npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=str(EDITOR_DIR)
+    ).returncode
+
+
+@web()
+@angreal.command(
+    name="editor",
+    about="build the vendored Markdown editor (crates/kairos-web/vendor/editor)",
+    tool=angreal.ToolDescription(
+        """
+        Bundle crates/kairos-web/editor (Milkdown and the code that keeps
+        the untouched Markdown, KAIROS-T-0903) into
+        crates/kairos-web/vendor/editor: the JavaScript, the CSS, the
+        licence texts of the bundled packages and the README. Installs the
+        exact npm versions of the lock file first. Needs Node 22 or later.
+
+        ## When to use
+        - After a change in crates/kairos-web/editor
+        - `--check` in CI: writes nothing, and fails when a vendored file is
+          not what the source gives
+
+        ## Examples
+        ```
+        angreal web editor
+        angreal web editor --check
+        ```
+        """,
+        risk_level="safe",
+    ),
+)
+@angreal.argument(
+    name="check",
+    long="check",
+    takes_value=False,
+    is_flag=True,
+    help="write nothing; fail when a vendored file is not what the source gives",
+)
+def editor(check=False):
+    """Build the vendored editor, or compare it with its source."""
+    exit_code = install_editor_packages()
+    if exit_code != 0:
+        return exit_code
+    command = ["node", "scripts/build.mjs"] + (["--check"] if check else [])
+    return subprocess.run(command, cwd=str(EDITOR_DIR)).returncode

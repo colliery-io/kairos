@@ -6,6 +6,7 @@
 target/
 crates/kairos-web/dist/
 **/*.wasm
+**/node_modules/
 
 # VCS + project management
 .git/

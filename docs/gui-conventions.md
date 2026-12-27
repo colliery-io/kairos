@@ -52,6 +52,22 @@ document builds on.
     so assets ship `Cache-Control: immutable`; `index.html` is
     `no-cache`.
 
+- **The Markdown editor is vendored** (KAIROS-T-0903). Its source is
+  `crates/kairos-web/editor`, and the built files are in
+  `crates/kairos-web/vendor/editor`. A build of Kairos needs no npm.
+
+  ```
+  angreal web editor           # build the vendored files again
+  angreal web editor --check   # fail when they are not what the source gives
+  angreal test editor          # the tests, in Node and in Chromium
+  ```
+
+  `KairosEditor.mount(element, options)` gives `get`, `set`,
+  `setReadonly` and `destroy`; `editor/src/index.js` describes them.
+  `get()` gives `{ text, sure, reason }`. When `sure` is false, show the
+  changes before a save: text can be different that the person did not
+  touch.
+
 - **Host builds stay green**: the whole app lives in the crate's lib
   target, so `cargo build/clippy/test --workspace` compiles it natively
   (browser APIs are compile-time fine, runtime-wasm-only). Pure helpers

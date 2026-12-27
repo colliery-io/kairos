@@ -80,12 +80,11 @@ Kairos refuses a rename to a board whose prefix the code has already
 (`RENAME_NOT_NEEDED`). Then the task does not move. Do the move with no
 rename.
 
-A document can get a code of its new owner board too: `move_item` with
-`to_board` and `rename: true`, or `kairos documents move <CODE> --to-board
-<BOARD> --rename`. In the GUI, use the **Owner board** panel of the document.
-Select **Change owner board**, then select the new owner board. Set the switch **Give it a code of the new
-board**. Then select **Set owner board**. A rename of a document needs a new
-board.
+A document can get a code of its new owner too: `move_item` with `to_team` and
+`rename: true`, or `kairos documents move <CODE> --to-team <TEAM> --rename`. In
+the GUI, use the **Owner** panel of the document. Select **Change owner**, then
+select the new owner. Set the switch **Give it a code of the new owner**. Then
+select **Set owner**. A rename of a document needs a new owner.
 
 ## When it is refused
 
@@ -199,36 +198,38 @@ The GUI shows the message of the server in the dialog. The dialog stays open.
 | 422 `VALIDATION` | You named a repository and no board or team. The message starts with `The request has no board_id and no team_id.` | Name a board or a team. |
 | 422 `VALIDATION` | You named a team that is not the team of the board. | Name the team of the board, or no team. |
 
-## Give a document to a different owner board
+## Give a document to a different owner
 
-A document is on no board. It has an owner board, which gives the right to
-edit it. To change the owner board, you need `manage_documents` on two boards:
+A document has no board. A team or the organization owns it, and the owner
+gives the right to write it. To change the owner, you must be a member of two
+teams:
 
-- the board that owns the document now
-- the new owner board
+- the team that owns the document now
+- the new owner team
 
-An organization admin can change the owner of each document. The creator of a
+An organization admin can change the owner of each document. Only an
+organization admin gives a document to the organization. The creator of a
 document gets no right to change its owner.
 
-1. Change the owner board with one of these commands:
+1. Change the owner with one of these commands:
 
    ```sh
-   kairos documents move ACME-D-0004 --to-board web-delivery
+   kairos documents move ACME-D-0004 --to-team web
+   kairos documents move ACME-D-0004 --to-organization
    ```
 
-   An agent calls `move_item` with the short code and `to_board`.
+   An agent calls `move_item` with the short code and `to_team`, or with
+   `to_organization: true`.
 
-2. Make sure that the document shows the new board:
+2. Make sure that the document shows the new owner:
 
    ```sh
-   kairos documents get ACME-D-0004
+   kairos documents show ACME-D-0004
    ```
 
-The document gets no column, and no board view shows it. Its `supports` edges
-and its `impacts` links do not change.
+The `supports` edges and the `impacts` links of the document do not change.
 
-Each document has an owner board, so you cannot remove it. You can only
-change it to a different board.
+Each document has an owner, so you cannot remove it. You can only change it.
 
 ## What to do instead
 
@@ -250,7 +251,7 @@ workaround; there is a supported route for each case.
 
 - [`POST /api/tasks/{short_code}/move`](../../reference/rest/work-items/)
 - [`move_item`](../../reference/mcp-tools/#move_item)
-- [The owner of a document](../../reference/capabilities/#the-owner-of-a-document)
+- [The owner of a document or an ADR](../../reference/capabilities/#the-owner-of-a-document-or-an-adr)
 - [Teams and boards](../../explanation/teams-and-boards/#moving-work-between-boards)
 - [Capabilities and access](../../explanation/capabilities-and-access/)
 - [Repositories as execution scope](../../explanation/repositories-as-execution-scope/#requests-between-teams-are-support-work)

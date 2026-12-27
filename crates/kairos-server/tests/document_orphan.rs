@@ -57,7 +57,7 @@ use kairos_client::types::{
     CreateDocumentRequest, CreateTaskRequest, Document, Task, UpdateContentRequest,
 };
 use kairos_client::types_meta::{CreateRelationshipRequest, Relationship};
-use kairos_client::types_org::{AddBoardMemberRequest, AddTeamMemberRequest, CreateTeamRequest};
+use kairos_client::types_org::{AddTeamMemberRequest, CreateTeamRequest};
 use kairos_client::{Error, KairosClient};
 use kairos_db::models::{BoardLevel, NewOrganizationMember, OrgRole};
 use kairos_db::schema::{organization_members, organizations, users};
@@ -401,18 +401,6 @@ async fn document_by(
         .unwrap_or_else(|e| panic!("creating document {title:?}: {e}"))
 }
 
-async fn grant(svc: &KairosClient, board: &str, user: Uuid, capability: &str) {
-    svc.add_board_member(
-        board,
-        &AddBoardMemberRequest {
-            user_id: user.to_string(),
-            capabilities: vec![capability.into()],
-        },
-    )
-    .await
-    .unwrap_or_else(|e| panic!("granting {capability} on {board}: {e}"));
-}
-
 /// A precondition of the fixture: write an edge as `client`. The test
 /// stops if the server refuses it.
 async fn linked(client: &KairosClient, source: &str, target: &str, rel: &str) -> Relationship {
@@ -546,7 +534,6 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     diesel::sql_query("SET search_path TO org_acme, public")
         .execute(&mut conn)
         .expect("pinning search_path");
-    let initiative_board = board_of_level(&mut conn, BoardLevel::Initiative);
 
     let mut checks = Checks::default();
     let mut alice_mcp = McpSession::open(&base, &alice_token, "acme").await;

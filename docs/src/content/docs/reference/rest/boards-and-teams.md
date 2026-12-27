@@ -136,7 +136,7 @@ live items, because no retry can pass it.
 | `200` | [`OrgDeleteResponse`](../schemas/#orgdeleteresponse) | Soft-deleted |
 | `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing capability |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown board |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | BOARD_NOT_EMPTY, LAST_DELIVERY_BOARD, or BOARD_OWNS_DOCUMENTS |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | BOARD_NOT_EMPTY, or LAST_DELIVERY_BOARD |
 
 ### `PATCH /api/boards/{id}`
 
@@ -1042,7 +1042,7 @@ applies the rule to each board, and it removes each board with the team
 | `200` | [`OrgDeleteResponse`](../schemas/#orgdeleteresponse) | Team and delivery board soft-deleted |
 | `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Not an org admin, and no manage_structure on the organization |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown team |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | BOARD_NOT_EMPTY, or BOARD_OWNS_DOCUMENTS |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | BOARD_NOT_EMPTY, or TEAM_OWNS_DOCS |
 
 ### `PATCH /api/teams/{id}`
 

@@ -101,10 +101,9 @@ team member could not work their own team's delivery board until an admin
 hand-granted capabilities per member per board. "Join the team, work the team's
 board" is what everyone expects, and the expectation was right.
 
-The ADR board of a team adds one capability to the set: `manage_adrs`. The
-delivery ADRs of a team are the work of that team, so a member writes them with
-no grant. The ADR board of the organisation has no team, so the rule does not
-apply there, and its decisions stay an explicit grant.
+Documents and ADRs do not use this set. A team owns them, and membership of the
+team is the whole rule (KAIROS-A-0094): there is no capability to grant on a
+board. Those of the organisation stay with the organisation admins.
 
 Two other ways to deliver it were rejected. Auto-granting real rows when
 someone joins a team is the obvious implementation and creates a revocation
@@ -268,51 +267,17 @@ admin. The answer names the proposal and says who can confirm it.
 The remove of a `blocks` edge keeps "either end". To remove a blocker gives no
 work to a different team. A wrong remove is visible, and a new link undoes it.
 
-### The one edge that carries authority
+### The one edge that is easier to write than to remove
 
-There is one edge the rule is too generous for, and it is worth seeing why,
-because it is the only place where writing an edge changes who may edit
-something.
+A document once borrowed its authority from what it supports: its board was the
+board of its earliest `supports` parent. That edge decided who answered for the
+document, and it needed rules of its own. A document has an owner now, so no edge
+carries authority.
 
-A document borrows its authority from what it supports. Its board is the board
-of its earliest `supports` parent. So that one edge is not only a statement
-about two items: it decides which team answers for the document. "Either end"
-is the right rule for a statement and the wrong rule for a transfer.
-
-Two things followed from the plain link rule. A document that supported
-nothing had no team to answer for it, and the first person to attach it to
-their own work took it: they could edit the source, the edge was the
-document's first, and their board became its board. And a person who could
-edit a document's earliest parent, but not the document, could remove that
-edge and leave a later parent — perhaps their own — as the earliest.
-
-So the rule narrows in exactly the places where the edge moves authority.
-Attaching a document that has no parent needs the right to edit the document.
-Removing a parent of a document needs the right to edit the document. And no
-one, an organisation admin included, may remove a document's last parent: the
-server does not create the state the first problem starts from. Adding a
-parent to a document that already has one moves nothing, because the earliest
-edge still wins, so it stays on the plain rule.
-
-The way to move a document is therefore to attach it to the new item first and
-detach it from the old one second. Someone who may edit the document may do
-both, and in doing so gives its authority to another board, which is theirs to
-give.
-
-This was an interim shape. It kept "authority from the parent's board" and
-closed the two ways to take it.
-
-Since COLLIERY-T-0269 a document can name a board as its owner, and for such a
-document the edge carries no authority at all. The board that the document
-names answers for it, whatever it supports. So the narrow rules above apply
-only to a document that names no board. A document that names a board can gain
-its first parent under the plain link rule, and can lose its last one.
-
-Since COLLIERY-T-3109 each document names a board. The create of a document
-needs one, there is no default, and nobody can remove it later. So no edge
-carries authority over a document, and the interim rules for a document with
-no board are gone. One rule stays: to remove a `supports` edge of a document,
-you must be able to edit the document.
+One narrow rule stays. Either end can add a `supports` edge to a document, and
+only a person who may edit the document can remove one. The edge says what the
+text is for, and the people who answer for the text decide when that stops being
+true.
 
 ### A proposal is decided by a grant
 
@@ -333,19 +298,21 @@ approval. At first only organization admins decide.
 Not everything sits on a board, and each case is resolved by asking what board
 it *belongs* to rather than by inventing a new access surface.
 
-**A document has an owner, and the owner is a board.** A document is never a
-card, but it is not a free-floating artifact either. Each document names its
-owner board, and that board answers for it: editing the document requires
-write access on that board, or having written the document. The answer is a
-board that already exists, with grants that already exist, so there is no
-second place to grant access and no second place to get it wrong. What the
-document supports does not change its owner: when a parent moves, the access
-of the document stays the same.
+**A document has an owner, and the owner is a team or the organisation.** A
+document is never a card, but it is not a free-floating artifact either. Its
+owner answers for it: to write the document, a person is a member of the owner
+team, or wrote the document. Only an organisation admin writes a document of the
+organisation. An ADR follows the same rule, and the team of its board owns it.
+
+The rule needs no grant, so there is no second place to give access and no second
+place to get it wrong. The person who joins the team writes its documents, and
+the person who leaves does not. What the document supports does not change its
+owner: when a parent moves, the access of the document stays the same.
 
 What a document is *about* is a separate link. A document or an ADR can
 impact a repository, and that link gives no right to anyone. [Repositories as
 execution
-scope](../repositories-as-execution-scope/#a-document-is-about-a-repository-a-board-owns-it)
+scope](../repositories-as-execution-scope/#a-document-is-about-a-repository-a-team-owns-it)
 argues why.
 
 **Tenant-wide configuration is organisation-admin only.** Templates and
@@ -364,31 +331,26 @@ answer is a short lookup rather than a property of the user:
 flowchart TD
     Start(["A write arrives for an item"]) --> Q1{"Is it a strategy,<br/>initiative or task?"}
     Q1 -->|yes| Own["Its own board_id"]
-    Q1 -->|no| Q2{"An ADR?"}
-    Q2 -->|"on a board"| Own
-    Q2 -->|"off board"| None["No board"]
-    Q2 -->|no| Q3{"A document?"}
-    Q3 -->|"yes: its owner board"| Own
-    Q3 -->|no| None
+    Q1 -->|no| Q2{"A document<br/>or an ADR?"}
+    Q2 -->|"yes: a team owns it"| Team["A member of<br/>the owner team"]
+    Q2 -->|"yes: the organisation owns it"| Admin
+    Q2 -->|no| None["No board"]
 
     Own --> Check["Check the caller's grants<br/>on that board"]
     None --> Admin["Org admin only"]
 
     classDef ok fill:#2b4a3a,stroke:#7ac28e,color:#e6e6e6
     classDef fallback fill:#4a3a2b,stroke:#c2a87a,color:#e6e6e6
-    class Own,Check ok
+    class Own,Check,Team ok
     class None,Admin fallback
 ```
 
 The amber path is the one worth remembering: **no board means org admin only.**
-That is not a denial so much as a fallback, and it is why an off-board ADR and a
-document nobody has attached to anything both behave like tenant-wide
-configuration. The chain answers the board question only. For an edit, the
-item's creator passes before the chain is consulted at all, so an off-board ADR
-is editable by the admin who wrote it and by any other admin — and a document
-with no board and no parent is still editable by its author. The server no
-longer lets a document lose its last owner, so such a document is old data; see [the one
-edge that carries authority](#the-one-edge-that-carries-authority).
+That is not a denial so much as a fallback, and tenant-wide configuration takes
+it. A document and an ADR leave the board question early: their owner answers,
+and an organisation admin passes for each owner. The chain does not name the
+creator. For an edit, the creator of the item passes before the chain is
+consulted at all.
 
 ## Archived work is not less accessible
 
@@ -430,12 +392,13 @@ mean.
   stays with the team of the board.
 - A `blocks` edge needs the right to edit the blocked item (KAIROS-T-0569).
   The source alone gives a proposal. The remove keeps either end.
-- A document always has a parent, and its `supports` edge is written by whoever
-  may edit the document (COLLIERY-T-0235).
-- A document names its board, and impacts a repository (COLLIERY-T-0269): the
-  owner rule replaces the parent rule for a document that names a board.
-- Each document has an owner board, and its code has the prefix of that board
-  (COLLIERY-T-3109).
+- The `supports` edge of a document is removed by whoever may edit the document
+  (COLLIERY-T-0235).
+- A document impacts a repository, and that link gives no right
+  (COLLIERY-T-0269).
+- A team or the organisation owns a document and an ADR, and no board gives a
+  right on them (KAIROS-A-0094, KAIROS-T-0893). This replaces the owner board of
+  COLLIERY-T-3109.
 
 <!-- KAIROS-I-0016 / KAIROS-T-0171 (E6): the capability vocabulary and the
      computed grant sets are cited to KAIROS-A-0006 rather than restated here,

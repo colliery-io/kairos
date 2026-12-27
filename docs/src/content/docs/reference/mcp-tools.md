@@ -134,7 +134,7 @@ These hold for every tool.
 | Identity | Every tool runs as the authenticated principal — a human user or a service account — under the same attribute-based access control as the REST handlers. Archiving is not a permission boundary: whoever could read an item before it was archived can read it after. |
 | Item identity | Items are named by short code, e.g. `ACME-T-0012`, in every input and every output. Kairos changes a code in input to capital letters, so `acme-t-0012` finds `ACME-T-0012`. |
 | Retired codes | When an item gets a new short code, its old code is retired. Kairos does not issue a retired code again. A read tool (`get_item`, `get_history`, `search`) finds the item from a retired code and shows the current code. A write tool refuses a retired code for the item that it changes. The refusal is `NOT_FOUND`, and it gives the current code. A reference in a write follows a retired code: the `source` and the `target` of `link_items` and `unlink_items`, and the `parent` of `create_item`. The answer then has a line such as `COLLIERY-T-2430 is now SKADI-T-0577.` |
-| References | Each kind of reference has one set of forms in each tool and in each filter (KAIROS-T-0689). A team (`team`, `from_team`, `filter.team`), a board (`board`, `to_board`, `filter.board`) and a repository (`repository`, `filter.repository`): a slug or a UUID. A column (`column`, `to_column`, `from_column`, `filter.column`): a column name in any case, or a UUID. A person (`user`, the `to` of `hand_off_item`, `filter.claimed_by`, `filter.created_by`, `filter.owned_by`): `me`, a user id, an email, a user name, or the name of a service account. An item: a short code. Kairos removes the blanks at the two ends of a reference. It refuses each other form: for example, a team by its name or its code prefix. |
+| References | Each kind of reference has one set of forms in each tool and in each filter (KAIROS-T-0689). A team (`team`, `from_team`, `to_team`, `filter.team`), a board (`board`, `to_board`, `filter.board`) and a repository (`repository`, `filter.repository`): a slug or a UUID. A column (`column`, `to_column`, `from_column`, `filter.column`): a column name in any case, or a UUID. A person (`user`, the `to` of `hand_off_item`, `filter.claimed_by`, `filter.created_by`, `filter.owned_by`): `me`, a user id, an email, a user name, or the name of a service account. An item: a short code. Kairos removes the blanks at the two ends of a reference. It refuses each other form: for example, a team by its name or its code prefix. |
 | Listing weight | Listings are compact: short code, title and key fields. Full markdown content arrives only from `get_item` and from `get_history` with a `version`. |
 | Parts of a list | A list can show a part of its rows. Then the list says how many rows come after it, and the `offset` of the next part: `2 more; offset 50.` Send that `offset` to get the next part. `search`, `get_history`, and the two lists of open work of `get_repository` say it this way. |
 | Errors | A refusal comes back as an MCP tool error whose text is `CODE: message`, the code being the same stable one as the REST API's error envelope. Where that code has structured `details`, a second line follows: `details: ` and the JSON object. See [Errors](../errors/) for what each code's `details` carries. The key `field` names the argument that the refusal is about, as it names the field of a REST body. |
@@ -151,16 +151,16 @@ Codes an agent can receive, and what each means.
 |---|---|
 | `NOT_FOUND` | A short code, board or repository named as the subject of the call does not exist; an `unlink_items` edge does not exist; or a `search` `traverse.from` does not resolve. On a write tool it also means the item exists but is archived. Writes resolve live items only. The message says that the item is archived, and it names `restore_item`. A reference to an archived item, for example the `target` of `link_items`, is `VALIDATION` with the same text. |
 | `VALIDATION` | An argument is malformed, an enum value is outside its vocabulary, an argument does not apply to the item type, or something named as a *filter or reference* — a team, a repository filter, a parent, a metadata definition, a column — does not exist. A reference that does not resolve is `VALIDATION`; the call's own subject not existing is `NOT_FOUND`. **One exception:** `search`'s `traverse.from` is a reference and still answers `NOT_FOUND`, because a traversal's root is the subject of that traversal. |
-| `FORBIDDEN` | The rule for the write refuses the principal. For an edit, the [edit rule](../capabilities/#the-edit-rule): the principal did not create the item and lacks `manage_<type>` on its board. For an edge, the [link rule](../capabilities/#who-can-write-relationships): the principal can edit neither end. For a move or a create: the principal lacks the board capability. The message names the capability. For `add_repository` and `update_repository`: the principal is not a member of the owner team and is not an organization admin. The message names the team. For `create_team`, `create_board` and `add_team_member`: the principal is not an organization admin and has no `manage_structure` on the organization. The message names the capability and the scope. One case has a longer message: a move (`transition_item`, `move_item`) of a request that the caller created, while the request is in the entry column. That message says that the item is a request, that the team of the board moves it, that the caller can edit, link and archive it, and which capability the move needs. A `create_item` that sends `work_class: planned` to a board that the caller does not manage is also `FORBIDDEN`. |
+| `FORBIDDEN` | The rule for the write refuses the principal. For an edit, the [edit rule](../capabilities/#the-edit-rule): the principal did not create the item and lacks `manage_<type>` on its board. For an edge, the [link rule](../capabilities/#who-can-write-relationships): the principal can edit neither end. For a move or a create: the principal lacks the board capability. The message names the capability. For a document or an ADR: the principal is not a member of the owner team, and is not an organization admin. The message names the owner. For `add_repository` and `update_repository`: the principal is not a member of the owner team and is not an organization admin. The message names the team. For `create_team`, `create_board` and `add_team_member`: the principal is not an organization admin and has no `manage_structure` on the organization. The message names the capability and the scope. One case has a longer message: a move (`transition_item`, `move_item`) of a request that the caller created, while the request is in the entry column. That message says that the item is a request, that the team of the board moves it, that the caller can edit, link and archive it, and which capability the move needs. A `create_item` that sends `work_class: planned` to a board that the caller does not manage is also `FORBIDDEN`. |
 | `CONFLICT` | An optimistic-concurrency version mismatch. The refusal carries the current version and content. From `add_repository`: the directory has the slug already, or it has the repository already. From `promote_note`: the note has the mark of a promote, and `details.promoted_to` names the item. |
 | `INVALID_TRANSITION` | The target column is not reachable from the item's current column in the board's transition graph. The refusal enumerates the allowed target columns. |
 | `ITEM_NOT_ON_BOARD` | The item has no board placement, so it cannot be transitioned or moved. |
 | `SAME_BOARD` | A `move_item` whose target is the board the task is already on. A document is different: see [`move_item`](#move_item). |
 | `NOT_DELIVERY_BOARD` | A `move_item` whose target board is not a delivery board, or an `archive_completed` of a board that is not a delivery board. |
 | `NO_ENTRY_COLUMN` | The target delivery board has no entry column to land the task in. |
-| `RESTORE_BLOCKED` | The archived item's board, column, owning team or repository no longer exists. The refusal names what is missing. For a dictionary: its board is not the board `strategy`, or the board `strategy` has a live dictionary. |
-| `DICTIONARY_NOT_ON_STRATEGY` | A `create_item` of a document with the template `dictionary`, or a `move_item` of a dictionary, to a board that is not the board `strategy`. An organization has one dictionary, on the board `strategy` (KAIROS-A-0079). The refusal names the board `strategy`. |
-| `DICTIONARY_EXISTS` | A `create_item` of a second dictionary on the board `strategy`. The refusal names the dictionary that is there. Edit it, or archive it first. |
+| `RESTORE_BLOCKED` | The archived item's board, column, owning team or repository no longer exists. The refusal names what is missing. For a dictionary: a team owns it, or the organization has a live dictionary. |
+| `DICTIONARY_OF_TEAM` | A `create_item` of a document with the template `dictionary`, or a `move_item` of a dictionary, with a team as the owner. Only the organization owns a dictionary (KAIROS-A-0079). Send `organization: true`. |
+| `DICTIONARY_EXISTS` | A `create_item` of a second dictionary, or a `move_item` that makes one. The refusal names the dictionary that is there. Edit it, or archive it first. |
 | `RELATIONSHIP_RULE` | The relationship type is not allowed between those two item types. For `impacts`: the source is not a document and not an ADR. |
 | `CYCLE_DETECTED` | The edge would create a cycle. |
 | `ALREADY_LINKED` | That edge already exists. For `impacts`: the item impacts that repository already. |
@@ -220,8 +220,9 @@ for the rule of the REST API.
 Identity, organization role, teams, those teams' repositories, the boards where
 the caller holds write capabilities, and the capabilities every member holds
 implicitly. Each board of a team of the caller shows the capabilities that the
-team gives with no grant (`(team <slug>, no grant)`). On the ADR board of the
-team, these include `manage_adrs`. The section `Structure (manage_structure)`
+team gives with no grant (`(team <slug>, no grant)`). The section `Teams` says
+which documents and ADRs the caller can write: those of the teams of the caller,
+and for an organization admin each one. The section `Structure (manage_structure)`
 gives the grants of [`manage_structure`](../capabilities/#manage_structure) of
 the caller: on the organization, or on one board.
 
@@ -260,8 +261,7 @@ Each ADR board names its team
 (`ADR board of the team <slug>`), or the organization. A team ADR board holds
 the delivery ADRs of the team, with the prefix of the team. Each board of a team
 of the caller has a `team capabilities:` line. This line shows the
-capabilities that the team gives with no grant. On the ADR board of the team,
-these include `manage_adrs`.
+capabilities that the team gives with no grant.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -331,7 +331,7 @@ organization). The lines are in the order of the user names.
 # Members of the board web-delivery (Web Delivery)
 An organization admin holds each capability on each board. `list_members` with no argument gives the role of each member.
 - jamie — Jamie Lee <jamie@example.test> · person · capabilities: manage_tasks (grant)
-- robin — Robin Park <robin@example.test> · person · capabilities: manage_tasks, manage_documents, transition_items (team web, no grant)
+- robin — Robin Park <robin@example.test> · person · capabilities: manage_tasks, transition_items (team web, no grant)
 ```
 
 - No argument: the members of the organization. Each line gives the role
@@ -820,9 +820,8 @@ gives the display name and the user name. The
 - created by: Robin (robin) on 2026-10-16T22:04:24Z
 ```
 
-A document has no column. It shows its owner board in the line `owner board`,
-for example `- owner board: platform-delivery`. Each document has an owner
-board.
+A document has no board and no column. A document and an ADR have the line
+`owner`: `- owner: team platform`, or `- owner: the organization`.
 
 A document or an ADR that impacts a repository has the line `impacts` in the
 section of the relationships. The mark `[archived]` shows a repository that is
@@ -966,8 +965,7 @@ Promoted to ACME-A-0029.
 The section `Terms used` is at the end (KAIROS-T-0735). It gives the meaning of
 each [dictionary](../glossary/#dictionary) term that the title, the content or
 the notes use. The longest term is first. A term in code is not used. Each
-item uses the dictionary of the organization, on the board `strategy`
-(KAIROS-A-0079). A dictionary does not have this section.
+item uses the dictionary of the organization (KAIROS-A-0079). A dictionary does not have this section.
 
 ```text
 ## Terms used
@@ -1023,7 +1021,7 @@ the time, and who did it. The newest line is first. The list has these rows:
 - a link: `link added: blocks ACME-T-0001 -> ACME-T-0002`, and
   `link removed`. A link between two items is in the activity of the two
   items;
-- the repository, the lifecycle, the owner board, a rename, the create, an
+- the repository, the lifecycle, the owner, a rename, the create, an
   archive and a restore.
 
 A row of a different kind shows its action and its details. The names come
@@ -1151,9 +1149,9 @@ are compact and grouped by type.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `entity_type` | array of string | no | all | `strategy`, `initiative`, `task`, `document`, `adr`. Must not be an empty array. |
-| `board` | string | no | — | Items on this board, by slug or UUID. A document is not a card, so this filter gives no document. The old name `board_id` is an alias. |
+| `board` | string | no | — | Items on this board, by slug or UUID. A document has no board, so this filter gives no document: use `team`. The old name `board_id` is an alias. |
 | `column` | string | no | — | Items in this column, by name (with `board`) or UUID. A name with no `board`, or a name the board does not have, is refused and the refusal lists the columns. The old name `column_id` is an alias. |
-| `team` | string | no | — | Tasks of this team, by slug or UUID. The old name `team_id` is an alias. |
+| `team` | string | no | — | Tasks, documents and ADRs of this team, by slug or UUID. The old name `team_id` is an alias. |
 | `repository` | string | no | — | The items of this repository: see below. Slug or UUID of a live repository. |
 | `task_type` | array of string | no | all | `task`, `bug`, `tech_debt`, `support`, `spike`. Must not be an empty array. |
 | `work_class` | array of string | no | all | `planned`, `support`. Must not be an empty array. |
@@ -1259,7 +1257,9 @@ names `update_item`.
 |---|---|---|---|---|
 | `item_type` | string | yes | — | `strategy`, `initiative`, `task`, `document`, `adr`. |
 | `title` | string | yes | — | The item's title. |
-| `board` | string | no (yes for a document) | see below | Target board, slug or UUID. For a task, the board decides the team of the task. For a document, it is the owner board: it is required, and it has no default. |
+| `board` | string | no | see below | Target board, slug or UUID. For a task, the board decides the team of the task. For an ADR, the team of the board owns the ADR. Not for a document: a document has no board. |
+| `team` | string | no | — | Documents only: the owner team, by slug or UUID. A document needs `team` or `organization: true`. |
+| `organization` | boolean | no | `false` | Documents only: `true` makes the organization the owner, in place of `team`. Only an organization admin can. |
 | `parent` | string | no | — | Parent item's short code. Creates the `parent` edge. For a document or an ADR, creates the `supports` edge. |
 | `template` | string | no | — | Documents only. Template id, slug or name: the document type. |
 | `content` | string | no | — | Removed in 0.26.0: a call with content is refused. Fill in the item with `update_item` or `edit_item`. Aliases: `body`, `text`. |
@@ -1273,8 +1273,9 @@ names `update_item`.
 | `decision_date` | string | no | — | ADRs only. `YYYY-MM-DD`. |
 
 `board` may be omitted when the tenant has exactly one live board of the
-matching level. A document is different: it must have `board`. For a task, that level is `delivery`. A `repository` does not
-replace `board`. The tool has no `team` argument.
+matching level. For a task, that level is `delivery`. A `repository` does not
+replace `board`. The arguments `team` and `organization` are for a document
+only: with a different type, the tool refuses them and names `board`.
 
 An ADR goes on the board that `board` names. When the organization has more
 than one ADR board, send `board`. For a delivery
@@ -1282,10 +1283,9 @@ ADR, send the ADR board of your team.
 
 An ADR can have a `parent`. The `parent` names a strategy, an initiative or a
 task. The tool creates the `supports` edge from that item to the ADR. The
-caller needs `manage_adrs` on the ADR board, and no capability on the board of
-the parent. A member of the team has `manage_adrs` on the ADR board of the team
-with no grant. The caller creates the ADR, so the link rule lets the caller link
-it.
+caller must be a member of the team of the ADR board, or an organization admin.
+The caller needs no capability on the board of the parent. The caller creates
+the ADR, so the link rule lets the caller link it.
 
 The same applies to each `parent`: the caller who creates an item can link it
 to that parent.
@@ -1298,22 +1298,24 @@ the create is a move into a claims column. Then the policy `parent_gate` of
 the board applies to the `parent`. An initiative that is not active gives
 `PARENT_NOT_ACTIVE`, and Kairos creates nothing.
 
-A document must have an owner board. The call must have `board`, with
-`parent` or with no `parent`. The owner board can be a live board of each
-level. The caller needs `manage_documents` on that board.
+A document has one owner: a team or the organization. The call must have `team`,
+or `organization: true`, and not the two. The caller must be a member of the
+team. Only an organization admin creates a document of the organization.
 
-The code of the document gets the prefix of that board. With `parent`, the
-document also supports that item: a strategy, an initiative or a task. The
-parent gives no owner board.
+The code of the document gets the prefix of the delivery board of the team. A
+document of the organization gets the prefix of the organization. With `parent`,
+the document also supports that item: a strategy, an initiative or a task. The
+parent gives no owner.
 
-A call with no `board` gets `VALIDATION`, and `details.argument` is `board`:
+A call with no owner gets `VALIDATION`, and `details.field` is `team`:
 
 ```text
-VALIDATION: The call has no `board`. Each document must have an owner board. Send `board`: the slug or the id of the board that owns the document. The code of the document gets the prefix of that board.
+VALIDATION: The call names no owner. A document has one owner: a team or the organization. Send `team`, the slug or the id of the owner team. For the organization, send `organization: true` (only an organization admin can).
 ```
 
-The document is not a card of its owner board. It has no column, and
-`board_items` does not show it. See [owner board](../glossary/#owner-board).
+A call with `board` for a document is refused too, and the refusal says to send
+`team`. The document has no column, and `board_items` does not show it. See
+[owner team](../glossary/#owner-team).
 
 `repository` does not apply to a document. To say that a document impacts a
 repository, create the document. Then call [`link_items`](#link_items) with
@@ -1322,8 +1324,8 @@ the relationship `impacts`.
 The result for a document is one line. It has one of two forms:
 
 ```text
-Created document PLATFORM-D-0004: The vision of fidius (version 1), owner board platform-delivery.
-Created document PLATFORM-D-0006: Rollout plan (version 1), owner board platform-delivery, supports ACME-I-0002.
+Created document PLATFORM-D-0004: The vision of fidius (version 1), owner team platform.
+Created document PLATFORM-D-0006: Rollout plan (version 1), owner team platform, supports ACME-I-0002.
 ```
 
 The default of `work_class` depends on the caller:
@@ -1465,7 +1467,7 @@ Since KAIROS-T-0846, the check reports STE-C3 to STE-C6 in a `plain`
 section. A section that passed before can fail after the upgrade.
 
 The vocabulary is the word list and the terms of the dictionary of the
-organization (KAIROS-T-0733). The owner board of the document does not
+organization (KAIROS-T-0733). The owner of the document does not
 change the vocabulary: there are no team dictionaries (KAIROS-A-0079).
 
 `update_item` and `edit_item` check the typed sections that the write
@@ -1635,7 +1637,9 @@ CONFLICT: The note n-3 on ACME-T-0012 became ACME-A-0029 already. Kairos promote
 | `short_code` | string | yes | — | The short code of the item that has the note. |
 | `note_id` | string | yes | — | The id of the note, as `get_item` lists it: `n-3`. |
 | `kind` | string | yes | — | `adr` or `document`. |
-| `board` | string | yes | — | The board that gets the new item (slug or UUID): an ADR board for an ADR, the owner board for a document. |
+| `board` | string | yes for an `adr` | — | The ADR board that gets the ADR. Slug or UUID. Refused for a `document`. |
+| `team` | string | for a `document`: `team` or `organization` | — | The owner team of the document. Slug or UUID. Refused for an `adr`. |
+| `organization` | boolean | for a `document`: `team` or `organization` | `false` | `true` makes the organization the owner of the document. Only an organization admin can. |
 | `title` | string | no | the first line of the note | The title of the new item. |
 
 The new item `supports` the item when the item is a strategy, an initiative
@@ -1647,15 +1651,16 @@ Promoted note n-3 on ACME-T-0012 to the draft adr ACME-A-0029. ACME-A-0029 suppo
 ```
 
 You need the edit rule on the item: you created it, or you hold
-`manage_<type>` on its board. You also need the right to create on the
-board: `manage_adrs` for an ADR, `manage_documents` for a document. The rule
+`manage_<type>` on its board. You also need the right to create the new item:
+you are a member of the team that owns it, or an organization admin. The rule
 is that of `POST /api/{family}/{short_code}/notes/{note_id}/promote`.
 
 Refuses: `NOT_FOUND` for an unknown short code, an archived item, or an
 unknown board. `NOT_FOUND` for an unknown note id; the refusal lists the
 ids. `CONFLICT` for a note that has a mark already; `details.promoted_to`
-names the item. `VALIDATION` for a kind that is not `adr` or `document`.
-`FORBIDDEN` by the edit rule, or without the capability on the board. The
+names the item. `VALIDATION` for a kind that is not `adr` or `document`, for an
+ADR with no `board`, and for a document with no owner or with a `board`.
+`FORBIDDEN` by the edit rule, or without the right of the owner. The
 events are `item_updated` and `note_promoted` for the item of the note.
 
 ### `set_lifecycle`
@@ -1683,8 +1688,8 @@ A value that the document already has changes nothing:
 ACME-D-0007 is already published: nothing changed.
 ```
 
-The edit rule applies: you created the document, or you hold
-`manage_documents` on its owner board. The rule is that of
+The edit rule applies: you created the document, you are a member of its owner
+team, or you are an organization admin. The rule is that of
 `PATCH /api/documents/{short_code}/lifecycle`.
 
 Refuses: `NOT_FOUND` for an unknown short code or an archived document.
@@ -2031,15 +2036,17 @@ With the board policy `blockers_gate` on, Kairos refuses the move with
 Moves a task to another delivery board. It lands in that board's entry column
 and follows that board's team.
 
-The tool also moves a document to a different owner board. It cannot remove
-the owner board of a document.
+The tool also gives a document to a different owner: a team or the
+organization.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `short_code` | string | one of the two | — | The short code of the task or of the document. |
 | `short_codes` | string array | one of the two | — | 1 to 200 task codes, to move many tasks to one board in one call. See [Many tasks](#many-tasks). |
-| `to_board` | string | no in the schema | — | Target board, slug or UUID. A task must have it, and the board is a delivery board. For a document, see below. |
-| `rename` | boolean | no | `false`; `true` with `short_codes` | Give the item the next code of the target board. See [A rename](#a-rename). |
+| `to_board` | string | yes for a task | — | Target delivery board, slug or UUID. Refused for a document. |
+| `to_team` | string | for a document: `to_team` or `to_organization` | — | The new owner team of a document. Slug or UUID. Refused for a task. |
+| `to_organization` | boolean | for a document: `to_team` or `to_organization` | `false` | `true` gives the document to the organization. Only an organization admin can. |
+| `rename` | boolean | no | `false`; `true` with `short_codes` | Give the item the next code of the target. See [A rename](#a-rename). |
 
 Requires `manage_tasks` on both the task's current board and the target. A
 move is not an edit. The creator of the task gets no right to move it.
@@ -2091,28 +2098,24 @@ Moved COLLIERY-T-0100: colliery-io-delivery -> skadi / Backlog.
 Renamed COLLIERY-T-0100 -> SKADI-T-0001. The code COLLIERY-T-0100 is retired: a read with it finds the item. The references changed in 1 item(s): COLLIERY-T-0101.
 ```
 
-A rename of a document needs `to_board`, and the board must be a different
-board. Kairos refuses a rename to a board whose prefix the code has already
+A rename of a document needs a different owner. Kairos refuses a rename to a board whose prefix the code has already
 (`RENAME_NOT_NEEDED`). Then the item does not move.
 
 #### A document
 
-`to_board` is the new owner board of the document. It can be a live board of
-each level. The document gets no column. Its edges and its `impacts` links do
-not change.
+Send `to_team`, or `to_organization: true`, and not the two. A call with no new
+owner gets `VALIDATION`, and `details.field` is `to_team`. A call with
+`to_board` is refused too, and the refusal names `to_team`. The edges of the
+document and its `impacts` links do not change.
 
-Each document has an owner board, so the tool cannot remove it. A call with
-no `to_board`, or with null or an empty string, gets `VALIDATION`, and
-`details.argument` is `to_board`.
+The move of a document is not an edit. The caller must be a member of two teams:
 
-The move of a document is not an edit. The caller needs `manage_documents` on
-two boards:
+- the team that owns the document now
+- the new owner team
 
-- the board that owns the document now
-- the board that owns the document after the move
-
-An organization admin can move each document. The creator of the document gets
-no right to move it.
+An organization admin can move each document. Only an organization admin gives a
+document to the organization, or takes one from it. The creator of the document
+gets no right to move it.
 
 The tool writes no new version of the document. The activity log gets one
 entry with the action `update`.
@@ -2120,14 +2123,14 @@ entry with the action `update`.
 The result is one line:
 
 ```text
-Moved ACME-D-0004: owner board platform-delivery -> web-delivery.
+Moved ACME-D-0004: owner team platform -> team web.
 ```
 
-A call can name the board that the document has. That call is a success, and
+A call can name the owner that the document has. That call is a success, and
 it writes nothing.
 
 ```text
-No change to ACME-D-0004: its owner board is web-delivery already.
+No change to ACME-D-0004: its owner is team web already.
 ```
 
 #### Refusals
@@ -2136,12 +2139,12 @@ The tool refuses with these codes:
 
 | Code | When |
 |---|---|
-| `NOT_FOUND` | The short code is unknown, or the item is archived. The `to_board` is unknown or archived. |
-| `VALIDATION` | The item is not a task and not a document. A task or a document has no `to_board`. |
+| `NOT_FOUND` | The short code is unknown, or the item is archived. The `to_board` or the `to_team` is unknown or archived. |
+| `VALIDATION` | The item is not a task and not a document. A task has no `to_board`, or it has `to_team` or `to_organization`. A document has no new owner, two owners, or `to_board`. |
 | `ITEM_NOT_ON_BOARD` | The task has no placement. |
-| `FORBIDDEN` | The caller does not hold `manage_tasks` on the two boards of a task. The caller does not hold `manage_documents` on the two boards of a document, and the message names the board. |
+| `FORBIDDEN` | The caller does not hold `manage_tasks` on the two boards of a task. The caller is not a member of the two owner teams of a document, and the message names the owner. |
 | `SAME_BOARD`, `NOT_DELIVERY_BOARD`, `NO_ENTRY_COLUMN` | For a task only. |
-| `RENAME_NOT_NEEDED` | A rename to a board whose prefix the code has already, or a rename of a document whose owner board does not change. |
+| `RENAME_NOT_NEEDED` | A rename to a board whose prefix the code has already, or a rename of a document whose owner does not change. |
 
 ### `claim_item`
 
@@ -2508,7 +2511,7 @@ To remove a `supports` edge of a document, the caller must be able to edit
 the document. The right to edit the source is not sufficient.
 
 Each `supports` edge of a document can go, the last one too. The document
-keeps its owner board. See
+keeps its owner. See
 [A document always has an owner](../capabilities/#a-document-always-has-an-owner).
 
 For `impacts`, the rule is that of `link_items`: the caller can edit the
@@ -2568,8 +2571,8 @@ A text-only answer has these rules:
 - The text score of an item is its share of the total weight, from 0 to 1.
 - The tool does not propose an item with a text score below 0.4. So a match
   on common words alone gives no proposal.
-- The same repository and the same board move an item up the list. They do
-  not lift an item over the bar.
+- The same repository and the same board move an item up the list. For a
+  document, the same owner team counts as the same board. They do not lift an item over the bar.
 - The `Text only` warning is at the top of the response, one time. It is not
   in the lines of the proposals.
 - When no item is over the bar, the response starts with `None found`.
@@ -2739,7 +2742,7 @@ Refuses: `NOT_FOUND` for an unknown short code; `VALIDATION` when the item is
 not archived; `FORBIDDEN` when the edit rule refuses the caller;
 `RESTORE_BLOCKED` when the item's board, column, owning team or
 repository has since been removed, naming what is missing. For a document,
-the board is its owner board. The `impacts` links of an item block no
+the owner team must be live. The `impacts` links of an item block no
 restore.
 
 ### `archive_completed`
@@ -2897,9 +2900,9 @@ Refuses: the refusals of `POST /api/boards` (`VALIDATION`, `CONFLICT`,
 ### `add_team_member`
 
 Adds a member of the organization to a team, as
-`POST /api/teams/{id}/members` does. A team member gets `manage_tasks`,
-`manage_documents` and `transition_items` on the boards of the team with no
-grant. On the ADR board of the team, the member also gets `manage_adrs`.
+`POST /api/teams/{id}/members` does. A team member gets `manage_tasks` and
+`transition_items` on the boards of the team with no grant. The member can also
+write the documents and the ADRs of the team.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -2941,7 +2944,9 @@ the organization.
 `manage_structure` is a grant of `POST /api/structure-grants`. Only an
 organization admin can grant it.
 
-Refuses: `VALIDATION` for a capability outside the vocabulary, and for a board
+Refuses: `VALIDATION` for a capability outside the vocabulary. The refusal of
+`write_docs`, `manage_documents` or `manage_adrs` says to add the person to the
+team. `VALIDATION` for a board
 capability with no `board`. `VALIDATION` for a `user` that is not a member of
 the organization. `NOT_FOUND` for an unknown board. `CONFLICT` when the member has
 the grant already. `FORBIDDEN` without the capability on the board:
@@ -3407,7 +3412,7 @@ children.
 | `short_code` | string | no | — | An item. The result gives each person who watches the item. |
 
 After the title, a line has the board and the column of the item (KAIROS-T-0763).
-A document has its owner board and no column. A claimed task has the name of
+A document has its owner and no column. A claimed task has the name of
 the person who claims it. Then the state of the item: `todo`, `active`,
 `blocked` or `done`. These are the columns of the Watching lane of the For me
 page. The line ends with the time of the last change.

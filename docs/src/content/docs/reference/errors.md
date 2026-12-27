@@ -199,9 +199,10 @@ what kind of gate refused:
 | Shape | Emitted by |
 |---|---|
 | `required_capability`, `board_id` (null = the item or the write has no board, and the caller needs the admin role) | a board capability check, or the [edit rule](../capabilities/#the-edit-rule). For the edit rule, the caller also did not create the item |
+| `required_capability: "write_docs"`, `board_id` (null), `team_id`, `owner` | a write of a document or an ADR by a person who is not a member of the owner team. `team_id` is null when the organization owns it, and only an organization admin writes it. See [The owner of a document or an ADR](../capabilities/#the-owner-of-a-document-or-an-adr) |
 | `required_capability`, `board_id`, `held: "file_backlog"` | an MCP move (`transition_item`, `move_item`) refused to the person who sent a request, while the request is in the entry column of its board. The message says that the item is a request, that the team of the board moves it, and that the caller can edit, link and archive it |
 | `required_role: "admin"` | tenant-wide configuration: templates and metadata definitions |
-| `relationship`, `required_capability`, `board_id`, `any_of` | an edge of any relationship type where the caller can edit neither end (the [link rule](../capabilities/#who-can-write-relationships)). `required_capability` and `board_id` are those of the source. `any_of` has one entry for each end: `end`, `required_capability`, `board_id`. For the create of a `blocks` edge, `required_capability` and `board_id` are those of the target, `any_of` has the target first, and each entry has `gives` (`edge` or `proposal`). For [the `supports` edge of a document](../capabilities/#the-supports-edge-of-a-document), the caller cannot edit the document: `any_of` has one entry, the target, and `required_capability` is `manage_documents` |
+| `relationship`, `required_capability`, `board_id`, `any_of` | an edge of any relationship type where the caller can edit neither end (the [link rule](../capabilities/#who-can-write-relationships)). `required_capability` and `board_id` are those of the source. `any_of` has one entry for each end: `end`, `required_capability`, `board_id`. For the create of a `blocks` edge, `required_capability` and `board_id` are those of the target, `any_of` has the target first, and each entry has `gives` (`edge` or `proposal`). For [the `supports` edge of a document](../capabilities/#the-supports-edge-of-a-document), the caller cannot edit the document: `any_of` has one entry, the target, and `required_capability` is `write_docs`. An end that is a document or an ADR has `team_id`, the owner team |
 | `required: "deployment_admin"` | the cross-tenant provisioning routes, which are not scoped to any organization |
 
 **`CONFLICT` is not only optimistic concurrency.** `details.current` is present
@@ -281,7 +282,7 @@ server refuses a value that is not an integer, with `VALIDATION`.
 | `NO_ENTRY_COLUMN` | 422 | The target board has no column to admit an arriving item | — |
 | `TEAM_HAS_DELIVERY_BOARD` | 422 | The team has a live delivery board. A team has only one delivery board | `team_id` and `board` (`id`, `name`, `slug`), the board that the team has |
 | `TEAM_HAS_ADR_BOARD` | 422 | The team has a live ADR board. A team has only one ADR board | `team_id` and `board` (`id`, `name`, `slug`), the board that the team has |
-| `BOARD_OWNS_DOCUMENTS` | 422 | The board is the owner of live documents. Name a different board for each document, or archive it. The delete of a team gives this code for a delivery board of the team | `board_id`, `item_count` and `items`: the short codes of the documents, **capped at 20** |
+| `TEAM_OWNS_DOCS` | 422 | The team owns live documents or live ADRs. Give each document to a different owner, or archive it. Then delete the team | `team_id`, `item_count` and `items`: the short codes, **capped at 20** |
 | `LAST_DELIVERY_BOARD` | 422 | The board is the only delivery board of a team. Delete the team to remove the team and its board together | `board_id` and `team` (`id`, `name`) |
 | `BOARD_TEAM_IS_FIXED` | 422 | The update of a board has a `team_id` that is not the team of the board. The team of a board does not change. Move the task to give work to a different team | `board_id` and `team_id`, the team that the board has |
 | `CODE_PREFIX_IS_FIXED` | 422 | The body of a route other than a create has the field `code_prefix`, for example the update of a board. The short-code prefix of a board does not change. To give an item a code with a different prefix, move it to a different board with a rename | `field`: `code_prefix`, and `allowed`: the fields of the body |
@@ -292,17 +293,18 @@ server refuses a value that is not an integer, with `VALIDATION`.
 |---|---|---|---|
 | `SAME_BOARD` | 422 | The move's target is the board the item is already on | — |
 | `NOT_DELIVERY_BOARD` | 422 | Cross-board moves are between delivery boards only. "Archive completed" (`POST /api/boards/{id}/archive-completed`) is for a delivery board only | — |
-| `RENAME_NOT_NEEDED` | 422 | A move with a rename to a board whose prefix the code has already, or a rename of a document whose owner board does not change. Nothing changes. Do the move with no rename | `field`: `rename`. For a prefix, also `short_code` and `code_prefix` |
+| `RENAME_NOT_NEEDED` | 422 | A move with a rename to a board whose prefix the code has already, or a rename of a document whose owner does not change. Nothing changes. Do the move with no rename | `field`: `rename`. For a prefix, also `short_code` and `code_prefix` |
 | `REQUEST_KEY_REUSED` | 409 | An MCP write with a `request_key`, or a REST write with an `Idempotency-Key` header, that an earlier, different request of the same caller used in the last 24 hours: a different tool or route, or different arguments. Nothing is written. Use a new key for a new request (KAIROS-A-0065). For a REST route, `first_tool` is the method and the route of the first request (`POST /api/tasks`) | `request_key`, `first_tool`, `first_call_at` |
 | `SECTIONS_NOT_PASSED` | 422 | MCP `create_item`, `update_item` and `edit_item` only (KAIROS-T-0730). The content of a document does not pass the typed sections of its template: a section is missing, a section has no text, or the text of a `plain` or an `ears` section breaks a rule. Nothing is written. Correct each section, and then send the write again. See [Typed sections on an MCP write](../mcp-tools/#typed-sections-on-an-mcp-write) | `field` (`content`), `sections`: each section that does not pass, with `heading`, `type`, `problem` (`missing`, `empty` or `violations`) and `violations` (each with `rule`, `text` and `fix`) |
-| `RESTORE_BLOCKED` | 422 | The item's board, column, owning team or repository has been removed, so it has nowhere to return to. For a document, the board is its owner board | `missing` — a list naming each thing that is gone |
-| `DICTIONARY_EXISTS` | **409** | The board `strategy` owns a live dictionary already. An organization has one dictionary (KAIROS-T-0733, KAIROS-A-0079). The server refuses a second one at a document create. A restore of an archived dictionary next to a live one is `RESTORE_BLOCKED`. Edit the dictionary of the organization, or archive it first | `board`: the slug of the board. `existing`: the code of its dictionary |
-| `DICTIONARY_NOT_ON_STRATEGY` | 422 | A dictionary on a board that is not the board `strategy`. An organization has one dictionary, on the board `strategy`, and a team has none (KAIROS-A-0079). The server refuses it at a document create and at a change of the owner board. A restore of an archived dictionary on a different board is `RESTORE_BLOCKED`. Put the dictionary on the board `strategy`, or add the terms to the dictionary of the organization | `field`: `board`. `board`: the slug of the board of the write. `dictionary_board`: `strategy` |
+| `RESTORE_BLOCKED` | 422 | The item's board, column, owning team or repository has been removed, so it has nowhere to return to. A document has no board: its owner team must be live | `missing` — a list naming each thing that is gone |
+| `DICTIONARY_EXISTS` | **409** | The organization owns a live dictionary already. An organization has one dictionary (KAIROS-T-0733, KAIROS-A-0079). The server refuses a second one at a document create and at a change of the owner. A restore of an archived dictionary next to a live one is `RESTORE_BLOCKED`. Edit the dictionary of the organization, or archive it first | `existing`: the code of the dictionary |
+| `DICTIONARY_OF_TEAM` | 422 | A dictionary with a team as its owner. Only the organization can own a dictionary. The server refuses it at a document create and at a change of the owner. A restore of an archived dictionary of a team is `RESTORE_BLOCKED`. Send `organization: true`, or add the terms to the dictionary of the organization | `field`: `team`. `team`: the slug of the team |
 
-Each document has an owner board. The server refuses a document create with
-no board. It also refuses a change of the owner board with no board. The
-refusal is `VALIDATION` with `details.field` = `board` (MCP: `board`, or
-`to_board` for `move_item`). See
+A document has one owner: a team or the organization. The server refuses a
+create and a change of the owner that name no owner or two owners. The refusal
+is `VALIDATION` with `details.field` = `team` (`to_team` for the MCP tool
+`move_item`). A document create with `board` is refused too, and the message
+says to send `team`. See
 [A document always has an owner](../capabilities/#a-document-always-has-an-owner).
 
 ### Relationships
@@ -402,10 +404,10 @@ The refusals a reader most often arrives here from:
   [Move work between boards](../../how-to/move-work-between-boards/)
 - `FORBIDDEN` or `VALIDATION` on a task that you create for a different team →
   [Send a request to a different team](../../how-to/move-work-between-boards/#when-a-request-is-refused)
-- `VALIDATION` with `details.field` = `board` on a document →
-  [A document always has an owner](../capabilities/#a-document-always-has-an-owner)
-- `BOARD_OWNS_DOCUMENTS` →
-  [The owner of a document](../capabilities/#the-owner-of-a-document)
+- `VALIDATION` with `details.field` = `team` or `board` on a document →
+  [The create of a document](../capabilities/#the-create-of-a-document)
+- `TEAM_OWNS_DOCS` →
+  [Wind down a team](../../how-to/wind-down-a-team/)
 - `FORGE_NOT_CONFIGURED`, `WEBHOOK_REJECTED` →
   [Connect a git forge](../../how-to/connect-a-git-forge/)
 - `SECRETS_NOT_CONFIGURED`, `CREDENTIAL_UNREADABLE` →

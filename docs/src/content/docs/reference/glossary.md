@@ -26,7 +26,7 @@ An entry has one of these actions:
 | Action | The change |
 |---|---|
 | `create` | A person made an item, a board, a team, a delivery stream, a team page, a membership, an API key or a SCIM token. |
-| `update` | A person changed a team, a delivery stream, the role of a member, or the profile of a user. A person changed the owner board of a document. |
+| `update` | A person changed a team, a delivery stream, the role of a member, or the profile of a user. A person changed the owner of a document. |
 | `delete` | A person deleted or archived one of them. |
 | `restore` | A person restored an archived item. |
 | `transition` | An item moved to a different column of its board. |
@@ -116,15 +116,16 @@ way.
 
 ## authorization board
 
-The board that the server reads to decide who can write an item. A principal
+The board that the server reads to decide who can write a strategy, an
+initiative or a task. A principal
 with `manage_<type>` on that board can edit the item.
 
 | Item | Authorization board |
 |---|---|
-| Strategy, initiative, task, ADR on a board | The board of the item |
-| Document | Its [owner board](#owner-board) |
+| Strategy, initiative, task | The board of the item |
+| Document, ADR | None. The [owner team](#owner-team) gives the right |
 
-An ADR that is on no board has no authorization board. See
+See
 [Capabilities](../capabilities/#how-a-board-is-resolved).
 
 ## board
@@ -168,8 +169,8 @@ Every board has a team. The rule has two forms.
 - An ADR board with no team is the ADR board of the organization. Its team is
   the list of the members of the board.
 
-Documents sit on no board at all. A document has an owner, and the owner is a
-board: see [owner board](#owner-board).
+Documents sit on no board at all. A document has an owner: a team or the
+organization. See [owner team](#owner-team).
 
 ## board policy
 
@@ -345,14 +346,13 @@ rows of a table with the columns Word, Part of speech and Meaning. A term can
 have more than one word, for example "production document". The case of the
 letters is not important.
 
-An organization has one dictionary, and the board `strategy` is its
-[owner board](#owner-board) (KAIROS-A-0079). A team has no dictionary of its
+An organization has one dictionary, and the organization owns it
+(KAIROS-A-0079, KAIROS-A-0094). Thus only an organization admin writes it. A team has no dictionary of its
 own. To add a term for a team, add it to the dictionary of the organization.
 
-The server refuses a dictionary on a different board with
-`DICTIONARY_NOT_ON_STRATEGY`. It does this at a create and at a change of
-the owner board. It refuses a second live dictionary on the board `strategy`
-with `DICTIONARY_EXISTS`.
+The server refuses a dictionary of a team with `DICTIONARY_OF_TEAM`. It does
+this at a create and at a change of the owner. It refuses a second live
+dictionary with `DICTIONARY_EXISTS`.
 
 `GET /api/org/dictionary` gives the terms of the dictionary (KAIROS-T-0734).
 Each member of the organization can read it. The web app uses it for each
@@ -373,13 +373,13 @@ A document can support a strategy, an initiative or a task, through a
 `supports` edge. That item is a parent of the document. A document can have
 more than one parent, and it can have none.
 
-Each document has an [owner board](#owner-board). The create of a document
-needs a board, and nobody can remove the owner board later. The code of a
-document has the prefix of its owner board.
+A team or the organization owns each document: see [owner team](#owner-team).
+The create of a document names the owner, and nobody can remove it later. The
+code of a document has the prefix of its owner.
 
 A document can [impact](#impacts) a repository. That link says what the
 document is about. See
-[The owner of a document](../capabilities/#the-owner-of-a-document).
+[The owner of a document or an ADR](../capabilities/#the-owner-of-a-document-or-an-adr).
 
 ## done column
 
@@ -405,13 +405,15 @@ The rule that decides who can edit an item. A principal can edit an item when
 one of these conditions is true:
 
 - The principal is the [creator](#creator) of the item.
-- The principal holds `manage_<type>` on the authorization board of the item.
+- The principal holds `manage_<type>` on the authorization board of a
+  strategy, an initiative or a task.
+- The principal is a member of the owner team of a document or an ADR.
 - The principal is an organization admin.
 
 An edit is a change of the title, the content, the metadata, the repository of
 a task, or the editorial lifecycle of a document. An `impacts` link of a
 document or of an ADR is an edit of that item. An archive and a restore are
-edits also. A move is not an edit. The change of the owner board of a
+edits also. A move is not an edit. The change of the owner of a
 document is a move. See [Capabilities](../capabilities/#the-edit-rule).
 
 ## entry column
@@ -599,28 +601,30 @@ with no owner stays there.
 An initiative starts in the entry column of its board (Discovery). Kairos
 refuses a create into a different column with `VALIDATION`. When the owner leaves the
 organization, the item has no owner. Do not confuse it with the
-[owner board](#owner-board) of a document, or with the [claim](#claim) of a
+[owner team](#owner-team) of a document, or with the [claim](#claim) of a
 task.
 
-## owner board
+## owner team
 
-The board that a document names as its owner. The owner board gives the right
-to edit the document: a principal with `manage_documents` on it can edit the
-document. It is the [authorization board](#authorization-board) of the
-document.
+The team that owns a document or an ADR (KAIROS-A-0094). Each member of the team
+can create, edit, archive and restore the documents and the ADRs of the team. An
+organization admin can write each one.
 
-Each live board can be an owner board. Its level can be `strategy`,
-`initiative`, `delivery` or `adr`.
+The organization can be the owner in place of a team. Then only an organization
+admin writes the document or the ADR.
 
-The document is not a card of its owner board. It has no column and no
-transition, and the board view does not show it.
+A document has one owner and no board. The create of a document names it: `team`
+or `organization: true`. The team of the ADR board owns an ADR.
 
-Each document has an owner board. The create of a document needs it, and a
-change of the owner board cannot remove it.
+The code of a document gets the prefix of the delivery board of the owner team.
+A document of the organization gets the prefix of the organization.
 
-The change of the owner board is a move. The principal needs
-`manage_documents` on the board that owns the document now and on the new
-board. See [Capabilities](../capabilities/#who-can-change-the-owner).
+The change of the owner of a document is a move. The principal must be a member
+of the owner team now and of the new one. See
+[Capabilities](../capabilities/#who-can-change-the-owner).
+
+A repository has an owner team too. That team gets no right on the documents
+that impact the repository.
 
 ## purge
 
@@ -945,8 +949,7 @@ A vision can be about a repository, a product or a capability. A team writes
 it from the template "Product Vision". The template has these sections: Purpose,
 Who It Is For, Current State, Future State, Principles, What It Is Not.
 
-Such a vision names the board of a team as its
-[owner board](#owner-board). It [impacts](#impacts) the repository that it is
+The team is the [owner team](#owner-team) of such a vision. It [impacts](#impacts) the repository that it is
 about. It is not the vision of the organization.
 
 The vision of the organization is a document from the template "Company

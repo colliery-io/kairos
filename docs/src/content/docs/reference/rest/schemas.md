@@ -88,7 +88,7 @@ An Architecture Decision Record, as returned by `/api/adrs`. Board placement is 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `archived_at` | `string`, nullable | no | When this work was put away, RFC 3339; absent while it is live. Archiving hides work from default listings and nothing more (KAIROS-A-0020) â anything serving an archived row marks it, so an auditor never mistakes it for live work. |
-| `board_id` | `string`, nullable | no | ADR board (UUID), if placed on one. |
+| `board_id` | `string`, nullable | no | ADR board (UUID), if placed on one. The board gives the column, and no right to write the ADR. |
 | `column_id` | `string`, nullable | no | Current column (UUID), if placed on a board. |
 | `content` | `string` | yes | Markdown content. |
 | `created_at` | `string` | yes | RFC 3339. |
@@ -99,6 +99,7 @@ An Architecture Decision Record, as returned by `/api/adrs`. Board placement is 
 | `impacts` | array of [`Impact`](#impact) | no | The repositories that the ADR impacts (COLLIERY-T-0269), by slug. An `impacts` link says what the ADR is about. It gives no right. |
 | `notes` | `array`, nullable | no | The notes of the item, in the order of their ids (KAIROS-T-0630). Present on the read of one item (`GET /api/{family}/{short_code}`), empty when the item has none. Absent from lists and from the answers of writes. A note is not part of `content`. |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-A-{NNNN}`). |
+| `team_id` | `string`, nullable | no | The owner team (UUID): the team of the board at the create. Null: the organization owns the ADR (KAIROS-A-0094). A member of the owner team can write the ADR. |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
 | `updated_by` | `string` | yes | Last editor user id (UUID). |
@@ -124,6 +125,7 @@ An ADR on a board or in a search (KAIROS-T-0602).
 | `notes_count` | `integer`, nullable | no | The number of the notes of the item (KAIROS-T-0649). Present on the board route; absent on a search hit. |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-A-{NNNN}`). |
 | `snippet` | `string`, nullable | no | About 200 characters of the content, near the first match of `q`. Only on a search hit. |
+| `team_id` | `string`, nullable | no | The owner team (UUID). Null: the organization (KAIROS-A-0094). |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
 | `updated_by` | `string`, nullable | no | Last editor user id (UUID). Only with `fields=full` on the board route. |
@@ -637,12 +639,13 @@ The server refuses a body with a field that is not in this table ([Errors](../..
 
 ## CreateDocumentRequest
 
-Body of `POST /api/documents`. A document has an owner board from its create (COLLIERY-T-0269), and `board` is required (COLLIERY-T-3109). The document names that board as its owner, and its code gets the prefix of that board. The caller needs `manage_documents` on that board. With `parent_short_code`, the document also supports that item: a strategy, an initiative, or a task. The server creates the `supports` edge. The parent gives no authority over the document. The server refuses a body with no `board`, or with a null or empty `board`: 422 `VALIDATION`, and `details.field` is `board`.
+Body of `POST /api/documents`. A document has one owner (KAIROS-A-0094): a team, or the organization. Send exactly one of `team` and `organization: true`. The code of the document gets the prefix of the delivery board of the team, or the prefix of the organization. A member of the team, or an organization admin, can create it. For the organization, only an admin can. With `parent_short_code`, the document also supports that item: a strategy, an initiative, or a task. The server creates the `supports` edge. The parent gives no authority over the document. The server refuses a body with no owner, or with the two: 422 `VALIDATION`, and `details.field` is `team`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `board` | `string` | yes | The owner board (slug or UUID), required: a live board of each level. The document is not a card of the board. An absent or null value reads as empty, so that the server gives the refusal that names `board`. |
+| `organization` | `boolean` | no | `true`: the organization owns the document. Send it, or `team`. |
 | `parent_short_code` | `string`, nullable | no | Short code of the workflow item this document supports (optional). |
+| `team` | `string`, nullable | no | The owner team (slug or UUID). Send it, or `organization: true`. |
 | `template_id` | `string`, nullable | no | Template to stamp content + metadata defaults from (UUID). |
 | `title` | `string` | yes |  |
 
@@ -1052,12 +1055,11 @@ A dispatch rule of a board. With the trigger `entered_column`, the rule fires wh
 
 ## Document
 
-A supporting document, as returned by `/api/documents`. Documents do not live on boards: a document is never a card, and it has no column. A document has an owner (COLLIERY-T-0269): the board that the document names (`board_id`). Each document has one (COLLIERY-T-3109). The `lifecycle` is an editorial label (KAIROS-T-0078), and never a board position.
+A supporting document, as returned by `/api/documents`. Documents do not live on boards: a document is never a card, and it has no column. A document has one owner: a team (`team_id`), or the organization (KAIROS-A-0094). The `lifecycle` is an editorial label (KAIROS-T-0078), and never a board position.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `archived_at` | `string`, nullable | no | When this work was put away, RFC 3339; absent while it is live. Archiving hides work from default listings and nothing more (KAIROS-A-0020) â anything serving an archived row marks it, so an auditor never mistakes it for live work. |
-| `board_id` | `string` | yes | The owner board (UUID): the board that the document names (COLLIERY-T-0269). It gives the right to edit the document, and the prefix of its code. Each document has one (COLLIERY-T-3109). |
 | `content` | `string` | yes | Markdown content. |
 | `created_at` | `string` | yes | RFC 3339. |
 | `created_by` | `string` | yes | Creator user id (UUID). |
@@ -1067,6 +1069,7 @@ A supporting document, as returned by `/api/documents`. Documents do not live on
 | `notes` | `array`, nullable | no | The notes of the item, in the order of their ids (KAIROS-T-0630). Present on the read of one item (`GET /api/{family}/{short_code}`), empty when the item has none. Absent from lists and from the answers of writes. A note is not part of `content`. |
 | `section_check` | [`SectionCheck`](#sectioncheck), nullable | no |  |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-D-{NNNN}`). |
+| `team_id` | `string`, nullable | no | The owner team (UUID). Null: the organization owns the document (KAIROS-A-0094). A member of the owner team can write the document. Only an organization admin can write a document of the organization. |
 | `template_id` | `string`, nullable | no | Template the document was stamped from (UUID), if any. |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
@@ -1080,13 +1083,13 @@ A document in a search (KAIROS-T-0602). A document is on no board column, so onl
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `archived_at` | `string`, nullable | no | When this work was put away, RFC 3339; absent while it is live (KAIROS-A-0020). |
-| `board_id` | `string` | yes | The owner board (UUID). |
 | `created_at` | `string` | yes | RFC 3339. |
 | `id` | `string` | yes | Entity id (UUID). |
 | `impacts` | array of [`Impact`](#impact) | no | The repositories that the document impacts (COLLIERY-T-0269). |
 | `lifecycle` | `string` | yes | Editorial lifecycle: `draft|review|published|archived`. |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-D-{NNNN}`). |
 | `snippet` | `string`, nullable | no | About 200 characters of the content, near the first match of `q`. |
+| `team_id` | `string`, nullable | no | The owner team (UUID). Null: the organization (KAIROS-A-0094). |
 | `template_id` | `string`, nullable | no | Template the document was stamped from (UUID), if any. |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
@@ -2208,7 +2211,7 @@ The read token of the organization for one forge host (KAIROS-T-0431). A read sh
 
 ## OrganizationDictionary
 
-`GET /api/org/dictionary` (KAIROS-T-0734, KAIROS-A-0079): the dictionary of the organization. An organization has one dictionary, on the board `strategy`; there are no team dictionaries.
+`GET /api/org/dictionary` (KAIROS-T-0734, KAIROS-A-0079): the dictionary of the organization. An organization has one dictionary, and the organization owns it; there are no team dictionaries.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -2246,8 +2249,10 @@ Body of `POST /api/{entity_type}/{short_code}/notes/{note_id}/promote` (KAIROS-T
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `board` | `string` | yes | The board that gets the new item (slug or UUID). An ADR board for an ADR; the owner board for a document. |
+| `board` | `string`, nullable | no | For an ADR only, and required there: the ADR board that gets it (slug or UUID). |
 | `kind` | `string` | yes | `adr` or `document`. |
+| `organization` | `boolean` | no | For a document only. `true`: the organization owns the document. |
+| `team` | `string`, nullable | no | For a document only: the owner team (slug or UUID). Send it, or `organization: true`. |
 | `title` | `string`, nullable | no | The title of the new item. Default: the first line of the note. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
@@ -2631,9 +2636,9 @@ The `filter` capability. Fields are AND with each other; array values are OR wit
 | `metadata` | `object`, nullable | no | Metadata conditions keyed by definition slug; string values support trailing-`*` globs (e.g. `"component": "auth*"`). All entries must match (AND). |
 | `metadata_missing` | `array`, nullable | no | Only items with NO value for each of these metadata definitions, by slug (KAIROS-T-0368): "bugs without a priority" is `["priority"]`. An unknown slug is refused. |
 | `owned_by` | `string`, nullable | no | Only the strategies and the initiatives that this person owns (KAIROS-T-0488): a user id, an email, a user name, or `me`. Other entity types are excluded. An unknown person is refused. |
-| `repository` | `string`, nullable | no | Restrict to the items of this repository (slug or UUID of a live repository — KAIROS-T-0115 made every repository reference on the wire the same shape; the old name `repository_id` is refused, COLLIERY-T-0259). The items of a repository are the tasks that link to it, and the documents and the ADRs that impact it (COLLIERY-T-0269). Strategies and initiatives are excluded. With `team_id`, `task_type` or `work_class`, only tasks match. |
+| `repository` | `string`, nullable | no | Restrict to the items of this repository (slug or UUID of a live repository — KAIROS-T-0115 made every repository reference on the wire the same shape; the old name `repository_id` is refused, COLLIERY-T-0259). The items of a repository are the tasks that link to it, and the documents and the ADRs that impact it (COLLIERY-T-0269). Strategies and initiatives are excluded. With `task_type` or `work_class`, only tasks match. |
 | `task_type` | `array`, nullable | no | Restrict to tasks of these types (`task|bug|tech_debt|support|spike`; excludes non-task entities). |
-| `team` | `string`, nullable | no | Restrict to tasks of this team, by slug or UUID (KAIROS-T-0368; a task-level attribute, other entity types are excluded). Not with `team_id`. |
+| `team` | `string`, nullable | no | Restrict to the tasks of this team, and the documents and the ADRs that it owns (KAIROS-T-0893), by slug or UUID (KAIROS-T-0368). Strategies and initiatives are excluded. Not with `team_id`. |
 | `team_id` | `string`, nullable | no | The old name of `team` (KAIROS-T-0696): a UUID only. Kairos still accepts it; send `team`. Not with `team`. |
 | `updated_after` | `string`, nullable | no | Only items last changed strictly after this instant (RFC 3339, `updated_at`; KAIROS-T-0368). |
 | `updated_before` | `string`, nullable | no | Only items last changed strictly before this instant (RFC 3339, `updated_at`; KAIROS-T-0368). "Untouched for 90 days" is now minus 90 days. |
@@ -2843,14 +2848,15 @@ Body of `PUT /api/initiatives/{short_code}/complexity`: set the complexity of an
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
-## SetDocumentBoardRequest
+## SetDocumentOwnerRequest
 
-Body of `PATCH /api/documents/{short_code}/board` (COLLIERY-T-0269): change the owner board of a document. `board` is required. Its value is the slug or the id of a live board. Each document has an owner board (COLLIERY-T-3109), and you cannot remove it. The server refuses an absent, null or empty `board`: 422 `VALIDATION`, and `details.field` is `board`. The board that the document has changes nothing: the response is 200, and the server writes nothing.
+Body of `PATCH /api/documents/{short_code}/owner` (KAIROS-T-0893): change the owner of a document. Send exactly one of `team` and `organization: true`: a document always has one owner (KAIROS-A-0094). The server refuses none, or the two: 422 `VALIDATION`, and `details.field` is `team`. The owner that the document has changes nothing: the response is 200, and the server writes nothing.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `board` | `string` | yes | The new owner board (slug or UUID). An absent or null value reads as empty, so that the server gives the refusal that names `board`. |
-| `rename` | `boolean` | no | COLLIERY-T-3101 (default `false`): the document also gets the next code of its new owner board. Kairos retires the old code and changes the references to it one time. A rename needs a new board. |
+| `organization` | `boolean` | no | `true`: the organization becomes the owner. Send it, or `team`. |
+| `rename` | `boolean` | no | COLLIERY-T-3101 (default `false`): the document also gets the next code of its new owner. Kairos retires the old code and changes the references to it one time. A rename needs a new owner with a different code prefix. |
+| `team` | `string`, nullable | no | The new owner team (slug or UUID). Send it, or `organization: true`. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
@@ -3324,7 +3330,7 @@ One row of the version list of a page (KAIROS-T-0439, KAIROS-T-0629): `GET /api/
 
 ## TeamTreeItem
 
-One document or ADR in the tree of a team (KAIROS-T-0437): `GET /api/teams/{id}/tree-items`. Each document and ADR whose owner board is a board of the team. The board owns it; this is where it sits in the tree.
+One document or ADR in the tree of a team (KAIROS-T-0437): `GET /api/teams/{id}/tree-items`. Each live document and ADR that the team owns (KAIROS-A-0094).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -3764,11 +3770,12 @@ One watch of the caller, in `GET /api/me/watches`.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `archived` | `boolean` | yes | `true` when the item is archived. |
-| `board` | `string`, nullable | no | The name of the board of the item; for a document, its owner board (KAIROS-T-0763). |
+| `board` | `string`, nullable | no | The name of the board of the item (KAIROS-T-0763). A document has no board. |
 | `claim` | `string`, nullable | no | The person who claims the task: the display name, else the email. |
 | `column` | `string`, nullable | no | The name of the column of the item. A document has no column. |
 | `created_at` | `string` | yes | When the caller started the watch (RFC 3339). |
 | `entity_type` | `string` | yes | `strategy|initiative|task|document|adr`. |
+| `owner` | `string`, nullable | no | For a document: the name of its owner team, or `Organization` (KAIROS-A-0094). |
 | `short_code` | `string` | yes | The code of the item now. |
 | `state` | `string` | no | The state of the item: `todo`, `active`, `blocked` or `done` (the column of the Watching lane of the "for me" page). Active and Blocked follow the rule of `GET /api/me/work`; done is a done column; a document is `todo`. |
 | `title` | `string` | yes | The title of the item now. |

@@ -39,12 +39,37 @@ use kairos_db::models::{
     NewOrganizationMember, NewTask, NewTeam, NewUser, OrgRole, TaskType, TeamType, User, WorkClass,
 };
 use kairos_db::{provision_tenant, run_public_migrations, schema};
-use kairos_server::api::{
-    require_edge_remove, require_edge_write, require_item_archive, require_item_edit,
-};
+use kairos_server::api::{self, atomically, require_edge_remove, require_edge_write};
 use kairos_server::error::ApiError;
 
 const SCRATCH_DB: &str = "kairos_edit_refusals_t0625_test";
+
+/// The edit rule in a transaction, as each write asks it: it locks the row of
+/// a document or an ADR (KAIROS-T-0893).
+fn require_item_edit(
+    conn: &mut PgConnection,
+    role: OrgRole,
+    user: Uuid,
+    item: Uuid,
+    item_type: ItemType,
+) -> Result<(), ApiError> {
+    atomically(conn, |conn| {
+        api::require_item_edit(conn, role, user, item, item_type)
+    })
+}
+
+/// [`require_item_edit`] for an archive.
+fn require_item_archive(
+    conn: &mut PgConnection,
+    role: OrgRole,
+    user: Uuid,
+    item: Uuid,
+    item_type: ItemType,
+) -> Result<(), ApiError> {
+    atomically(conn, |conn| {
+        api::require_item_archive(conn, role, user, item, item_type)
+    })
+}
 
 fn insert_user(conn: &mut PgConnection, name: &str) -> Uuid {
     diesel::insert_into(schema::users::table)

@@ -8,6 +8,8 @@
 //!   0.3 s on 50 KB, so no key reads the text). [`Writer::pull`] reads the
 //!   text now: before a save, before the page replaces the text, and before
 //!   the editor goes away.
+//!   A read can fail. Then `content` is older than what the person sees:
+//!   `unread` is true, and the page saves and replaces nothing.
 //! - When the page puts another text in `content`, the editor shows it.
 //!
 //! `unsure` says that `content` can have a change that the person did not
@@ -87,10 +89,13 @@ pub(super) struct Writer {
     unsure: RwSignal<bool>,
     /// Why the Write mode did not open.
     failed: RwSignal<Option<String>>,
+    /// The editor has a text that the page could not read.
+    unread: RwSignal<bool>,
     mounted: StoredValue<Option<Mounted>, LocalStorage>,
     /// The text that the editor and the page agreed on last. When `content`
-    /// is another text, the page replaced it.
-    agreed: StoredValue<String>,
+    /// is another text, the page replaced it. `None`: the person gave the
+    /// text of the editor up.
+    agreed: StoredValue<Option<String>>,
     /// Whether the text that the editor got was unsure.
     base_unsure: StoredValue<bool>,
 }
@@ -100,52 +105,83 @@ impl Writer {
         content: RwSignal<String>,
         unsure: RwSignal<bool>,
         failed: RwSignal<Option<String>>,
+        unread: RwSignal<bool>,
     ) -> Self {
         Self {
             content,
             unsure,
             failed,
+            unread,
             mounted: StoredValue::new_local(None),
-            agreed: StoredValue::new(String::new()),
+            agreed: StoredValue::new(None),
             base_unsure: StoredValue::new(false),
         }
     }
 
-    /// Read the text of the editor into `content` now. It does nothing with
-    /// no editor, and when the page replaced the text a moment ago.
-    pub(super) fn pull(self) {
-        let current = self
-            .content
-            .try_with_untracked(|content| self.agreed.try_with_value(|agreed| agreed == content));
-        if current.flatten() != Some(true) {
-            return;
-        }
-        let reading = self.mounted.try_with_value(|mounted| {
-            let result = mounted.as_ref()?.handle.get().ok()?;
-            reading_of(&result)
+    /// Whether `content` is the last text that the editor gave or got.
+    fn agrees(self) -> bool {
+        let agrees = self.content.try_with_untracked(|content| {
+            self.agreed
+                .try_with_value(|agreed| agreed.as_ref() == Some(content))
         });
-        if let Some(reading) = reading.flatten() {
-            self.take(reading);
+        agrees.flatten() == Some(true)
+    }
+
+    /// Read the text of the editor into `content` now, and say whether
+    /// `content` is the text of the person. It is with no editor, and when
+    /// the page replaced the text a moment ago. After a failed read it is
+    /// not: do not save it, and do not put it in the editor.
+    #[must_use]
+    pub(super) fn pull(self) -> bool {
+        if !self.agrees() {
+            return true;
+        }
+        let result = self
+            .mounted
+            .try_with_value(|mounted| mounted.as_ref().map(|m| m.handle.get()));
+        match result.flatten() {
+            None => true,
+            Some(result) => self.take(result.ok().as_ref().and_then(reading_of)),
         }
     }
 
-    fn take(self, reading: Reading) {
+    /// The person gives the text of the editor up: the page puts another
+    /// text in `content` next, and the editor shows it.
+    pub(super) fn give_up(self) {
+        let _ = self.agreed.try_set_value(None);
+        let _ = self.unread.try_set(false);
+    }
+
+    /// Take what the editor gave. `None`: it gave no text.
+    fn take(self, reading: Option<Reading>) -> bool {
+        if self.unread.try_get_untracked() != Some(reading.is_none()) {
+            let _ = self.unread.try_set(reading.is_none());
+        }
+        let Some(reading) = reading else {
+            return false;
+        };
         let unsure = !reading.sure || self.base_unsure.try_get_value() == Some(true);
         if self.unsure.try_get_untracked() != Some(unsure) {
             let _ = self.unsure.try_set(unsure);
         }
-        let same = self.agreed.try_with_value(|agreed| *agreed == reading.text);
+        let same = self
+            .agreed
+            .try_with_value(|agreed| agreed.as_ref() == Some(&reading.text));
         if same == Some(false) {
-            let _ = self.agreed.try_set_value(reading.text.clone());
+            let _ = self.agreed.try_set_value(Some(reading.text.clone()));
             let _ = self.content.try_set(reading.text);
         }
+        true
     }
 
     /// Kairos stored `text`: the next edit is compared with it. The cursor
-    /// and the undo steps stay. When the person typed during the save, the
-    /// editor keeps its base, and its text stays.
+    /// and the undo steps stay. When the person typed during the save, or the
+    /// read fails, the editor keeps its base, and its text stays. When the
+    /// editor cannot take the text, `content` has it for the Markdown mode.
     pub(super) fn saved(self, text: &str) {
-        self.pull();
+        if !self.pull() {
+            return;
+        }
         if self.content.try_with_untracked(|content| content == text) != Some(true) {
             return;
         }
@@ -160,7 +196,7 @@ impl Writer {
             .try_with_value(|mounted| mounted.as_ref().map(|m| m.handle.set(text).is_ok()));
         match shown.flatten() {
             Some(true) => {
-                let _ = self.agreed.try_set_value(text.to_string());
+                let _ = self.agreed.try_set_value(Some(text.to_string()));
                 let unsure = self.unsure.try_get_untracked().unwrap_or(false);
                 let _ = self.base_unsure.try_set_value(unsure);
             }
@@ -192,6 +228,7 @@ fn options_of(markdown: &str, on_change: &Closure<dyn FnMut(JsValue)>) -> JsValu
 pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView {
     // Each switch to the Write mode is one more try.
     writer.failed.set(None);
+    writer.unread.set(false);
     let host = NodeRef::<leptos::html::Div>::new();
     let ready = RwSignal::new(false);
     let alive = Rc::new(Cell::new(true));
@@ -217,14 +254,8 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
                     let alive = alive.clone();
                     Closure::<dyn FnMut(JsValue)>::new(move |result: JsValue| {
                         // A text that the page replaced a moment ago wins.
-                        let agree = writer.content.try_with_untracked(|content| {
-                            writer.agreed.try_with_value(|agreed| agreed == content)
-                        });
-                        if !alive.get() || agree.flatten() != Some(true) {
-                            return;
-                        }
-                        if let Some(reading) = reading_of(&result) {
-                            writer.take(reading);
+                        if alive.get() && writer.agrees() {
+                            writer.take(reading_of(&result));
                         }
                     })
                 };
@@ -243,7 +274,7 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
                     destroy(mounted);
                     return;
                 }
-                let _ = writer.agreed.try_set_value(text);
+                let _ = writer.agreed.try_set_value(Some(text));
                 let _ = writer.base_unsure.try_set_value(base_unsure);
                 let _ = writer.mounted.try_set_value(Some(mounted));
                 let _ = ready.try_set(true);
@@ -262,17 +293,18 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
     // The page put another text in `content`: Discard, a new version of the
     // server, a way out of the conflict.
     Effect::new(move |_| {
-        let replaced = writer
-            .content
-            .with(|content| writer.agreed.with_value(|agreed| agreed != content));
-        if ready.get() && replaced {
+        writer.content.track();
+        if ready.get() && !writer.agrees() {
             writer.show(&writer.content.get_untracked());
         }
     });
     // `on_cleanup` asks for `Send`; the page has one thread.
     let alive = StoredValue::new_local(alive);
     on_cleanup(move || {
-        writer.pull();
+        // A failed read has no way back here: the draft of the last good read
+        // stays, and the ways out that the page controls asked before.
+        let _ = writer.pull();
+        let _ = writer.unread.try_set(false);
         alive.with_value(|alive| alive.set(false));
         if let Some(mounted) = writer.mounted.try_update_value(Option::take).flatten() {
             destroy(mounted);

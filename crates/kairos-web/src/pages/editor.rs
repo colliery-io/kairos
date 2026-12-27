@@ -80,6 +80,10 @@ pub type Uploader = Rc<dyn Fn(web_sys::File) -> UploadFuture>;
 const IMAGE_HINT: &str =
     "Paste or drop an image to add it: png, jpeg, gif or webp, 512 KB at most.";
 
+/// What the editor says after a read of the Write mode that failed.
+const UNREAD: &str = "Kairos could not read the text of the editor. Copy your text from the \
+                      editor before you close it.";
+
 /// What the Write mode says after a paste or a drop of a file.
 const IMAGE_IN_WRITE: &str =
     "Images work in the Markdown mode. Select Markdown, then add the image again.";
@@ -600,7 +604,10 @@ pub fn MarkdownEditor(
     let accepted = StoredValue::new(None::<String>);
     // Why the Write mode did not open.
     let write_failed = RwSignal::new(None::<String>);
-    let writer = Writer::new(content, unsure, write_failed);
+    // The Write mode has a text that Kairos could not read, so `content` is
+    // older than what the person sees.
+    let unread = RwSignal::new(false);
+    let writer = Writer::new(content, unsure, write_failed, unread);
     // The next change of the mode is not a choice of the person.
     let mode_not_chosen = StoredValue::new(false);
     let markdown_for_now = move || {
@@ -624,6 +631,27 @@ pub fn MarkdownEditor(
             }
         }
         now
+    });
+    // The control of the mode. A click does not leave the Write mode with a
+    // text that Kairos cannot read: the switch would drop it.
+    let choice = RwSignal::new(mode.get_untracked());
+    Effect::new(move |_| {
+        let now = mode.get();
+        if choice.with_untracked(|choice| *choice != now) {
+            choice.set(now);
+        }
+    });
+    Effect::new(move |_| {
+        let chosen = choice.get();
+        let now = mode.get_untracked();
+        if chosen == now {
+            return;
+        }
+        if writer.pull() {
+            mode.set(chosen);
+        } else {
+            choice.set(now);
+        }
     });
     let shown =
         Memo::new(move |_| mode.with(|mode| shown_of(read_only.get(), editing.get(), mode)));
@@ -660,9 +688,9 @@ pub fn MarkdownEditor(
     // does not fire this event; the stored draft covers a navigation.
     let unload_guard = window_event_listener(leptos::ev::beforeunload, move |event| {
         // The last keys in the Write mode are not in the draft yet.
-        writer.pull();
+        let read = writer.pull();
         store_draft_now.run(());
-        if dirty_untracked() && !read_only.get_untracked() {
+        if (dirty_untracked() || !read) && !read_only.get_untracked() {
             event.prevent_default();
             event.set_return_value("");
         }
@@ -670,7 +698,7 @@ pub fn MarkdownEditor(
     on_cleanup(move || unload_guard.remove());
     // Discard the restored draft: back to the last known server copy.
     let discard = Callback::new(move |_| {
-        writer.pull();
+        writer.give_up();
         unsure.set(false);
         let copy = known.get_value();
         title.set(copy.title.clone());
@@ -697,14 +725,10 @@ pub fn MarkdownEditor(
     if let Some(server) = server {
         Effect::new(move |_| {
             let incoming = server.get();
-            untrack(move || writer.pull());
+            // A text that Kairos cannot read is a change of the person.
+            let dirty_now = !untrack(move || writer.pull()) || dirty_untracked();
             let change = known.with_value(|known| {
-                server_change(
-                    known,
-                    &incoming,
-                    base_version.get_untracked(),
-                    dirty_untracked(),
-                )
+                server_change(known, &incoming, base_version.get_untracked(), dirty_now)
             });
             match change {
                 ServerChange::Ignore => return,
@@ -732,7 +756,10 @@ pub fn MarkdownEditor(
         if saving.get_untracked() {
             return;
         }
-        writer.pull();
+        if !writer.pull() {
+            // The text of `content` is old: the page says so (`UNREAD`).
+            return;
+        }
         // KAIROS-T-0904: no text that Kairos is not sure of is saved before
         // the person accepts its changes. Each save goes through here.
         let not_accepted =
@@ -777,11 +804,17 @@ pub fn MarkdownEditor(
                     // The editor stays open after a save (KAIROS-T-0618,
                     // and Dylan on 2026-12-25): Cancel goes back to the
                     // content.
-                    on_saved.run(new_version);
+                    // A page with no `server` closes the editor after a
+                    // save. Text that came during the save keeps it open.
+                    let all_saved = !unread.get_untracked() && !dirty_untracked();
+                    if server.is_some() || all_saved {
+                        on_saved.run(new_version);
+                    }
                 }
                 Err(SaveError::Conflict(current)) => {
-                    // The dialog shows the text as it is now.
-                    writer.pull();
+                    // The dialog shows the text as it is now, or says that
+                    // Kairos cannot read it.
+                    let _ = writer.pull();
                     conflict.set(Some(current));
                 }
                 Err(SaveError::Api(e)) => {
@@ -793,8 +826,7 @@ pub fn MarkdownEditor(
     let save = move |_| {
         // An edit and its undo: the text is the stored one, so there is
         // nothing to save (KAIROS-T-0904).
-        writer.pull();
-        if dirty_untracked() {
+        if writer.pull() && dirty_untracked() {
             save_as(base_version.get_untracked());
         }
     };
@@ -810,7 +842,9 @@ pub fn MarkdownEditor(
     });
     let review_as_markdown = Callback::new(move |_| {
         review.set(None);
-        markdown_for_now();
+        if writer.pull() {
+            markdown_for_now();
+        }
     });
 
     // The merge dialog is open while there is a conflict. Its three ways
@@ -824,7 +858,7 @@ pub fn MarkdownEditor(
     });
     let take_theirs = Callback::new(move |_| {
         if let Some(s) = conflict.get_untracked() {
-            writer.pull();
+            writer.give_up();
             unsure.set(false);
             title.set(s.title.clone());
             content.set(s.content.clone());
@@ -856,6 +890,9 @@ pub fn MarkdownEditor(
         })
     });
     let append_mine = Callback::new(move |_| {
+        if !writer.pull() {
+            return;
+        }
         let (Some(server), Some((new_title, new_content))) =
             (conflict.get_untracked(), appended_draft.get_untracked())
         else {
@@ -1098,7 +1135,7 @@ pub fn MarkdownEditor(
                 {move || (!read_only.get()).then(|| view! {
                     <SegmentedControl
                         options=vec![WRITE.to_string(), MARKDOWN.to_string(), PREVIEW.to_string()]
-                        value=mode
+                        value=choice
                     />
                 })}
                 <Group gap="sm">
@@ -1110,7 +1147,9 @@ pub fn MarkdownEditor(
                         }}
                     </Pill>
                     <Button
-                        disabled=move || read_only.get() || !dirty() || uploading.get() != 0
+                        disabled=move || {
+                            read_only.get() || !(dirty() || unread.get()) || uploading.get() != 0
+                        }
                         loading=saving
                         loading_label="Saving…"
                         on_click=Callback::new(save)
@@ -1164,6 +1203,14 @@ pub fn MarkdownEditor(
                 <Alert title="Save failed" color=token::BAD>
                     <Text size="sm" dimmed=true>{message}</Text>
                 </Alert>
+            })}
+
+            {move || (unread.get() && shown.get() == Shown::Write).then(|| view! {
+                <div data-testid="editor-unread" role="alert">
+                    <Alert title="Kairos cannot save this text" color=token::BAD>
+                        <Text size="sm" dimmed=true>{UNREAD}</Text>
+                    </Alert>
+                </div>
             })}
 
             {move || write_failed.get().filter(|_| shown.get() == Shown::Markdown).map(|message| view! {
@@ -1406,6 +1453,9 @@ pub fn MarkdownEditor(
                         <Text size="xs" dimmed=true>
                             "A line with a minus sign is only on the server. A line with a plus sign is only in your edit."
                         </Text>
+                        {move || unread.get().then(|| view! {
+                            <Text size="sm" bright=true>{UNREAD}</Text>
+                        })}
                         {nothing_to_append.then(|| view! {
                             <Text size="xs" dimmed=true>
                                 "Your edit adds no line, so there is nothing to append."

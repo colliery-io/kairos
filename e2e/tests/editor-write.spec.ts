@@ -17,6 +17,9 @@
 //   7. the script does not load, or the editor cannot open: the Markdown
 //      mode opens, and the text can be saved
 //   8. the person leaves while the editor opens: no error
+//   9. Kairos cannot read the text of the editor: it says so, saves nothing
+//      and replaces nothing; the person can still give the text up
+//  10. the editor cannot show the saved text: the Markdown mode has it
 
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
@@ -467,4 +470,200 @@ test('a person who leaves while the editor opens gets no error', async ({ page }
   await page.getByRole('link', { name: 'All teams', exact: true }).click();
   // Each editor that opened is closed.
   await expect.poll(() => page.evaluate(() => (window as any).mounts)).toEqual({ open: 2, closed: 2 });
+});
+
+/**
+ * Put a wrapper around the next editor. `fault.get` and `fault.set` make it
+ * fail as a fault in the editor does: a read throws, and an edit gives a
+ * result with no text.
+ */
+async function openWithFaults(page: Page): Promise<void> {
+  await page.goto(`/items/${code}`);
+  await page.waitForFunction(() => !!(window as any).kairosLoadEditor);
+  await page.evaluate(async () => {
+    const w = window as any;
+    await w.kairosLoadEditor();
+    const editor = w.KairosEditor;
+    const fault = (w.fault = { get: false, set: false });
+    w.KairosEditor = {
+      ...editor,
+      mount: async (element: Element, options: any) => {
+        const handle = await editor.mount(element, {
+          ...options,
+          onChange: (result: unknown) => options.onChange(fault.get ? {} : result),
+        });
+        return {
+          ...handle,
+          get: () => {
+            if (fault.get) throw new Error('no read');
+            return handle.get();
+          },
+          set: (text: string) => {
+            if (fault.set) throw new Error('no set');
+            handle.set(text);
+          },
+        };
+      },
+    };
+  });
+  await editItem(page);
+  await expect(writeArea(page)).toBeVisible();
+}
+
+const fail = (page: Page, faults: { get?: boolean; set?: boolean }) =>
+  page.evaluate((faults) => void Object.assign((window as any).fault, faults), faults);
+const unread = (page: Page) => page.getByTestId('editor-unread');
+
+test('a text that Kairos cannot read is not saved, replaced or dropped', async ({ page }) => {
+  await store('Intro.\n');
+  await openWithFaults(page);
+  const drafts = () =>
+    page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith('kairos-draft:')).map((key) => JSON.parse(sessionStorage[key]).content));
+  const keepsTyping = async (text: string) => {
+    await expect(unread(page)).toContainText('Kairos could not read the text of the editor.');
+    await expect(writeArea(page)).toHaveText(text);
+    expect(patches).toEqual([]);
+  };
+
+  await test.step('a first edit that Kairos cannot read: Save works as a button, and saves nothing', async () => {
+    await fail(page, { get: true });
+    await cursorAfter(page, 'Intro.');
+    await page.keyboard.type(' Lost?');
+    await keepsTyping('Intro. Lost?');
+    await expect(saveButton(page)).toBeEnabled();
+    await saveButton(page).click();
+    await keepsTyping('Intro. Lost?');
+  });
+
+  await test.step('the draft of the last good read stays', async () => {
+    await fail(page, { get: false });
+    await page.keyboard.type('!');
+    await cursorAfter(page, 'Lost?');
+    await page.keyboard.type(' Good.');
+    await expect(unread(page)).toHaveCount(0);
+    await expect.poll(drafts).toEqual([expect.stringContaining('Good.')]);
+    await fail(page, { get: true });
+    await page.keyboard.type(' Bad.');
+    await expect(unread(page)).toBeVisible();
+    await saveButton(page).click();
+    expect(await drafts()).toEqual([expect.stringMatching(/Good\.\n$/)]);
+  });
+
+  const typed = (await writeArea(page).innerText()).trim();
+  await test.step('the control does not leave the Write mode', async () => {
+    for (const name of ['Markdown', 'Preview']) {
+      await page.locator('.kairos-editor .cl-segmented').getByRole('button', { name, exact: true }).click();
+      await keepsTyping(typed);
+      await expect(
+        page.locator('.kairos-editor .cl-segmented').getByRole('button', { name: 'Write', exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    }
+  });
+
+  await test.step('a new version from the server does not take the place of the text', async () => {
+    await store('Theirs.\n');
+    const banner = page.getByTestId('item-changed-banner');
+    await banner.getByRole('button', { name: 'Reload' }).click();
+    await expect(banner).toHaveCount(0);
+    await keepsTyping(typed);
+  });
+
+  await test.step('Cancel gives the text up', async () => {
+    await page.getByTestId('content-cancel').getByRole('button').click();
+    await expect(page.locator('.kairos-editor .kairos-markdown')).toHaveText('Theirs.');
+    expect(await drafts()).toEqual([]);
+    expect(patches).toEqual([]);
+  });
+});
+
+test('a clean page with a text that Kairos cannot read', async ({ page }) => {
+  await store('Intro.\n');
+  await openWithFaults(page);
+  await fail(page, { get: true });
+  await cursorAfter(page, 'Intro.');
+  await page.keyboard.type(' Mine.');
+  await expect(unread(page)).toBeVisible();
+
+  await test.step('a new version does not replace it, also when nothing else is dirty', async () => {
+    await store('Theirs.\n');
+    await page.getByTestId('item-changed-banner').getByRole('button', { name: 'Reload' }).click();
+    await expect(page.getByTestId('item-changed-banner')).toHaveCount(0);
+    await expect(writeArea(page)).toHaveText('Intro. Mine.');
+  });
+
+  await test.step('a reload asks first', async () => {
+    const asked = page.waitForEvent('dialog');
+    const reload = page.reload().catch(() => {});
+    const dialog = await asked;
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+    await reload;
+    await expect(writeArea(page)).toHaveText('Intro. Mine.');
+    expect(patches).toEqual([]);
+  });
+});
+
+test('the conflict dialog does not go on with an old text', async ({ page }) => {
+  await store('Intro.\n');
+  await openWithFaults(page);
+  await cursorAfter(page, 'Intro.');
+  await page.keyboard.type(' Mine.');
+  await store('Theirs.\n');
+  await saveButton(page).click();
+  await expect(dialog(page).getByText('Edit conflict')).toBeVisible();
+  await fail(page, { get: true });
+  for (const name of ['Keep mine (overwrite)', 'Append my change after theirs']) {
+    await dialog(page).getByRole('button', { name }).click();
+    await expect(dialog(page)).toContainText('Kairos could not read the text of the editor.');
+    await expect(writeArea(page)).toHaveText('Intro. Mine.');
+  }
+  expect(patches).toHaveLength(1);
+  expect((await stored()).content).toBe('Theirs.\n');
+  await dialog(page).getByRole('button', { name: 'Take theirs' }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(writeArea(page)).toHaveText('Theirs.');
+  await expect(unread(page)).toHaveCount(0);
+  await expect(saveButton(page)).toBeDisabled();
+});
+
+test('a fault during a save keeps the typing after it', async ({ page }) => {
+  await store('Intro.\n');
+  await openWithFaults(page);
+  let go = () => {};
+  const hold = async () => {
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    await page.route(`**/api/tasks/${code}`, async (route) => {
+      if (route.request().method() === 'PATCH') await wait;
+      await route.continue();
+    });
+  };
+
+  await test.step('the read after the save fails: the typing stays in the editor', async () => {
+    await hold();
+    await cursorAfter(page, 'Intro.');
+    await page.keyboard.type(' One.');
+    await saveButton(page).click();
+    await expect.poll(() => patches.length).toBe(1);
+    await cursorAfter(page, 'One.');
+    await fail(page, { get: true });
+    await page.keyboard.type(' Two.');
+    go();
+    await expect(page.locator('.cl-toast', { hasText: 'Saved' })).toBeVisible();
+    expect((await stored()).content).toBe('Intro. One.\n');
+    await expect(unread(page)).toBeVisible();
+    await expect(writeArea(page)).toHaveText('Intro. One. Two.');
+    await page.unroute(`**/api/tasks/${code}`);
+  });
+
+  await test.step('the editor reads again, and cannot show the saved text', async () => {
+    await fail(page, { get: false, set: true });
+    await save(page);
+    expect((await stored()).content).toBe('Intro. One. Two.\n');
+    await expect(page.getByTestId('editor-write-failed')).toBeVisible();
+    await expect(markdownArea(page)).toHaveValue('Intro. One. Two.\n');
+    await expect(saveButton(page)).toBeDisabled();
+    await markdownArea(page).fill('Intro. One. Two. Three.\n');
+    await save(page);
+    expect((await stored()).content).toBe('Intro. One. Two. Three.\n');
+  });
 });

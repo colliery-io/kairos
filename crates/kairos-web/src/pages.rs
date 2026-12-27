@@ -91,7 +91,7 @@ pub fn LoginPage() -> impl IntoView {
                                 {(sso && local).then(|| view! {
                                     <Text size="xs" dimmed=true>"or"</Text>
                                 })}
-                                {local.then(|| view! { <PasswordForm/> })}
+                                {local.then(|| view! { <PasswordForm main=!sso/> })}
                                 {(!sso && !local).then(|| view! {
                                     <Text size="sm" dimmed=true>
                                         "This deployment has no way to sign in configured. \
@@ -153,7 +153,11 @@ fn ProviderButton() -> impl IntoView {
 /// `<form>`, so that Enter submits and a password manager recognises it.
 /// Each label points to its control, so `getByLabel` finds the fields.
 #[component]
-fn PasswordForm() -> impl IntoView {
+fn PasswordForm(
+    /// It is the only way in, so its button is the filled one. Beside the
+    /// identity provider, "Sign in" is the main button (KAIROS-T-0887).
+    main: bool,
+) -> impl IntoView {
     let auth = use_auth();
     let navigate = leptos_router::hooks::use_navigate();
     let email = RwSignal::new(String::new());
@@ -228,7 +232,8 @@ fn PasswordForm() -> impl IntoView {
                 // found — and "with password" was not enough, because accessible-name
                 // matching is substring by default. "Log in" also pairs with the
                 // header's "Log out".
-                <Button button_type="submit" loading=busy loading_label="Logging in…">
+                <Button button_type="submit" loading=busy loading_label="Logging in…"
+                    variant=if main { "filled" } else { "default" }>
                     "Log in"
                 </Button>
                 {move || error.get().map(|message| view! {

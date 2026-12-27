@@ -117,15 +117,17 @@ test('the item page is live and the merge dialog appends', async ({ page }) => {
 
   await test.step('a rollback after a change on the server gets the 409', async () => {
     await page.goto(`/activity/history/${code}`);
-    await expect(page.getByText('v1', { exact: true })).toBeVisible();
+    await page.locator('[data-testid="version-list"] [data-version="1"]').click();
+    const shown = page.locator('[data-testid="version-panel"][data-version="1"]');
+    await expect(shown).toBeVisible();
     const loaded = await getTask(GUI, token, code);
     await patchTask(GUI, token, code, {
       title: loaded.title,
       content: 'A save after the page loaded.',
       version: loaded.version,
     });
-    const row = page.locator('tr', { has: page.getByText('v1', { exact: true }) });
-    await row.getByRole('button', { name: 'Roll back' }).click();
+    await shown.getByRole('button', { name: 'More for v1' }).click();
+    await shown.getByRole('menuitem', { name: 'Roll back' }).click();
     await page.locator('[role="dialog"]').getByRole('button', { name: 'Roll back' }).click();
     await expect(page.getByText('Version conflict (409)')).toBeVisible();
     const after = await getTask(GUI, token, code);

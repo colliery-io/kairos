@@ -1,9 +1,12 @@
 //! The content history of one item (KAIROS-T-0044), at
 //! `/activity/history/{short_code}`: the item page links to it.
 //!
-//! The version list (version / editor / edited-at), the full snapshot of a
-//! version, a client-side line diff between two versions (the `similar`
-//! crate: pure Rust, wasm-clean), and the rollback of KAIROS-A-0004: fetch
+//! The version list is beside the shown version (KAIROS-T-0866,
+//! KAIROS-D-0024). The page opens with the newest version against the one
+//! before it. A click on a version shows it, "Compare with" chooses a
+//! different base, and "Full text" shows the snapshot. The line diff is made
+//! here (the `similar` crate: pure Rust, wasm-clean). "Roll back" is in the
+//! menu of the shown version. It is the rollback of KAIROS-A-0004: fetch
 //! the old snapshot, and save it as a NEW version through the standard
 //! optimistic-concurrency PATCH, based on the version that the page loaded
 //! (KAIROS-T-0578; a 409 is shown and the list refreshed, per the conflict
@@ -12,8 +15,8 @@
 use std::collections::HashMap;
 
 use aurora_dark::components::{
-    Alert, Anchor, Button, Empty, ErrorState, Group, Loading, PageHeader, Panel, Pill, Stack,
-    Table, Text,
+    Alert, Anchor, Empty, ErrorState, Group, Loading, Menu, MenuItem, PageHeader, Panel, Pill,
+    SegmentedControl, Select, Stack, Text,
 };
 use aurora_dark::data::{CodeBlock, Pagination, RelativeTime};
 use aurora_dark::frame::{ConfirmDialog, use_toaster};
@@ -114,19 +117,59 @@ fn history_query(offset: usize) -> String {
     format!("limit={HISTORY_PAGE}&offset={offset}")
 }
 
-/// `GET /api/{family}/{code}/history` — a page of the version list, newest
-/// first (KAIROS-T-0584).
-async fn fetch_versions(
-    auth: Auth,
+/// A page of the version list, with the item that it is for: a late answer
+/// must not choose a version of a different item.
+#[derive(Clone, Debug, PartialEq)]
+struct VersionPage {
     code: String,
     offset: usize,
-) -> Result<ListEnvelope<HistoryVersion>, ApiError> {
+    list: ListEnvelope<HistoryVersion>,
+}
+
+impl VersionPage {
+    /// Show `version` of this page against the one before it.
+    fn pick(&self, version: i32) -> Shown {
+        let listed: Vec<i32> = self.list.items.iter().map(|row| row.version).collect();
+        let total = usize::try_from(self.list.total).unwrap_or(0);
+        Shown {
+            code: self.code.clone(),
+            version,
+            base: version_before(&listed, self.offset + listed.len() < total, version),
+        }
+    }
+}
+
+/// The version that the page shows, and the one that it is compared with.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    code: String,
+    version: i32,
+    base: Option<i32>,
+}
+
+/// The version before `version`. `listed` is the page of the list that has
+/// `version`, and `more` says that older versions are on the next page. An
+/// item from an old data set can have gaps, so the list decides first. Pure,
+/// host-tested.
+fn version_before(listed: &[i32], more: bool, version: i32) -> Option<i32> {
+    listed
+        .iter()
+        .copied()
+        .filter(|other| *other < version)
+        .max()
+        .or_else(|| (more && version > 1).then_some(version - 1))
+}
+
+/// `GET /api/{family}/{code}/history` — a page of the version list, newest
+/// first (KAIROS-T-0584).
+async fn fetch_versions(auth: Auth, code: String, offset: usize) -> Result<VersionPage, ApiError> {
     let (_, family) = fetch_item_head(auth, code.clone()).await?;
-    api::get_json(
+    let list = api::get_json(
         auth,
         &format!("/api/{family}/{code}/history?{}", history_query(offset)),
     )
-    .await
+    .await?;
+    Ok(VersionPage { code, offset, list })
 }
 
 /// `GET /api/{family}/{code}/history?version=N` — one full snapshot.
@@ -143,13 +186,72 @@ async fn fetch_snapshot(
     .await
 }
 
-/// A computed two-version diff, ready to render.
+/// The shown version, ready to render.
 #[derive(Clone, Debug, PartialEq)]
-struct DiffView {
-    from: i32,
-    to: i32,
+struct VersionView {
+    snapshot: HistorySnapshot,
+    base: Option<Base>,
+    /// The version that the page wanted as the base, and the history does
+    /// not have.
+    missing: Option<i32>,
+}
+
+/// The base of the comparison, and what is different.
+#[derive(Clone, Debug, PartialEq)]
+struct Base {
+    version: i32,
     title_lines: Vec<DiffLine>,
     content_lines: Vec<DiffLine>,
+}
+
+impl Base {
+    fn new(old: &HistorySnapshot, new: &HistorySnapshot) -> Self {
+        Self {
+            version: old.version,
+            title_lines: if old.title == new.title {
+                Vec::new()
+            } else {
+                diff_lines(&old.title, &new.title)
+            },
+            content_lines: diff_lines(&old.content, &new.content),
+        }
+    }
+
+    fn has_changes(&self) -> bool {
+        self.title_lines
+            .iter()
+            .chain(&self.content_lines)
+            .any(|line| line.sign != ' ')
+    }
+}
+
+/// Read the shown version and its base.
+async fn fetch_view(auth: Auth, shown: Shown) -> Result<VersionView, ApiError> {
+    let snapshot = fetch_snapshot(auth, shown.code.clone(), shown.version).await?;
+    let (mut base, mut missing) = (None, None);
+    if let Some(version) = shown.base {
+        match fetch_snapshot(auth, shown.code, version).await {
+            Ok(old) => base = Some(Base::new(&old, &snapshot)),
+            Err(ApiError::Http { status: 404, .. }) => missing = Some(version),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(VersionView {
+        snapshot,
+        base,
+        missing,
+    })
+}
+
+/// The two ways to read a version.
+const CHANGES: &str = "Changes";
+const FULL_TEXT: &str = "Full text";
+
+/// The names of the members, by the id of the user.
+type Names = HashMap<String, String>;
+
+fn editor_of(names: &Names, user_id: &str, agent_key_id: Option<&str>) -> String {
+    with_agent_mark(actor_label(names, user_id), agent_key_id)
 }
 
 /// The outcome banner state after a rollback attempt that did not work.
@@ -160,15 +262,16 @@ enum RollbackNotice {
     Failed(String),
 }
 
-/// `/activity/history/:code` — version list, snapshot viewer, two-version
-/// diff, and A-0004 copy-forward rollback. KAIROS-T-0041's item detail
-/// links here.
+/// `/activity/history/:code` — the version list beside the shown version,
+/// and the A-0004 copy-forward rollback. KAIROS-T-0041's item detail links
+/// here.
 #[component]
 pub fn ItemHistoryPage() -> impl IntoView {
     let auth = use_auth();
     let params = use_params_map();
     let code = Memo::new(move |_| params.read().get("code").unwrap_or_default());
 
+    let notice = RwSignal::new(None::<RollbackNotice>);
     // Bumped after a successful rollback so the head + version list refetch.
     let refresh = RwSignal::new(0u32);
 
@@ -185,6 +288,7 @@ pub fn ItemHistoryPage() -> impl IntoView {
         let now = code.get();
         if previous.is_some_and(|previous| previous != now) {
             history_offset.set(0);
+            notice.set(None);
         }
         now
     });
@@ -198,44 +302,42 @@ pub fn ItemHistoryPage() -> impl IntoView {
         fetch_members(auth)
     });
 
-    // Snapshot viewer ("View" on a row).
-    let viewing = RwSignal::new(None::<i32>);
-    let snapshot = LocalResource::new(move || {
-        auth.track_session();
-        let code = code.get();
-        let wanted = viewing.get();
-        async move {
-            match wanted {
-                Some(version) => fetch_snapshot(auth, code, version).await.map(Some),
-                None => Ok(None),
-            }
-        }
+    let names = Memo::new(move |_| {
+        members
+            .get()
+            .and_then(|result| result.ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|member| (member.user_id, member.display_name))
+            .collect::<Names>()
     });
 
-    // Diff selection: "from" (A) and "to" (B) radio columns.
-    let diff_from = RwSignal::new(None::<i32>);
-    let diff_to = RwSignal::new(None::<i32>);
-    let diff = LocalResource::new(move || {
-        auth.track_session();
+    // The newest version. A later page of the list does not have it, so the
+    // answer of the first page stays.
+    let newest = Memo::new(move |before: Option<&Option<Shown>>| match versions.get() {
+        Some(Ok(page)) if page.offset == 0 => {
+            page.list.items.first().map(|row| page.pick(row.version))
+        }
+        _ => before.cloned().flatten(),
+    });
+    // What the person chose. `None`: the newest version.
+    let chosen = RwSignal::new(None::<Shown>);
+    let shown = Memo::new(move |_| {
         let code = code.get();
-        let pair = (diff_from.get(), diff_to.get());
+        let of_this_item = |shown: &Shown| shown.code == code;
+        chosen
+            .get()
+            .filter(of_this_item)
+            .or_else(|| newest.get().filter(of_this_item))
+    });
+    let mode = RwSignal::new(CHANGES.to_string());
+    let view_model = LocalResource::new(move || {
+        auth.track_session();
+        let shown = shown.get();
         async move {
-            match pair {
-                (Some(from), Some(to)) if from != to => {
-                    let old = fetch_snapshot(auth, code.clone(), from).await?;
-                    let new = fetch_snapshot(auth, code, to).await?;
-                    Ok(Some(DiffView {
-                        from,
-                        to,
-                        title_lines: if old.title == new.title {
-                            Vec::new()
-                        } else {
-                            diff_lines(&old.title, &new.title)
-                        },
-                        content_lines: diff_lines(&old.content, &new.content),
-                    }))
-                }
-                _ => Ok(None),
+            match shown {
+                Some(shown) => fetch_view(auth, shown).await.map(Some),
+                None => Ok(None),
             }
         }
     });
@@ -244,7 +346,6 @@ pub fn ItemHistoryPage() -> impl IntoView {
     let confirm_open = RwSignal::new(false);
     let rollback_target = RwSignal::new(None::<i32>);
     let rollback_busy = RwSignal::new(false);
-    let notice = RwSignal::new(None::<RollbackNotice>);
     let toaster = use_toaster();
     let run_rollback = move || {
         if rollback_busy.get_untracked() {
@@ -272,7 +373,10 @@ pub fn ItemHistoryPage() -> impl IntoView {
                     toaster.success(format!(
                         "Kairos copied version v{version} to the new version v{new_version}."
                     ));
-                    // Server state is the source of truth: refetch.
+                    // Server state is the source of truth: refetch, and
+                    // show the new version.
+                    chosen.set(None);
+                    history_offset.set(0);
                     refresh.update(|n| *n += 1);
                 }
                 Err(ApiError::Http {
@@ -297,63 +401,56 @@ pub fn ItemHistoryPage() -> impl IntoView {
 
     let retry = Callback::new(move |()| refresh.update(|n| *n += 1));
 
+    let on_rollback = Callback::new(move |version: i32| {
+        rollback_target.set(Some(version));
+        confirm_open.set(true);
+    });
+    // The item, when the answer is for the item of the URL.
+    let item = Memo::new(move |_| {
+        let code = code.get();
+        head.get()
+            .and_then(|result| result.ok())
+            .map(|(item, _)| item)
+            .filter(|item| item.short_code == code)
+    });
+
     view! {
-        {move || view! {
-            <PageHeader
-                title=code.get()
-                sub="The history of the content: each version, its editor and its time."
-            />
-        }}
         <Stack gap="md">
+        {move || {
+            let code = code.get();
+            let title = item.get().map_or_else(|| code.clone(), |item| item.title);
+            view! {
+                <PageHeader title sub=format!("{code} · history") right=Box::new(move || view! {
+                    <Anchor href=format!("/items/{code}")>"Open the item"</Anchor>
+                }.into_any())/>
+            }
+        }}
             {move || match head.get() {
-                None => view! { <Loading label="Loading item…"/> }.into_any(),
-                Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
-                Some(Ok((item, _))) => {
-                    let archived_at = item.archived_at.clone();
-                    let is_archived = archived_at.is_some();
-                    view! {
-                        <Group justify="between">
-                            <Group gap="sm">
-                                <Text bright=true bold=true>{item.title.clone()}</Text>
-                                <Pill color=token::ICE>{format!("v{} current", item.version)}</Pill>
-                                {is_archived.then(|| view! {
-                                    <span class="kairos-archived-badge">
-                                        <Pill color=token::GOLD>"put away"</Pill>
-                                    </span>
-                                })}
-                            </Group>
-                            <Anchor href=format!("/items/{}", item.short_code)>"Open the item"</Anchor>
-                        </Group>
-                        // KAIROS-T-0164 / ADR-20: an archived item's history
-                        // is the audit answer this initiative exists for, and
-                        // it reads exactly like a live item's — so it carries
-                        // the same unmistakable marker the item page does.
-                        // (Note for whoever renames things: a DOCUMENT's
-                        // editorial "lifecycle: archived" is a different
-                        // state entirely — KAIROS-T-0078 — and never appears
-                        // on this page.)
-                        {archived_at.map(|when| view! {
-                            <div class="kairos-item__archived" data-testid="archived-banner">
-                                <Banner color=token::GOLD icon="⧉">
-                                    <Stack gap="xs">
-                                        <Text bright=true bold=true>
-                                            {format!("Put away on {}", format_when(&when))}
-                                        </Text>
-                                        <Text size="sm">
-                                            "This item is archived. The boards, the queues and \
-                                             the default searches do not show it, and you \
-                                             cannot change it. The history is complete: each \
-                                             version below shows the content at that time. To \
-                                             edit the item or to roll back, restore it from \
-                                             the item page."
-                                        </Text>
-                                    </Stack>
-                                </Banner>
-                            </div>
-                        })}
-                    }.into_any()
-                }
+                Some(Err(error)) => Some(view! { <ErrorState error on_retry=retry/> }),
+                _ => None,
             }}
+            // KAIROS-T-0164 / ADR-20: an archived item's history is the audit
+            // answer this initiative exists for, and it reads exactly like a
+            // live item's — so it carries the same unmistakable marker the
+            // item page does. (Note for whoever renames things: a DOCUMENT's
+            // editorial "lifecycle: archived" is a different state entirely —
+            // KAIROS-T-0078 — and never appears on this page.)
+            {move || item.get().and_then(|item| item.archived_at).map(|when| view! {
+                <div class="kairos-item__archived" data-testid="archived-banner">
+                    <Banner color=token::GOLD icon="⧉">
+                        <Stack gap="xs">
+                            <Text bright=true bold=true>
+                                {format!("Put away on {}", format_when(&when))}
+                            </Text>
+                            <Text size="sm">
+                                "This item is archived. You can read and compare its versions. \
+                                 To edit the item or to roll back, restore it from the item \
+                                 page."
+                            </Text>
+                        </Stack>
+                    </Banner>
+                </div>
+            })}
             {move || notice.get().map(|state| match state {
                 RollbackNotice::Conflict(message) => view! {
                     <Alert title="Version conflict (409)" color=token::GOLD>
@@ -372,101 +469,48 @@ pub fn ItemHistoryPage() -> impl IntoView {
                     </Alert>
                 }.into_any(),
             })}
-            {move || match versions.get() {
-                None => view! { <Loading label="Loading history…"/> }.into_any(),
-                Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
-                Some(Ok(page)) if page.items.is_empty() => view! {
-                    <Empty message="This item has no version in its history. An item from an old data set can have no version."/>
-                }.into_any(),
-                Some(Ok(page)) => {
-                    let names = members
-                        .get()
-                        .and_then(|r| r.ok())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|m| (m.user_id, m.display_name))
-                        .collect::<HashMap<_, _>>();
-                    let head_now = head.get().and_then(|r| r.ok());
-                    let current = head_now.as_ref().map(|(item, _)| item.version);
-                    // Rollback is a versioned WRITE (copy-forward, A-0004)
-                    // and every write path resolves live-only, so it is
-                    // disabled — with the reason — rather than left to 404.
-                    let archived = head_now
-                        .as_ref()
-                        .is_some_and(|(item, _)| item.archived_at.is_some());
-                    // KAIROS-T-0584: the versions have pages. The count of
-                    // the history is exact.
-                    let total = usize::try_from(page.total).unwrap_or(0);
-                    view! {
-                        <Panel title="Versions" caption="The newest version is first. Select A and B to compare 2 versions.">
-                            {archived.then(|| view! {
-                                <Text size="xs" dimmed=true>
-                                    "You can read and compare the versions. You cannot roll back \
-                                     an archived item. Restore the item first."
-                                </Text>
-                            })}
-                            <VersionsTable
-                                page=page
-                                names=names
-                                current=current
-                                archived=archived
-                                viewing=viewing
-                                diff_from=diff_from
-                                diff_to=diff_to
-                                on_rollback=Callback::new(move |version: i32| {
-                                    rollback_target.set(Some(version));
-                                    confirm_open.set(true);
-                                })
-                            />
-                            {(total > HISTORY_PAGE).then(|| view! {
-                                <div data-testid="history-pager">
-                                    <Pagination offset=history_offset limit=history_limit
-                                        total=total
-                                        range_label=Callback::new(|range| api::page_range_text(&range))/>
-                                </div>
-                            })}
-                        </Panel>
-                    }.into_any()
-                }
-            }}
-            {move || match diff.get() {
-                None => ().into_any(),
-                Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
-                Some(Ok(None)) => ().into_any(),
-                Some(Ok(Some(view_model))) => view! { <DiffPanel view_model/> }.into_any(),
-            }}
-            {move || match snapshot.get() {
-                None => ().into_any(),
-                Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
-                Some(Ok(None)) => ().into_any(),
-                Some(Ok(Some(snap))) => {
-                    let names = members
-                        .get()
-                        .and_then(|r| r.ok())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|m| (m.user_id, m.display_name))
-                        .collect::<HashMap<_, _>>();
-                    let caption = format!(
-                        "The version of {} by {}.",
-                        format_when(&snap.edited_at),
-                        with_agent_mark(
-                            actor_label(&names, &snap.edited_by),
-                            snap.agent_key_id.as_deref(),
-                        )
-                    );
-                    view! {
-                        <Panel title=format!("Snapshot v{}: {}", snap.version, snap.title) caption=caption>
-                            <CodeBlock
-                                code=snap.content.clone()
-                                wrap=true
-                                max_height="480px"
-                                label=format!("Snapshot v{}", snap.version)
-                            />
-                        </Panel>
-                    }.into_any()
-                }
-            }}
+            <div class="kairos-history">
+                {move || match versions.get() {
+                    None => view! { <Loading label="Loading history…"/> }.into_any(),
+                    // The error of the item is above.
+                    Some(Err(_)) if matches!(head.get(), Some(Err(_))) => ().into_any(),
+                    Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
+                    Some(Ok(page)) if page.list.items.is_empty() => view! {
+                        <Empty message="This item has no version in its history. An item from an old data set can have no version."/>
+                    }.into_any(),
+                    Some(Ok(page)) => {
+                        // KAIROS-T-0584: the versions have pages. The count
+                        // of the history is exact.
+                        let total = usize::try_from(page.list.total).unwrap_or(0);
+                        view! {
+                            <Panel title="Versions">
+                                <VersionList page names item shown chosen/>
+                                {(total > HISTORY_PAGE).then(|| view! {
+                                    <div data-testid="history-pager">
+                                        <Pagination offset=history_offset limit=history_limit
+                                            total=total
+                                            range_label=Callback::new(|range| api::page_range_text(&range))/>
+                                    </div>
+                                })}
+                            </Panel>
+                        }.into_any()
+                    }
+                }}
+                {move || match view_model.get() {
+                    None | Some(Ok(None)) => ().into_any(),
+                    Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
+                    Some(Ok(Some(model))) => {
+                        let bases = versions
+                            .get()
+                            .and_then(|result| result.ok())
+                            .map(|page| page.list.items.iter().map(|row| row.version).collect())
+                            .unwrap_or_default();
+                        view! {
+                            <VersionPanel model bases names item shown chosen mode on_rollback/>
+                        }.into_any()
+                    }
+                }}
+            </div>
         </Stack>
         // COLLIERY-T-1836: an Aurora `ConfirmDialog` (not a danger: a
         // rollback deletes nothing).
@@ -512,95 +556,168 @@ fn rollback_body(snapshot: &HistorySnapshot, loaded: i32) -> serde_json::Value {
     })
 }
 
-/// The version-list table: view / diff-select / rollback per row.
+/// The versions of a page of the history, newest first. A click shows one.
 #[component]
-fn VersionsTable(
-    page: ListEnvelope<HistoryVersion>,
-    names: HashMap<String, String>,
-    current: Option<i32>,
-    /// The item is archived (ADR-20): rollback is disabled per row.
-    archived: bool,
-    viewing: RwSignal<Option<i32>>,
-    diff_from: RwSignal<Option<i32>>,
-    diff_to: RwSignal<Option<i32>>,
-    on_rollback: Callback<i32>,
+fn VersionList(
+    page: VersionPage,
+    names: Memo<Names>,
+    item: Memo<Option<ItemHead>>,
+    shown: Memo<Option<Shown>>,
+    chosen: RwSignal<Option<Shown>>,
 ) -> impl IntoView {
     let rows = page
+        .list
         .items
-        .into_iter()
+        .iter()
         .map(|row| {
             let version = row.version;
-            let is_current = current == Some(version);
-            let editor = with_agent_mark(
-                actor_label(&names, &row.edited_by),
-                row.agent_key_id.as_deref(),
-            );
-            let when = row.edited_at.clone();
+            let pick = page.pick(version);
+            let (user_id, agent_key_id) = (row.edited_by.clone(), row.agent_key_id.clone());
+            let is_shown = move || shown.with(|s| s.as_ref().is_some_and(|s| s.version == version));
+            let is_current =
+                move || item.with(|i| i.as_ref().is_some_and(|i| i.version == version));
             view! {
-                <tr>
-                    <td>
-                        <Group gap="xs">
-                            <Text mono=true bright=true size="sm">{format!("v{version}")}</Text>
-                            {is_current.then(|| view! { <Pill color=token::ICE>"current"</Pill> })}
-                        </Group>
-                    </td>
-                    <td><Text size="sm">{editor}</Text></td>
-                    <td><Text size="xs"><RelativeTime iso=when/></Text></td>
-                    <td>
-                        <input
-                            type="radio"
-                            name="kairos-diff-from"
-                            aria-label=format!("diff from v{version}")
-                            prop:checked=move || diff_from.get() == Some(version)
-                            on:change=move |_| diff_from.set(Some(version))
-                        />
-                    </td>
-                    <td>
-                        <input
-                            type="radio"
-                            name="kairos-diff-to"
-                            aria-label=format!("diff to v{version}")
-                            prop:checked=move || diff_to.get() == Some(version)
-                            on:change=move |_| diff_to.set(Some(version))
-                        />
-                    </td>
-                    <td>
-                        <Group gap="xs">
-                            <Button
-                                variant="default"
-                                size="xs"
-                                on_click=Callback::new(move |()| viewing.set(Some(version)))
-                            >
-                                "View"
-                            </Button>
-                            <Button
-                                variant="default"
-                                size="xs"
-                                disabled=is_current || archived
-                                on_click=Callback::new(move |()| on_rollback.run(version))
-                            >
-                                "Roll back"
-                            </Button>
-                        </Group>
-                    </td>
-                </tr>
+                <li>
+                    <button
+                        type="button"
+                        class="kairos-history__version"
+                        data-version=version
+                        aria-current=move || is_shown().then_some("true")
+                        on:click=move |_| chosen.set(Some(pick.clone()))
+                    >
+                        <span class="kairos-history__number">
+                            <span>{format!("v{version}")}</span>
+                            {move || is_current().then(|| view! {
+                                <Pill color=token::ICE>"current"</Pill>
+                            })}
+                        </span>
+                        <span class="kairos-history__who">
+                            {move || names.with(|names| {
+                                editor_of(names, &user_id, agent_key_id.as_deref())
+                            })}
+                            " · "
+                            <RelativeTime iso=row.edited_at.clone()/>
+                        </span>
+                    </button>
+                </li>
             }
         })
         .collect_view();
+    view! { <ol class="kairos-history__list" data-testid="version-list">{rows}</ol> }
+}
+
+/// The shown version: its changes against the base, or its full text.
+#[component]
+fn VersionPanel(
+    model: VersionView,
+    /// The versions of the page of the list, for "Compare with".
+    bases: Vec<i32>,
+    names: Memo<Names>,
+    item: Memo<Option<ItemHead>>,
+    shown: Memo<Option<Shown>>,
+    chosen: RwSignal<Option<Shown>>,
+    mode: RwSignal<String>,
+    on_rollback: Callback<i32>,
+) -> impl IntoView {
+    let VersionView {
+        snapshot,
+        base,
+        missing,
+    } = model;
+    let version = snapshot.version;
+    let title = match &base {
+        Some(base) => format!("v{version} against v{}", base.version),
+        None => format!("v{version}"),
+    };
+    let when = format_when(&snapshot.edited_at);
+    let (user_id, agent_key_id) = (snapshot.edited_by.clone(), snapshot.agent_key_id.clone());
+    let byline = move || {
+        let editor = names.with(|names| editor_of(names, &user_id, agent_key_id.as_deref()));
+        format!("{editor} · {when}")
+    };
+    let compare = base.as_ref().map(|base| {
+        let mut options = bases;
+        options.push(base.version);
+        options.retain(|other| *other != version);
+        options.sort_unstable_by(|a, b| b.cmp(a));
+        options.dedup();
+        let pairs: Vec<(String, String)> = options
+            .into_iter()
+            .map(|other| (other.to_string(), format!("v{other}")))
+            .collect();
+        let value = RwSignal::new(base.version.to_string());
+        let on_change = Callback::new(move |base: String| {
+            if let (Some(now), Ok(base)) = (shown.get_untracked(), base.parse()) {
+                chosen.set(Some(Shown {
+                    version,
+                    base: Some(base),
+                    ..now
+                }));
+            }
+        });
+        view! {
+            <Select label="Compare with…" option_pairs=pairs value on_change/>
+            <SegmentedControl options=vec![CHANGES.to_string(), FULL_TEXT.to_string()] value=mode/>
+        }
+    });
+    // Rollback is a versioned WRITE (copy-forward, A-0004), and every write
+    // path resolves live-only: an archived item has none. The current version
+    // has nothing to roll back to.
+    let can_roll_back = move || {
+        item.with(|item| {
+            item.as_ref()
+                .is_some_and(|item| item.archived_at.is_none() && item.version != version)
+        })
+    };
+    let menu: ChildrenFn = std::sync::Arc::new(move || {
+        view! {
+            <MenuItem on_click=Callback::new(move |()| on_rollback.run(version))>
+                "Roll back"
+            </MenuItem>
+        }
+        .into_any()
+    });
+    let menu = StoredValue::new(menu);
+    let base = StoredValue::new(base);
+    let snapshot = StoredValue::new(snapshot);
     view! {
-        <Table label="Versions">
-            <thead>
-                <tr>
-                    <th>"Version"</th>
-                    <th>"Editor"</th>
-                    <th>"Edited at"</th>
-                    <th>"A"</th>
-                    <th>"B"</th>
-                    <th>"Actions"</th>
-                </tr>
-            </thead>
-            <tbody>{rows}</tbody>
-        </Table>
+        <div data-testid="version-panel" data-version=version>
+            <Panel title>
+                <Stack gap="sm">
+                    <Group justify="between" wrap=true>
+                        <Text dimmed=true size="sm">{byline}</Text>
+                        <Group align="end" gap="sm" wrap=true>
+                            {compare}
+                            <Show when=can_roll_back>
+                                <span class="kairos-history__more">
+                                <Menu label="More" align="end"
+                                    aria_label=format!("More for v{version}")
+                                    children=menu.get_value()/>
+                                </span>
+                            </Show>
+                        </Group>
+                    </Group>
+                    {missing.map(|missing| view! {
+                        <Text dimmed=true size="sm">
+                            {format!("The history has no version v{missing} to compare with.")}
+                        </Text>
+                    })}
+                    {move || match base.get_value() {
+                        Some(base) if mode.get() == CHANGES => {
+                            view! { <Changes base/> }.into_any()
+                        }
+                        _ => {
+                            let snapshot = snapshot.get_value();
+                            view! {
+                                <Text bright=true>{snapshot.title}</Text>
+                                <CodeBlock code=snapshot.content wrap=true
+                                    label=format!("Full text of v{version}")/>
+                            }.into_any()
+                        }
+                    }}
+                </Stack>
+            </Panel>
+        </div>
     }
 }
 
@@ -618,42 +735,32 @@ pub(crate) fn DiffLines(lines: Vec<DiffLine>) -> impl IntoView {
         .collect_view()
 }
 
-/// Rendered diff between the two selected versions.
+/// What is different from the base, line by line.
 #[component]
-fn DiffPanel(view_model: DiffView) -> impl IntoView {
-    let DiffView {
-        from,
-        to,
-        title_lines,
-        content_lines,
-    } = view_model;
-    let render = |lines: Vec<DiffLine>| view! { <DiffLines lines/> };
-    let changed = title_lines
-        .iter()
-        .chain(content_lines.iter())
-        .any(|line| line.sign != ' ');
-    view! {
-        <Panel
-            title=format!("Diff v{from} → v{to}")
-            caption="The differences between the 2 versions, line by line."
-        >
-            <Stack gap="sm">
-                {(!changed).then(|| view! {
-                    <Text dimmed=true size="sm">"The 2 versions have the same title and the same content."</Text>
-                })}
-                {(!title_lines.is_empty()).then(|| view! {
-                    <Stack gap="xs">
-                        <Text dimmed=true size="xs" bold=true>"Title"</Text>
-                        {render(title_lines.clone())}
-                    </Stack>
-                })}
-                <Stack gap="xs">
-                    <Text dimmed=true size="xs" bold=true>"Content"</Text>
-                    {render(content_lines.clone())}
-                </Stack>
-            </Stack>
-        </Panel>
+fn Changes(base: Base) -> impl IntoView {
+    if !base.has_changes() {
+        return view! {
+            <Text dimmed=true size="sm">
+                "The 2 versions have the same title and the same content."
+            </Text>
+        }
+        .into_any();
     }
+    view! {
+        <Stack gap="sm">
+            {(!base.title_lines.is_empty()).then(|| view! {
+                <Stack gap="xs">
+                    <Text dimmed=true size="xs" bold=true>"Title"</Text>
+                    <DiffLines lines=base.title_lines/>
+                </Stack>
+            })}
+            <Stack gap="xs">
+                <Text dimmed=true size="xs" bold=true>"Content"</Text>
+                <DiffLines lines=base.content_lines/>
+            </Stack>
+        </Stack>
+    }
+    .into_any()
 }
 
 #[cfg(test)]
@@ -669,6 +776,18 @@ mod tests {
             api::page_range_text(&aurora_dark::data::page_range(50, 50, 120)),
             "The list shows items 51 to 100 of 120."
         );
+    }
+
+    /// KAIROS-T-0866: the base comes from the version, not from the row.
+    #[test]
+    fn the_base_is_the_version_before() {
+        assert_eq!(version_before(&[3, 2, 1], false, 3), Some(2));
+        assert_eq!(version_before(&[3, 2, 1], false, 1), None);
+        // The last line of a page: the one before it is on the next page.
+        assert_eq!(version_before(&[56, 7], true, 7), Some(6));
+        // A gap in an old data set.
+        assert_eq!(version_before(&[9, 4], false, 9), Some(4));
+        assert_eq!(version_before(&[4], false, 4), None);
     }
 
     /// Timestamps render as date + clock; non-timestamps pass through.

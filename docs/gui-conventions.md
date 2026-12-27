@@ -442,6 +442,9 @@ Use these components. Do not make a second one for the same job.
   actions are in its "More" menu, and a delete asks first. A closed entry
   reads nothing. An entry with a page of its own is an `AdminLinkRow`: a
   click opens that page. `About` holds the rules of the fields of a form.
+- **The history of an item** (`pages/activity/history.rs`). The version list
+  is beside the shown version. A diff shows with `DiffLines`. An answer of the
+  server names its item, so a late one changes no other item.
 - **The columns of a board** (`pages/admin/board_columns.rs`). A value edits
   in place: a click makes it a field, Enter saves and Escape cancels. A
   refused save keeps the text. A line moves by its handle, with a drag or with

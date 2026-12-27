@@ -66,7 +66,7 @@ test('the history page pages its versions', async ({ page }) => {
   await expect(pager.getByText('The list shows items 1 to 50 of 56.')).toBeVisible();
   await pager.getByRole('button', { name: 'Next' }).click();
   await expect(pager.getByText('The list shows items 51 to 56 of 56.')).toBeVisible();
-  await expect(page.getByText('v1', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-testid="version-list"] [data-version="1"]')).toBeVisible();
 });
 
 test('the delivery log has Older and Newer', async ({ page }) => {

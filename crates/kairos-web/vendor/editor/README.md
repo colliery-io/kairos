@@ -10,8 +10,8 @@ access.
 | Source | `crates/kairos-web/editor` |
 | Main package | `@milkdown/crepe` 7.28.0 (MIT) |
 | Licences | `LICENSES.txt`: the 105 packages in the bundle |
-| File | `kairos-editor-a612239369e7.js`, 783854 bytes |
-| SHA-256 of the file | `a612239369e7fc2543477b481a0a8ca6afb0eabeabe3057559c6bf170afb12d5` |
+| File | `kairos-editor-ac1fcf9c5e00.js`, 792137 bytes |
+| SHA-256 of the file | `ac1fcf9c5e0020df3ba245975311c9373824668a42ea5650781fee343edc92b4` |
 | File | `kairos-editor-6ec5f059627d.css`, 22588 bytes |
 | SHA-256 of the file | `6ec5f059627d3f3d68fee0c71838ba4d163e6dcb2eb233f655ab34cc050147b0` |
 

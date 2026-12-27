@@ -13,11 +13,8 @@
 //! are in a rail beside the results ([`filters`]). A result is the title,
 //! then the quiet line of a card.
 //!
-//! The relationships explorer lives in [`relationships`] and mounts at
-//! `/search/relationships/:code` — under this task's path segment per
-//! docs/gui-conventions.md §3 ("sub-routes under your own path segment
-//! only"; `/items/:code` belongs to T-0041). Its `RelationshipsView`
-//! component is standalone so the item-detail task can also embed it.
+//! [`graph`] is the graph of an item, a tab of the item page. The old
+//! address `/search/relationships/:code` goes to the tab ([`relationships`]).
 
 pub mod data;
 mod filters;

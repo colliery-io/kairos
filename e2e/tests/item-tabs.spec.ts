@@ -6,11 +6,19 @@
 //   3. a click on a node keeps the item page: the header is of the new focus,
 //      and the trail goes back;
 //   4. an old link of the graph page goes to the tab;
-//   5. nothing scrolls to the side at 390 px.
+//   5. a link that the Graph tab makes or removes shows on Details, also when
+//      the person leaves the tab before the server answers;
+//   6. the notice of a retired code stays, so the tabs do not move;
+//   7. nothing scrolls to the side at 390 px.
 //
-// The spec reads the seeded items. It writes one draft and does not save it.
+// The spec makes two tasks for the links and archives them. In the seeded
+// items it writes one draft and does not save it.
 
 import { test, expect, type Page } from '@playwright/test';
+import { mintToken } from '../helpers/auth';
+import { createTask, loadBoard, tryArchiveTask } from '../helpers/api';
+
+const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
 const CODE = 'PLATFORM-T-0001';
 const NEXT = 'PLATFORM-T-0002';
@@ -97,6 +105,64 @@ test('Details and Graph are two tabs of one page', async ({ page }) => {
     await page.goto(`/search/relationships/${NEXT}?trail=${CODE}`);
     await page.waitForURL(new RegExp(`/items/${NEXT}\\?view=graph&trail=${CODE}$`));
     await expect(page.getByText('trail:')).toBeVisible();
+  });
+
+  await test.step('a link of the Graph tab shows on Details', async () => {
+    const token = await mintToken();
+    const board = await loadBoard(GUI, token, (b) => b.slug === 'platform-delivery');
+    const make = async (n: number) =>
+      (await createTask(GUI, token, { title: `E2E tabs ${n} ${Date.now()}`, boardId: board.id }))
+        .short_code as string;
+    const [one, two] = [await make(1), await make(2)];
+    const panel = (title: string) =>
+      page.locator('.cl-panel', {
+        has: page.locator('.cl-panel__title', { hasText: new RegExp(`^${title}$`) }),
+      });
+    try {
+      await page.goto(`/items/${one}`);
+      const edges = panel('Relationships');
+      await expect(edges).toBeVisible({ timeout: 30_000 });
+      await expect(edges.getByText(two)).toHaveCount(0);
+      await tab('Graph').click();
+      const links = panel('Manage links');
+      await links.locator('input').first().fill(two);
+      await links.locator('select').selectOption('blocks');
+      await links.getByRole('button', { name: 'Create link' }).click();
+      await expect(links.getByText(`blocks → ${two}`).first()).toBeVisible();
+      await tab('Details').click();
+      await expect(edges.getByText(two).first()).toBeVisible();
+
+      await tab('Graph').click();
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => (go = resolve));
+      await page.route('**/api/relationships/*', async (route) => {
+        await wait;
+        await route.continue();
+      });
+      await links.getByRole('button', { name: 'Unlink' }).click();
+      await tab('Details').click();
+      await expect(edges.getByText(two).first()).toBeVisible();
+      go();
+      await expect(edges.getByText(two)).toHaveCount(0);
+      await page.unroute('**/api/relationships/*');
+    } finally {
+      for (const code of [one, two]) await tryArchiveTask(GUI, token, code);
+    }
+  });
+
+  await test.step('the notice of a retired code stays, and the tabs do not move', async () => {
+    await page.goto(`/items/${CODE}?retired=OLD-T-0009`);
+    const notice = page.getByTestId('retired-code-notice');
+    await expect(notice).toContainText('The code OLD-T-0009 is retired.');
+    await expect(page.locator('h1')).toBeVisible();
+    const before = (await places(page)).tabs;
+    await tab('Graph').click();
+    await expect(node(CODE)).toBeVisible({ timeout: 20_000 });
+    await expect(notice).toBeVisible();
+    expect((await places(page)).tabs).toBe(before);
+    await node(NEXT).click();
+    await expect(page.locator('.cl-dag__node--current')).toHaveAttribute('data-id', NEXT);
+    await expect(notice).toHaveCount(0);
   });
 
   await test.step('390 px: nothing scrolls to the side', async () => {

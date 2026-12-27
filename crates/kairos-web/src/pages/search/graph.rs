@@ -76,7 +76,11 @@ pub(super) fn trail_of(raw: Option<&str>) -> Vec<String> {
 /// The focal graph, the content of the Graph tab of an item. The item page
 /// has the title and the tabs (KAIROS-T-0867).
 #[component]
-pub fn GraphView(#[prop(into)] short_code: String) -> impl IntoView {
+pub fn GraphView(
+    #[prop(into)] short_code: String,
+    /// The person made or removed an edge. The page of the item owns it.
+    on_linked: Callback<()>,
+) -> impl IntoView {
     let auth = use_auth();
     let code = StoredValue::new(short_code);
     let reload = RwSignal::new(0u32);
@@ -328,6 +332,7 @@ pub fn GraphView(#[prop(into)] short_code: String) -> impl IntoView {
                             <ManagePanel
                                 short_code=code.get_value()
                                 feedback=link_feedback
+                                on_linked=on_linked
                                 on_changed=Callback::new(move |_| {
                                     expansions.set(Vec::new());
                                     reload.update(|n| *n += 1);
@@ -849,6 +854,10 @@ fn WorkCanvas(
                         "Drag the background to move the graph. To zoom, hold Ctrl or Cmd and \
                          turn the wheel."
                     </Text>
+                    <Text dimmed=true size="sm">
+                        "Supporting material lists the documents and the ADRs that link to an \
+                         item of the graph. It also lists each block of a group."
+                    </Text>
                 </div>
             </Show>
             <div
@@ -928,6 +937,7 @@ fn ManagePanel(
     /// stays when the panel is built again (KAIROS-T-0309).
     feedback: RwSignal<Option<Result<String, ApiError>>>,
     on_changed: Callback<()>,
+    on_linked: Callback<()>,
 ) -> impl IntoView {
     let auth = use_auth();
     let code = StoredValue::new(short_code);
@@ -978,7 +988,9 @@ fn ManagePanel(
                         ),
                     })));
                     reload.update(|n| *n += 1);
-                    on_changed.run(());
+                    // The tab can be closed when the answer comes.
+                    on_linked.try_run(());
+                    on_changed.try_run(());
                 }
                 Err(error) => feedback.set(Some(Err(error))),
             }
@@ -991,7 +1003,9 @@ fn ManagePanel(
                 Ok(_) => {
                     feedback.set(Some(Ok(format!("Unlinked {edge_desc}."))));
                     reload.update(|n| *n += 1);
-                    on_changed.run(());
+                    // The tab can be closed when the answer comes.
+                    on_linked.try_run(());
+                    on_changed.try_run(());
                 }
                 Err(error) => feedback.set(Some(Err(error))),
             }

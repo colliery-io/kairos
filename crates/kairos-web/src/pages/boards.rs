@@ -4146,7 +4146,7 @@ fn ItemCard(
                 // KAIROS-T-0091: dependency badges — Jira-style counts,
                 // neutral accents (red stays reserved), linking to the
                 // item's graph where the web is visible.
-                let graph_href = format!("/items/{}?view=graph", graph_code);
+                let graph_href = super::item::graph_href(&graph_code, &[]);
                 view! {
                     <Group gap="xs" wrap=true>
                         {(counts.blocked_by > 0).then(|| {

@@ -59,7 +59,7 @@ use kairos_client::types::{
 use kairos_client::types_meta::{CreateRelationshipRequest, Relationship};
 use kairos_client::types_org::{AddTeamMemberRequest, CreateTeamRequest};
 use kairos_client::{Error, KairosClient};
-use kairos_db::models::{BoardLevel, NewOrganizationMember, OrgRole};
+use kairos_db::models::{NewOrganizationMember, OrgRole};
 use kairos_db::schema::{organization_members, organizations, users};
 use kairos_db::{TenantPool, provision_tenant, run_public_migrations};
 use kairos_server::app;
@@ -95,17 +95,6 @@ fn add_member(conn: &mut PgConnection, org: Uuid, user: Uuid, role: OrgRole) {
         })
         .execute(conn)
         .expect("granting membership");
-}
-
-fn board_of_level(conn: &mut PgConnection, level: BoardLevel) -> String {
-    use kairos_db::schema::boards::dsl;
-    let id: Uuid = dsl::boards
-        .filter(dsl::board_level.eq(level))
-        .filter(dsl::deleted_at.is_null())
-        .select(dsl::id)
-        .first(conn)
-        .unwrap_or_else(|e| panic!("no {level:?} board: {e}"));
-    id.to_string()
 }
 
 #[derive(QueryableByName)]

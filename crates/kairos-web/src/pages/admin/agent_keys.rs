@@ -7,7 +7,7 @@
 //! `DELETE /api/org/agent-keys/{key_id}`, through the `crate::api` helpers.
 
 use aurora_dark::components::{
-    Button, Code, Divider, Empty, ErrorState, Group, Loading, Panel, Pill, Stack, Text,
+    Button, Code, Divider, ErrorState, Group, Loading, Panel, Pill, Stack, Text,
 };
 use aurora_dark::frame::ConfirmDialog;
 use aurora_dark::tokens::{ApiError, token};
@@ -97,10 +97,7 @@ pub fn OrgAgentKeysPanel(reload: RwSignal<u32>) -> impl IntoView {
     });
 
     view! {
-        <Panel title="Agent keys of the people"
-            caption="An agent key acts as its owner. A key can have no expiry. Revoke a key \
-                     that must stop now. Kairos tells the owner. When you remove a person \
-                     from the organization, Kairos revokes each key of the person.">
+        <Panel title="Agent keys of the people">
             <Stack gap="sm">
                 <MutationNotice outcome/>
                 {move || match keys.get() {
@@ -109,7 +106,7 @@ pub fn OrgAgentKeysPanel(reload: RwSignal<u32>) -> impl IntoView {
                         <ErrorState error on_retry=Callback::new(move |_| reload.update(|n| *n += 1))/>
                     }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
-                        <Empty message="No person has an agent key."/>
+                        <Text size="sm">"No person has an agent key."</Text>
                     }.into_any(),
                     Some(Ok(list)) => list.into_iter().map(|key| {
                         let revoked = key.revoked_at.is_some();

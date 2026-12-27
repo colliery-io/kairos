@@ -1049,7 +1049,7 @@ pub fn MarkdownEditor(
         {if read_first {
             view! { <Card>{body}</Card> }.into_any()
         } else {
-            view! { <Panel title="Content" caption="markdown">{body}</Panel> }.into_any()
+            view! { <Panel title="Content">{body}</Panel> }.into_any()
         }}
 
         // ---- the 409 merge dialog ------------------------------------------

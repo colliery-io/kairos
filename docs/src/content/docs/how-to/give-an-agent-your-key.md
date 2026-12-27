@@ -43,7 +43,8 @@ kairos keys create --name laptop-claude-code
 # Keep the key in a safe place now. Kairos does NOT show it again.
 ```
 
-You can also make the key on the **Agent keys** page of the GUI.
+You can also make the key on the **Agent keys** page of the GUI: click **New
+key**.
 
 The key gets the default scope: each capability that you have, but `purge` and
 `manage_structure`. Thus the agent cannot delete a task for good, and it cannot
@@ -122,8 +123,8 @@ kairos keys create --name admin-bot --scope manage_strategies,manage_initiatives
 
 The names come from [Capabilities](../../reference/capabilities/#the-names-of-a-scope).
 Kairos refuses an unknown name and an unknown board, and it names them. On the
-**Agent keys** page, write the capabilities and the boards with commas between
-them. **Read-only** makes a key with no capabilities.
+**Agent keys** page, click **New key**. Then write the capabilities and the
+boards with commas between them. **Read-only** makes a key with no capabilities.
 
 The work of an organization admin needs `manage_structure` in the scope. That
 work includes accounts, keys, templates and metadata definitions.

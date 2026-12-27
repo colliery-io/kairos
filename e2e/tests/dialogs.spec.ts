@@ -55,10 +55,11 @@ test('dialogs: the delete asks in a ConfirmDialog, and the report is a Modal', a
       await (await itemMoreItem(page, 'Archive')).click();
       await expect(dialog).toBeVisible();
       await expect(dialog).toHaveAttribute('aria-modal', 'true');
-      await expect(dialog.getByText('This cascades')).toBeVisible();
       await expect(
         dialog.getByText('Nothing is below it. Only this item goes to the archive.'),
       ).toBeVisible({ timeout: 15_000 });
+      // KAIROS-T-0868: the warning shows only when something is below.
+      await expect(dialog.getByText('This cascades')).toHaveCount(0);
       if (REVIEW_DIR) {
         for (const theme of ['light', 'dark']) {
           await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);

@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use aurora_dark::components::{Empty, Menu, Pill, TextInput};
+use aurora_dark::components::{Button, Empty, Menu, Pill, TextInput};
 use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
@@ -203,6 +203,25 @@ fn RowEnd(
             <Menu label="More" align="end" aria_label=format!("More for {name}") children=menu/>
         })}
     }
+}
+
+/// The button that opens and closes the form of a new entry. `new` is its
+/// text while the form is closed: "New team".
+#[component]
+pub(crate) fn FormToggle(open: RwSignal<bool>, new: &'static str) -> impl IntoView {
+    view! {
+        <Button variant="default" size="xs"
+            on_click=Callback::new(move |()| open.update(|open| *open = !*open))>
+            {move || if open.get() { "Close the form" } else { new }}
+        </Button>
+    }
+}
+
+/// A form that shows on request (KAIROS-D-0024). It keeps its text while it
+/// is closed.
+#[component]
+pub(crate) fn Composer(open: RwSignal<bool>, children: Children) -> impl IntoView {
+    view! { <div style:display=move || if open.get() { "" } else { "none" }>{children()}</div> }
 }
 
 /// The rules of the fields of a form, closed until a person asks.

@@ -397,7 +397,7 @@ test('search can ask for put-away work, and marks what it finds', async ({
     // which is the document lifecycle's (KAIROS-T-0078).
     await expect(row.locator('.kairos-archived-badge')).toContainText('put away');
     await expect(
-      page.locator('.cl-panel__caption', { hasText: 'put away' }).first(),
+      page.locator('[data-testid="search-count"]', { hasText: 'put away' }).first(),
     ).toBeVisible();
   });
 

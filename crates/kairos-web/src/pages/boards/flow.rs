@@ -145,7 +145,7 @@ pub fn FlowPanel(#[prop(into)] board: String) -> impl IntoView {
         .collect();
     view! {
         <div class="kairos-flow" data-testid="flow-panel">
-            <Panel title="Flow" caption="cycle time, throughput, work in progress, cumulative flow">
+            <Panel title="Flow">
                 <Stack gap="md">
                     <Group align="end" gap="sm">
                         <Select label="Range" option_pairs=options value=range/>

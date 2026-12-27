@@ -530,10 +530,12 @@ fn EditGroup(group: StandupGroup, reload_group: RwSignal<u32>) -> impl IntoView 
     let creator = group.created_by.display_name.clone();
     view! {
         <div data-testid="standup-group-edit">
-            <Panel title="Edit the group"
-                caption=format!("Each member can change the name and the people. Only \
-                                 {creator} can delete the group.")>
+            <Panel title="Edit the group">
                 <Stack gap="sm">
+                    <Text size="sm" dimmed=true>
+                        {format!("Each member can change the name and the people. Only \
+                                  {creator} can delete the group.")}
+                    </Text>
                     <MutationNotice outcome/>
                     <Group align="end" gap="sm" wrap=true>
                         <TextInput label="Name" value=name error=problem/>

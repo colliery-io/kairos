@@ -138,6 +138,10 @@ fn DeleteFlow(
         _ => Vec::new(),
     });
 
+    let nothing_below = Memo::new(
+        move |_| matches!(preview.get(), Some(Ok(preview)) if preview.cascaded_short_codes.is_empty()),
+    );
+
     let confirm = Callback::new(move |_| {
         if deleting.get_untracked() {
             return;
@@ -173,12 +177,16 @@ fn DeleteFlow(
             on_confirm=confirm
             // KAIROS-T-0326 (Aurora 0.4.1): the warning goes before the
             // list of descendants, in the `notice` slot.
-            notice=std::sync::Arc::new(|| view! {
+            notice=std::sync::Arc::new(move || view! {
+                // Hidden only when Kairos says that nothing is below: while the
+                // answer is late or fails, the archive can still take more.
+                {move || (!nothing_below.get()).then(|| view! {
                 <Alert title="This cascades" color=token::GOLD>
                     <Text size="sm" dimmed=true>
                         "Kairos archives this item and each live item below it (by parent edges). You can restore each one later. This list shows each item, and the report after the archive shows it again."
                     </Text>
                 </Alert>
+                })}
             }.into_any())
         >
             {move || match preview.get() {

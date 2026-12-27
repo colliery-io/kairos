@@ -442,6 +442,9 @@ Use these components. Do not make a second one for the same job.
   actions are in its "More" menu, and a delete asks first. A closed entry
   reads nothing. An entry with a page of its own is an `AdminLinkRow`: a
   click opens that page. `About` holds the rules of the fields of a form.
+  `FormToggle` is the "New …" button of the header, and `Composer` is the form
+  that it opens. An empty list of an admin page is one line of text, not an
+  `Empty`: it does not need the space.
 - **The graph of an item** (`pages/search/graph.rs`) is a tab of the item
   page. The page keeps the header, the tabs and the drafts when the tab
   changes. A link to it is `item::graph_href`.

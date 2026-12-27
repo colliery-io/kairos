@@ -68,6 +68,7 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
     await test.step('login, open the page; an enum with no value is refused', async () => {
       await login(page);
       await page.goto('/admin/metadata');
+      await page.getByRole('button', { name: 'New definition', exact: true }).click();
       await expect(form).toBeVisible({ timeout: 30_000 });
       await form.getByLabel('Name').fill(name);
       await form.getByLabel('Slug').fill(slug);
@@ -123,6 +124,10 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
       });
       expect(set.status, JSON.stringify(set.body)).toBe(200);
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Delete', exact: true })
+        .click();
       const alert = page.locator('.cl-alert[role="alert"]', { hasText: 'DEFINITION_IN_USE' });
       await expect(alert).toBeVisible();
       expect(await definitionOf(token, slug)).toBeTruthy();
@@ -134,6 +139,10 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
       });
       expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Delete', exact: true })
+        .click();
       await expect(notice).toContainText(`Kairos deleted the definition "${name} level".`);
       await expect(row).toHaveCount(0);
       expect(await definitionOf(token, slug)).toBeUndefined();

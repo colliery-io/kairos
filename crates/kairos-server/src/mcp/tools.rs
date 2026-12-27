@@ -1682,7 +1682,9 @@ pub struct SaveTemplateParams {
     pub template: Option<String>,
     /// The name. A new template needs it.
     pub name: Option<String>,
-    /// The slug. A new template needs it.
+    /// The slug. A new template needs it. It must match
+    /// ^[a-z][a-z0-9_-]{1,62}$; a different one gives a warning, and
+    /// 0.30.0 refuses it.
     pub slug: Option<String>,
     /// The markdown content of a new item of the template.
     pub content: Option<String>,

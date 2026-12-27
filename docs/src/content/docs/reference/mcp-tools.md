@@ -3101,7 +3101,7 @@ Makes or changes a template, as `POST` and `PATCH /api/templates` do.
 |---|---|---|---|---|
 | `template` | string | no | none | The template to change. Slug or UUID. With no value, the tool makes a template. |
 | `name` | string | for a new one | no change | The name. |
-| `slug` | string | for a new one | no change | The slug. |
+| `slug` | string | for a new one | no change | The slug. It must match `^[a-z][a-z0-9_-]{1,62}$`. A different one gives a `Warning:` line, and 0.30.0 refuses it (KAIROS-A-0088). |
 | `content` | string | no | no change | The markdown of a new item of the template. |
 | `metadata` | array | no | no change | The fields: `definition` (the slug of a metadata definition; the old name `definition_slug` is an alias), optional `default_value`, `required`. It replaces the list. |
 

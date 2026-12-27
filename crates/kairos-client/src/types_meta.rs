@@ -477,6 +477,9 @@ pub struct TemplateSection {
 #[serde(deny_unknown_fields)]
 pub struct CreateTemplateRequest {
     pub name: String,
+    /// The slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot
+    /// have the form of a UUID. A different slug gives the header
+    /// `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0884).
     pub slug: String,
     /// The item type (KAIROS-T-0787). Default `document`. A fixed type
     /// (`strategy`, `initiative`, `task`, `adr`) has one template: a second
@@ -510,6 +513,9 @@ pub struct CreateTemplateRequest {
 pub struct UpdateTemplateRequest {
     #[serde(default)]
     pub name: Option<String>,
+    /// The new slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot
+    /// have the form of a UUID. A different slug gives the header
+    /// `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0884).
     #[serde(default)]
     pub slug: Option<String>,
     #[serde(default)]

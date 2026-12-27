@@ -97,6 +97,21 @@ journey(
       return { template: templateSlug, stamps: stamped.join(', '), starter_sections: 3 };
     });
 
+    await step(alice, 'tries a slug with spaces from the terminal, and is warned that a later release refuses it', async () => {
+      // KAIROS-T-0884: the slug still works until 0.30.0, and each use says
+      // what the rule is. The slug goes back at once.
+      const cli = await alice.cli();
+      const wrong = `Support ${templateSlug}`;
+      const renamed = await cli.run(['templates', 'update', templateId, '--slug', wrong]);
+      expect(renamed.code, renamed.stderr).toBe(0);
+      expect(renamed.stderr).toContain('Warning: The template slug');
+      expect(renamed.stderr).toContain('Kairos refuses it from 0.30.0.');
+      const back = await cli.run(['templates', 'update', templateId, '--slug', templateSlug]);
+      expect(back.code, back.stderr).toBe(0);
+      expect(back.stderr).not.toContain('Warning:');
+      return { tried: wrong, warned: true, slug_now: templateSlug };
+    });
+
     await step(bob, 'raises the new kind of work: a support request on his own board', async () => {
       const mcp = await bob.mcp();
       const me = await (await bob.api()).whoami();

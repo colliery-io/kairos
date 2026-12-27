@@ -157,6 +157,33 @@ pub fn check_slug_form(kind: &str, slug: &str) -> Result<(), ApiError> {
     .with_details(json!({ "field": "slug" })))
 }
 
+/// The release that refuses a template slug that breaks the rule of the
+/// slugs (KAIROS-T-0884). The server took each text before 0.27.0, so
+/// 0.27, 0.28 and 0.29 take it with a warning (KAIROS-A-0088). Then the
+/// template writes call [`check_slug_form`].
+pub const TEMPLATE_SLUG_REFUSED_IN: &str = "0.30.0";
+
+/// The warning for a template slug that breaks the rule, `None` for a
+/// correct one. Pure, host-tested.
+fn template_slug_warning(slug: &str) -> Option<String> {
+    (!kairos_core::slug::is_valid_slug(slug)).then(|| {
+        format!(
+            "The template slug {slug:?} is not correct. A template slug must match {}, and it \
+             cannot have the form of a UUID. Kairos refuses it from {TEMPLATE_SLUG_REFUSED_IN}. \
+             Send a different slug.",
+            kairos_core::slug::SLUG_RULE
+        )
+    })
+}
+
+/// Note a template slug that breaks the rule: the answer of the write has
+/// the warning, on REST and on MCP.
+pub fn note_template_slug(slug: &str) {
+    if let Some(text) = template_slug_warning(slug) {
+        crate::claims::note_deprecated(&text, &format!("Warning: {text}"));
+    }
+}
+
 /// [`check_slug_form`] for a team, and the slug must not be one of the names
 /// that the docs sites use as path segments (KAIROS-T-0403,
 /// [`kairos_core::slug::SITE_RESERVED_SLUGS`]).
@@ -681,5 +708,30 @@ mod vocabulary_tests {
             kairos_core::abac::GLOB_CONFIGURE,
             kairos_core::abac::CONFIGURE_BOARDS,
         ));
+    }
+}
+
+#[cfg(test)]
+mod template_slug_tests {
+    use super::*;
+
+    /// KAIROS-T-0884: the warning gives the rule and the release, and a
+    /// correct slug has none.
+    #[test]
+    fn a_template_slug_that_breaks_the_rule_has_a_warning() {
+        for slug in [
+            "Not A Slug",
+            "x",
+            "9lives",
+            "0192b0a0-0000-7000-8000-000000000000",
+        ] {
+            let text = template_slug_warning(slug).unwrap_or_else(|| panic!("{slug:?}"));
+            assert!(text.contains(&format!("{slug:?}")), "{text}");
+            assert!(text.contains(kairos_core::slug::SLUG_RULE), "{text}");
+            assert!(text.contains(TEMPLATE_SLUG_REFUSED_IN), "{text}");
+        }
+        for template in kairos_db::default_templates::DEFAULT_TEMPLATES {
+            assert_eq!(template_slug_warning(template.slug), None);
+        }
     }
 }

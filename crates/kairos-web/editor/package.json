@@ -1,0 +1,27 @@
+{
+  "name": "kairos-editor",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The Markdown editor of the Kairos web app: the source of vendor/editor (KAIROS-T-0903)",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node --test test/browser/*.test.mjs"
+  },
+  "dependencies": {
+    "@milkdown/crepe": "7.28.0",
+    "@milkdown/kit": "7.28.0",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "unified": "11.0.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "remark-stringify": "11.0.0"
+  }
+}

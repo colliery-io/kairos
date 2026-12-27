@@ -4,6 +4,7 @@ import { cursor } from '@milkdown/crepe/feature/cursor';
 import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
 import { listItem } from '@milkdown/crepe/feature/list-item';
 import { table } from '@milkdown/crepe/feature/table';
+import { tableBlockConfig } from '@milkdown/kit/component/table-block';
 import { remarkStringifyOptionsCtx } from '@milkdown/kit/core';
 import { setMarkdown } from '@milkdown/kit/utils';
 
@@ -32,6 +33,9 @@ export async function createEditor(element, options) {
   for (const feature of [cursor, linkTooltip, listItem, table]) builder.addFeature(feature);
   builder.editor.config((ctx) => {
     ctx.update(remarkStringifyOptionsCtx, (style) => ({ ...style, bullet: '-' }));
+    // A click in a cell puts the cursor there. The default selects the cell,
+    // and the next key then replaces its text (KAIROS-T-0904).
+    ctx.update(tableBlockConfig.key, (config) => ({ ...config, selectCellOnClick: false }));
   });
   if (readonly) builder.setReadonly(true);
   builder.on((listener) => listener.markdownUpdated(() => onChange?.(get())));

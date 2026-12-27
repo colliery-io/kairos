@@ -562,16 +562,28 @@ pub fn note_task_move(
     note_blockers(conn, task_id, column_id, short_code)
 }
 
+/// `text` with each character that is not ASCII, and each control
+/// character, as its escape (`\u{e9}`). Pure, host-tested.
+fn header_safe(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| {
+            let keep = c.is_ascii() && !c.is_ascii_control();
+            let escape = (!keep).then(|| c.escape_default());
+            keep.then_some(c)
+                .into_iter()
+                .chain(escape.into_iter().flatten())
+        })
+        .collect()
+}
+
 /// Add the header [`WARNING_HEADER`] to a response, one value for each
-/// warning. A name that is not a correct header value gets its non-ASCII
-/// characters escaped.
+/// warning. A character that is not ASCII is escaped: a header can hold its
+/// bytes, but a client reads such a value as no text and drops the warning
+/// (KAIROS-T-0884).
 pub fn add_header(headers: &mut axum::http::HeaderMap, warnings: &[Warning]) {
     let name = HeaderName::from_static(WARNING_HEADER);
     for warning in warnings {
-        let text = warning.header_text();
-        let value = HeaderValue::from_str(&text)
-            .or_else(|_| HeaderValue::from_str(&text.escape_default().to_string()));
-        if let Ok(value) = value {
+        if let Ok(value) = HeaderValue::from_str(&header_safe(&warning.header_text())) {
             headers.append(name.clone(), value);
         }
     }
@@ -965,6 +977,9 @@ mod tests {
         w.holder = "Zoë".to_string();
         add_header(&mut headers, &[Warning::Claim(w)]);
         assert_eq!(headers.get_all(WARNING_HEADER).iter().count(), 1);
+        // KAIROS-T-0884: a client can read it as text.
+        let text = headers[WARNING_HEADER].to_str().expect("a readable value");
+        assert!(text.contains("claimed by Zo\\u{eb} since"), "{text}");
     }
 
     /// KAIROS-T-0565: the warning of open blockers.

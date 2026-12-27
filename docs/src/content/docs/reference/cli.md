@@ -1681,7 +1681,8 @@ off by default: the move succeeds with a warning. See
 
 Past `size_warning` tasks (15 by default), a new task of an initiative gets a
 warning. The warning asks whether the initiative is too big. The CLI prints
-each `Kairos-Warning` of an answer on stderr. `KAIROS_QUIET=1` stops it.
+each `Kairos-Warning` of an answer on stderr. `KAIROS_QUIET=1` stops it. The
+header gives a character that is not ASCII as its escape: `\u{e9}` for `é`.
 
 ### `kairos boards wip-limit`
 
@@ -2739,7 +2740,7 @@ kairos templates delete <TEMPLATE> --confirm [OPTIONS]
 | `--offset <OFFSET>` | integer | 0 | On `list`: the rows to skip. |
 | `--all` | flag | off | On `list`: read each page. Not with `--limit` or `--offset`. |
 | `--name <NAME>` | string | required on `create` | The name. |
-| `--slug <SLUG>` | string | required on `create` | The slug. |
+| `--slug <SLUG>` | string | required on `create` | The slug: 2 to 63 characters. The first one is a lowercase letter. Each other one is a lowercase letter, a digit, `-` or `_`. It cannot have the form of a UUID. A different slug gives a warning on stderr, and 0.30.0 refuses it (KAIROS-A-0088). |
 | `--item-type <TYPE>` | string | `document` | On `create`: `strategy`, `initiative`, `task`, `document` or `adr`. Each type but `document` has one template; a second one is refused. The type does not change later. |
 | `--task-type <TYPE>` | string | none | On `create` of a task template: `task`, `bug`, `tech_debt`, `support` or `spike`. |
 | `--use-when <TEXT>` | string | empty | When to use the type: one or two sentences. Agents get it at the start of a session. |

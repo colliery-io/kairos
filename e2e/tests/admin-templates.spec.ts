@@ -104,6 +104,24 @@ test('admin templates: create with a metadata field, edit, delete', async ({ pag
       expect(changed.metadata).toEqual([]);
     });
 
+    await test.step('a slug that breaks the rule saves, with a warning', async () => {
+      // KAIROS-T-0884: until 0.30.0 it is a warning, and then a refusal.
+      const slugInput = row.getByLabel('Slug');
+      await expect(slugInput).toHaveValue(slug);
+      await expect(row.getByTestId('slug-rule')).toContainText('2 to 63 characters');
+      await slugInput.fill(`Bad ${RUN}`);
+      await row.getByRole('button', { name: 'Save template', exact: true }).click();
+      const warning = page.locator('.cl-toast', { hasText: 'Kairos refuses it from 0.30.0.' });
+      await expect(warning).toBeVisible();
+      const renamed = page.locator('.kairos-row', {
+        has: page.getByText(`Bad ${RUN}`, { exact: true }),
+      });
+      await expect(renamed.getByLabel('Slug')).toHaveValue(`Bad ${RUN}`);
+      await renamed.getByLabel('Slug').fill(slug);
+      await renamed.getByRole('button', { name: 'Save template', exact: true }).click();
+      await expect(row.getByLabel('Slug')).toHaveValue(slug);
+    });
+
     await test.step('Delete: the template is gone', async () => {
       await (await rowAction(row, 'Delete')).click();
       const dialog = page.getByRole('dialog', { name: `Delete the template ${name}?` });
@@ -118,7 +136,7 @@ test('admin templates: create with a metadata field, edit, delete', async ({ pag
     });
   } finally {
     const left = (await api(token, '/api/templates?limit=200')).items.find(
-      (t: any) => t.slug === slug,
+      (t: any) => t.slug === slug || t.slug === `Bad ${RUN}`,
     );
     if (left) {
       await fetch(`${GUI}/api/templates/${left.id}`, {

@@ -10,12 +10,13 @@ use aurora_dark::components::{
     Button, ConfirmDialog, Empty, ErrorState, Group, Loading, MenuItem, PageHeader, Panel, Select,
     Stack, Switch, Text, TextInput, Textarea,
 };
+use aurora_dark::frame::{Toaster, use_toaster};
 use aurora_dark::tokens::ApiError;
 use leptos::prelude::*;
 
 use super::api;
-use super::row_list::{AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
-use super::{MutationNotice, MutationOutcome, run_mutation};
+use super::row_list::{About, AdminRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
+use super::{MutationNotice, MutationOutcome, SLUG_HINT, run_mutation};
 use crate::auth::use_auth;
 
 /// One editable metadata-association row (definition slug + default +
@@ -90,6 +91,7 @@ fn AssociationsEditor(
 #[component]
 pub fn AdminTemplatesPage() -> impl IntoView {
     let auth = use_auth();
+    let toaster = use_toaster();
     let reload = RwSignal::new(0u32);
     let outcome: RwSignal<MutationOutcome> = RwSignal::new(None);
     let busy = RwSignal::new(false);
@@ -156,9 +158,9 @@ pub fn AdminTemplatesPage() -> impl IntoView {
             reload,
             format!("Kairos made the template \"{n}\"."),
             async move {
-                api::create_template(auth, &n, &s, &c, &metadata)
-                    .await
-                    .map(|_| ())
+                api::create_template(auth, &n, &s, &c, &metadata).await?;
+                show_warnings(toaster);
+                Ok(())
             },
         );
     };
@@ -177,6 +179,9 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                         <TextInput label="Name" value=name placeholder="e.g. PRD"/>
                         <TextInput label="Slug" value=slug placeholder="e.g. prd"/>
                     </Group>
+                    <About>
+                        <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+                    </About>
                     <Textarea label="Starter content (markdown)" value=content rows=6/>
                     <AssociationsEditor rows=entries definition_slugs/>
                     <Group>
@@ -218,6 +223,14 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                 "You cannot get the template back. The documents that came from it keep their text."
             </Text>
         </ConfirmDialog>
+    }
+}
+
+/// Show the warnings of the write: a slug that breaks the rule gives one
+/// until 0.30.0 refuses it (KAIROS-T-0884).
+fn show_warnings(toaster: Toaster) {
+    for warning in crate::api::take_warnings() {
+        toaster.warning(warning);
     }
 }
 
@@ -316,6 +329,7 @@ fn TemplateForm(
     definition_slugs: Memo<Vec<String>>,
 ) -> impl IntoView {
     let auth = use_auth();
+    let toaster = use_toaster();
     let template_id = StoredValue::new(detail.id);
     let edit_name = RwSignal::new(detail.name);
     let edit_slug = RwSignal::new(detail.slug);
@@ -353,9 +367,9 @@ fn TemplateForm(
             reload,
             format!("Kairos changed the template \"{n}\"."),
             async move {
-                api::update_template(auth, &id, &n, &s, &c, &metadata)
-                    .await
-                    .map(|_| ())
+                api::update_template(auth, &id, &n, &s, &c, &metadata).await?;
+                show_warnings(toaster);
+                Ok(())
             },
         );
     };
@@ -365,6 +379,9 @@ fn TemplateForm(
                 <TextInput label="Name" value=edit_name/>
                 <TextInput label="Slug" value=edit_slug/>
             </Group>
+            <About>
+                <Text dimmed=true size="xs" attr:data-testid="slug-rule">{SLUG_HINT}</Text>
+            </About>
             <Textarea label="Content (markdown)" value=edit_content rows=8/>
             <AssociationsEditor rows=edit_entries definition_slugs/>
             <Group>

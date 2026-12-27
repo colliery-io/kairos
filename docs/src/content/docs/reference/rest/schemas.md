@@ -883,7 +883,7 @@ Body of `POST /api/templates` (org admin).
 | `metadata` | array of [`TemplateMetadataEntry`](#templatemetadataentry) | no | Metadata fields the template carries. |
 | `name` | `string` | yes |  |
 | `sections` | array of [`TemplateSection`](#templatesection) | no | The typed sections of the template (KAIROS-T-0729). Default: none. Not sent when empty, so that a server from before the field takes the body. |
-| `slug` | `string` | yes |  |
+| `slug` | `string` | yes | The slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot have the form of a UUID. A different slug gives the header `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0884). |
 | `task_type` | `string`, nullable | no | The task type, for a task template only (`task`, `bug`, `tech_debt`, `support`, `spike`). Not sent when absent. |
 | `use_when` | `string` | no | When to use the type. Default: empty. Not sent when empty. |
 
@@ -3656,7 +3656,7 @@ Body of `PATCH /api/templates/{id}` (org admin). Omitted fields are unchanged; `
 | `metadata` | `array`, nullable | no | Replacement metadata association list. |
 | `name` | `string`, nullable | no |  |
 | `sections` | `array`, nullable | no | Replacement list of the typed sections (KAIROS-T-0729); `[]` removes each one. Not sent when `None`. |
-| `slug` | `string`, nullable | no |  |
+| `slug` | `string`, nullable | no | The new slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot have the form of a UUID. A different slug gives the header `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0884). |
 | `use_when` | `string`, nullable | no | When to use the type (KAIROS-T-0787). Not sent when `None`. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).

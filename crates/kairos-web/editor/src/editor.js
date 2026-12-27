@@ -38,7 +38,9 @@ export async function createEditor(element, options) {
     ctx.update(tableBlockConfig.key, (config) => ({ ...config, selectCellOnClick: false }));
   });
   if (readonly) builder.setReadonly(true);
-  builder.on((listener) => listener.markdownUpdated(() => onChange?.(get())));
+  // Not `markdownUpdated`: it writes the Markdown first, and a fault there
+  // would stop it with no word to the page.
+  builder.on((listener) => listener.updated(() => onChange?.(getOrFailure())));
   const editor = await builder.create();
 
   function get() {
@@ -47,6 +49,17 @@ export async function createEditor(element, options) {
     if (last?.doc === doc) return last.result;
     last = { doc, result: resultOf(editor, stored, findFragile) };
     return last.result;
+  }
+
+  // A read that fails after an edit must reach the page: it has a text that
+  // it cannot save.
+  function getOrFailure() {
+    try {
+      return get();
+    } catch (error) {
+      console.error(error);
+      return { sure: false, reason: `the read failed: ${error.message}` };
+    }
   }
 
   function findFragile() {

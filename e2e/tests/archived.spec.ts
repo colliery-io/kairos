@@ -463,7 +463,7 @@ test('an archived neighbour is marked in the panel and on the canvas', async ({
   });
 
   await test.step('the graph draws it, marked', async () => {
-    await page.goto(`/search/relationships/${parent.short_code}`);
+    await page.goto(`/items/${parent.short_code}?view=graph`);
     // COLLIERY-T-1836: the Aurora `Dag`; a node's `data-id` is its code.
     // KAIROS-T-0492: the initiative is the header of the group of its task.
     await expect(

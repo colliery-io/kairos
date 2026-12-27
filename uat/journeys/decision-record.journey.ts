@@ -307,7 +307,7 @@ journey(
       // ADRs are never canvas nodes (the canvas is strategy/initiative/
       // task); the supersession shows up as supporting material instead.
       await panel(page, 'Relationships').getByRole('link', { name: 'Open the graph explorer' }).click();
-      await page.waitForURL(new RegExp(`/search/relationships/${replacement}`));
+      await page.waitForURL(new RegExp(`/items/${replacement}\\?view=graph`));
       const material = panel(page, 'Supporting material');
       await expect(material).toBeVisible({ timeout: 20_000 });
       await expect(material.getByText(`${replacement} → supersedes`)).toBeVisible();

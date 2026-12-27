@@ -442,6 +442,9 @@ Use these components. Do not make a second one for the same job.
   actions are in its "More" menu, and a delete asks first. A closed entry
   reads nothing. An entry with a page of its own is an `AdminLinkRow`: a
   click opens that page. `About` holds the rules of the fields of a form.
+- **The graph of an item** (`pages/search/graph.rs`) is a tab of the item
+  page. The page keeps the header, the tabs and the drafts when the tab
+  changes. A link to it is `item::graph_href`.
 - **The history of an item** (`pages/activity/history.rs`). The version list
   is beside the shown version. A diff shows with `DiffLines`. An answer of the
   server names its item, so a late one changes no other item.

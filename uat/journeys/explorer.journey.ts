@@ -188,7 +188,7 @@ journey(
     await step(carol, 'switches to the graph and refocuses on the initiative above it', async () => {
       const page = await carol.gui();
       await panel(page, 'Relationships').getByRole('link', { name: 'Open the graph explorer' }).click();
-      await page.waitForURL(new RegExp(`/search/relationships/${subject}`));
+      await page.waitForURL(new RegExp(`/items/${subject}\\?view=graph`));
       await expect(focusNode(page)).toHaveAttribute('data-id', subject, {
         timeout: 20_000,
       });
@@ -196,7 +196,7 @@ journey(
       expect(before, 'the initiative is on the task\'s canvas').toContain(initiative);
       // Clicking a non-focus node refocuses and extends `?trail=`.
       await node(page, initiative).click();
-      await page.waitForURL(new RegExp(`/search/relationships/${initiative}\\?trail=${subject}`));
+      await page.waitForURL(new RegExp(`/items/${initiative}\\?view=graph&trail=${subject}`));
       await expectFocus(page, initiative);
       return { from: subject, now_focused: initiative, trail: subject, canvas_had: before.length };
     });
@@ -207,7 +207,7 @@ journey(
       expect(above, 'a strategy sits above the initiative').not.toHaveLength(0);
       strategy = above[0];
       await node(page, strategy).click();
-      await page.waitForURL(new RegExp(`/search/relationships/${strategy}\\?trail=`));
+      await page.waitForURL(new RegExp(`/items/${strategy}\\?view=graph&trail=`));
       await expectFocus(page, strategy);
       await expect(page.getByText('trail:')).toBeVisible();
       canvas = await drawn(page);
@@ -233,10 +233,10 @@ journey(
       // A click refocuses the graph on the sibling; a double click on the
       // focus node opens its item (COLLIERY-T-1836, the Aurora `Dag`).
       await node(page, sibling).click();
-      await page.waitForURL(new RegExp(`/search/relationships/${sibling}\\?trail=`));
+      await page.waitForURL(new RegExp(`/items/${sibling}\\?view=graph&trail=`));
       await expect(focusNode(page)).toHaveAttribute('data-id', sibling, { timeout: 20_000 });
       await focusNode(page).dblclick();
-      await page.waitForURL(new RegExp(`/items/${sibling}`));
+      await page.waitForURL(new RegExp(`/items/${sibling}$`));
       await openItem(page, sibling);
       return { sibling, shares_parent_with: subject, under: initiative };
     });

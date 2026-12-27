@@ -814,7 +814,7 @@ fn ResultGroup(
             .into_iter()
             .map(|hit| {
                 let detail = format!("/items/{}", hit.short_code);
-                let explore = format!("/search/relationships/{}", hit.short_code);
+                let explore = crate::pages::item::graph_href(&hit.short_code, &[]);
                 let created = hit.created_at.clone();
                 let task_pill = hit.task_type.clone().filter(|t| t != "task").map(|t| {
                     // The colors of the board card (KAIROS-T-0796: a

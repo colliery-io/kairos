@@ -103,6 +103,24 @@ async function moveTo(token: string, board: Board, code: string, name: string) {
 const node = (page: Page, code: string) => page.locator(`.cl-dag__node[data-id="${code}"]`);
 const doneMark = (page: Page, code: string) =>
   node(page, code).locator('.cl-dag__mark', { hasText: /^done$/ });
+// KAIROS-T-0867: a done node has a green edge and no pill, and its accessible
+// name still says it.
+const expectDone = async (page: Page, code: string) => {
+  await expect(node(page, code)).toHaveClass(/cl-dag__node--done/);
+  await expect(node(page, code)).toHaveAccessibleName(/, done$/);
+  await expect(doneMark(page, code)).toBeHidden();
+  const edge = await node(page, code)
+    .locator('.cl-dag__box')
+    .evaluate((el) => {
+      const probe = document.createElement('i');
+      probe.style.color = 'var(--ok)';
+      el.closest('.kairos-graph')!.appendChild(probe);
+      const colours = [getComputedStyle(el).stroke, getComputedStyle(probe).color];
+      probe.remove();
+      return colours;
+    });
+  expect(edge[0]).toBe(edge[1]);
+};
 
 test('graph-done: a completed blocker on a different board changes the card and the arrow', async ({
   page,
@@ -183,7 +201,7 @@ test('graph-done: a completed blocker on a different board changes the card and 
 
       // The node says that its item is in a done column.
       await expect(node(page, blocker)).toHaveClass(/cl-dag__node--done/);
-      await expect(doneMark(page, blocker)).toHaveText('done');
+      await expectDone(page, blocker);
       await expect(node(page, second)).not.toHaveClass(/cl-dag__node--done/);
       await expect(doneMark(page, second)).toHaveCount(0);
       await expect(doneMark(page, waiting)).toHaveCount(0);
@@ -222,9 +240,7 @@ test('graph-done: a completed blocker on a different board changes the card and 
     await test.step('d. the legend names the two styles', async () => {
       const legend = page.locator('.cl-dag-legend');
       await expect(legend.getByText('Open blocker', { exact: true })).toBeVisible();
-      await expect(
-        legend.getByText('Resolved: one end is in a done column', { exact: true }),
-      ).toBeVisible();
+      await expect(legend.getByText('Resolved blocker', { exact: true })).toBeVisible();
       // Each sample has the style of the arrow that it explains.
       const dash = (el: Element) => getComputedStyle(el).strokeDasharray;
       const sample = (label: string) =>
@@ -233,7 +249,7 @@ test('graph-done: a completed blocker on a different board changes the card and 
           .locator('path.cl-dag__edge');
       await expect(legend.locator('.cl-dag-legend__item')).toHaveCount(2);
       expect(await sample('Open blocker').evaluate(dash)).toBe(await open.evaluate(dash));
-      expect(await sample('Resolved: one end is in a done column').evaluate(dash)).toBe(
+      expect(await sample('Resolved blocker').evaluate(dash)).toBe(
         await resolved.evaluate(dash),
       );
     });
@@ -242,7 +258,7 @@ test('graph-done: a completed blocker on a different board changes the card and 
       await moveTo(alice, elsewhere, second, 'Completed');
       await expect(resolved).toHaveCount(2, { timeout: 20_000 });
       await expect(open).toHaveCount(0);
-      await expect(doneMark(page, second)).toHaveText('done');
+      await expectDone(page, second);
     });
   } finally {
     // Put the cards away, so that the boards are as the seed made them.

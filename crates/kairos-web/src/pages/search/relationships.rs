@@ -1,32 +1,31 @@
-//! `/search/relationships/:code` (KAIROS-T-0089): the route shell for the
-//! focal flight-level graph — the old five-panel explorer is gone; the
-//! canvas and its side/manage panels live in [`super::graph`]. Re-mounts
-//! when `:code` changes (refocus navigates here with a `?trail=`).
+//! `/search/relationships/:code`: the address that the graph had before it
+//! was a tab of the item page (KAIROS-T-0867). An old link goes to the tab,
+//! with its trail.
 
-use aurora_dark::components::PageHeader;
 use leptos::prelude::*;
-use leptos_router::hooks::use_params_map;
+use leptos_router::NavigateOptions;
+use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 
-use super::graph::GraphView;
+use super::graph::trail_of;
+use crate::pages::item::graph_href;
 
-/// The route wrapper; the view's question is the page subtitle.
+/// Go to the Graph tab of the item, in place of this history entry.
 #[component]
 pub fn RelationshipsPage() -> impl IntoView {
     let params = use_params_map();
-    view! {
-        {move || {
-            let code = params
-                .read()
-                .get("code")
-                .unwrap_or_default()
-                .to_uppercase();
-            view! {
-                <PageHeader
-                    title=code.clone()
-                    sub="What does this depend on, what does it feed into, where does it sit?"
-                />
-                <GraphView short_code=code/>
-            }
-        }}
-    }
+    let query = use_query_map();
+    let navigate = use_navigate();
+    Effect::new(move |_| {
+        let code = params.read().get("code").unwrap_or_default().to_uppercase();
+        if !code.is_empty() {
+            let trail = trail_of(query.read().get("trail").as_deref());
+            navigate(
+                &graph_href(&code, &trail),
+                NavigateOptions {
+                    replace: true,
+                    ..Default::default()
+                },
+            );
+        }
+    });
 }

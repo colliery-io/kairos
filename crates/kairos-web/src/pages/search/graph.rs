@@ -45,6 +45,7 @@ use super::graph_model::{
 use super::{RELATIONSHIPS, data, entity_color};
 use crate::api;
 use crate::auth::use_auth;
+use crate::pages::item::graph_href;
 
 /// One row of the supporting-material side panel.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,8 +64,17 @@ struct PanelRow {
     archived_at: Option<String>,
 }
 
-/// The focal graph, standalone: `short_code` is its only input (T-0090
-/// mounts the same component on the item detail's Graph tab).
+/// The items of a `?trail=`, the oldest first. Pure, host-tested.
+pub(super) fn trail_of(raw: Option<&str>) -> Vec<String> {
+    raw.unwrap_or_default()
+        .split(',')
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The focal graph, the content of the Graph tab of an item. The item page
+/// has the title and the tabs (KAIROS-T-0867).
 #[component]
 pub fn GraphView(#[prop(into)] short_code: String) -> impl IntoView {
     let auth = use_auth();
@@ -152,27 +162,12 @@ pub fn GraphView(#[prop(into)] short_code: String) -> impl IntoView {
 
     // The visited-focus trail rides `?trail=` so back returns cleanly.
     let query = use_query_map();
-    let trail = move || -> Vec<String> {
-        query
-            .read()
-            .get("trail")
-            .map(|raw| {
-                raw.split(',')
-                    .filter(|part| !part.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
+    let trail = move || trail_of(query.read().get("trail").as_deref());
     let navigate = use_navigate();
     let refocus = move |target: String| {
         let mut breadcrumbs = trail();
         breadcrumbs.push(code.get_value());
-        let href = format!(
-            "/search/relationships/{target}?trail={}",
-            breadcrumbs.join(",")
-        );
-        navigate(&href, Default::default());
+        navigate(&graph_href(&target, &breadcrumbs), Default::default());
     };
 
     view! {
@@ -250,14 +245,7 @@ pub fn GraphView(#[prop(into)] short_code: String) -> impl IntoView {
                         .iter()
                         .enumerate()
                         .map(|(index, crumb)| {
-                            let href = if index == 0 {
-                                format!("/search/relationships/{crumb}")
-                            } else {
-                                format!(
-                                    "/search/relationships/{crumb}?trail={}",
-                                    breadcrumbs[..index].join(",")
-                                )
-                            };
+                            let href = graph_href(crumb, &breadcrumbs[..index]);
                             let crumb = crumb.clone();
                             view! {
                                 <Group gap="xs">
@@ -292,14 +280,6 @@ pub fn GraphView(#[prop(into)] short_code: String) -> impl IntoView {
                 view! {
                     <Stack gap="md">
                         {trail_chips}
-                        <Panel
-                            title="Work graph"
-                            caption="An arrow shows a block: work goes from left to right. \
-                                     Items in one column can go in parallel. A box holds the \
-                                     tasks of a parent. Click an item to move the focus to it. \
-                                     Double-click an item to open it. Click +N to show more \
-                                     items."
-                        >
                             <WorkCanvas
                                 canvas=canvas
                                 focus=focus_code.clone()
@@ -314,12 +294,9 @@ pub fn GraphView(#[prop(into)] short_code: String) -> impl IntoView {
                                 on_open=Callback::new(open_item)
                                 on_more=Callback::new(move |target: String| expand(target))
                             />
-                        </Panel>
                         {(!panel_rows.is_empty()).then(|| view! {
                             <Panel
                                 title="Supporting material"
-                                caption="documents & ADRs — supports · informs · supersedes · amends; \
-                                         blocks to or from a group"
                             >
                                 <Stack gap="xs">
                                     {panel_rows.into_iter().map(|row| {
@@ -373,6 +350,8 @@ struct ViewState {
     /// The zoom of the first fit. It sets the height of the viewport.
     fit: RwSignal<f64>,
     fitted: RwSignal<bool>,
+    /// The help is open.
+    help: RwSignal<bool>,
 }
 
 impl ViewState {
@@ -382,6 +361,7 @@ impl ViewState {
             pan: RwSignal::new((0.0, 0.0)),
             fit: RwSignal::new(1.0),
             fitted: RwSignal::new(false),
+            help: RwSignal::new(false),
         }
     }
 }
@@ -828,23 +808,49 @@ fn WorkCanvas(
     view! {
         <div class="kairos-graph" data-testid="item-graph">
             <div class="kairos-graph__toolbar">
-                <div class="kairos-graph__legend" aria-label="States">{state_legend}</div>
-                {(!used_styles.is_empty()).then(|| view! { <DagLegend styles=used_styles/> })}
-                <Group gap="xs">
-                    <Button variant="default" size="xs" on_click=Callback::new(move |_| zoom_by(1.0 / ZOOM_STEP, None))>
-                        "Zoom out"
+                <div class="kairos-graph__key" role="group" aria-label="Key">
+                    <div class="kairos-graph__legend">{state_legend}</div>
+                    {(!used_styles.is_empty()).then(|| view! { <DagLegend styles=used_styles/> })}
+                </div>
+                <div class="kairos-graph__controls" role="group" aria-label="Zoom">
+                    <Button variant="default" size="xs" attr:aria-label="Zoom out"
+                        on_click=Callback::new(move |_| zoom_by(1.0 / ZOOM_STEP, None))>
+                        "−"
                     </Button>
                     <span class="kairos-graph__zoom cl-mono" data-testid="graph-zoom">
                         {move || format!("{:.0}%", vs.scale.get() * 100.0)}
                     </span>
-                    <Button variant="default" size="xs" on_click=Callback::new(move |_| zoom_by(ZOOM_STEP, None))>
-                        "Zoom in"
+                    <Button variant="default" size="xs" attr:aria-label="Zoom in"
+                        on_click=Callback::new(move |_| zoom_by(ZOOM_STEP, None))>
+                        "+"
                     </Button>
                     <Button variant="default" size="xs" on_click=Callback::new(move |_| fit())>
                         "Fit"
                     </Button>
-                </Group>
+                </div>
+                <Button variant="default" size="xs" attr:aria-label="Help"
+                    attr:aria-expanded=move || vs.help.get().to_string()
+                    on_click=Callback::new(move |_| vs.help.update(|open| *open = !*open))>
+                    "?"
+                </Button>
             </div>
+            <Show when=move || vs.help.get()>
+                <div class="kairos-graph__help" data-testid="graph-help">
+                    <Text dimmed=true size="sm">
+                        "An arrow shows a block: work goes from left to right. Items in one \
+                         column can go in parallel. A resolved blocker has an end in a done \
+                         column, and it does not block. A box holds the tasks of a parent."
+                    </Text>
+                    <Text dimmed=true size="sm">
+                        "Click an item to move the focus to it. Double-click an item to open \
+                         it. Click +N to show more items."
+                    </Text>
+                    <Text dimmed=true size="sm">
+                        "Drag the background to move the graph. To zoom, hold Ctrl or Cmd and \
+                         turn the wheel."
+                    </Text>
+                </div>
+            </Show>
             <div
                 class="kairos-graph__viewport"
                 node_ref=viewport
@@ -1106,6 +1112,22 @@ fn ManagePanel(
 mod tests {
     use super::*;
     use graph_model::blocks_resolved;
+
+    #[test]
+    fn a_trail_goes_through_the_address() {
+        assert!(trail_of(None).is_empty());
+        assert!(trail_of(Some("")).is_empty());
+        let trail = trail_of(Some("DEMO-T-0001,,DEMO-I-0002"));
+        assert_eq!(trail, ["DEMO-T-0001", "DEMO-I-0002"]);
+        assert_eq!(
+            graph_href("DEMO-S-0003", &trail),
+            "/items/DEMO-S-0003?view=graph&trail=DEMO-T-0001,DEMO-I-0002"
+        );
+        assert_eq!(
+            graph_href("DEMO-S-0003", &[]),
+            "/items/DEMO-S-0003?view=graph"
+        );
+    }
 
     fn node(id: &str, done: bool) -> data::GraphNode {
         data::GraphNode {

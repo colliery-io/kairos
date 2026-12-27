@@ -846,6 +846,11 @@ a.kairos-row__toggle {
   font-family: var(--font-mono);
 }
 
+/* The old version stays, dim, until the next one is there. */
+.kairos-history__panel[aria-busy="true"] {
+  opacity: 0.5;
+}
+
 /* The menu opens to the left, so its button is at the right edge. */
 .kairos-history__more {
   margin-left: auto;

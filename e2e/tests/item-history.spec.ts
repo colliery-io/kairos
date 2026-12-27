@@ -10,9 +10,11 @@
 //   4. "Roll back" is in the menu of the version, not on the current one, and
 //      the page shows the new version after it;
 //   5. an item with one version shows its content;
-//   6. nothing scrolls to the side at 390 px.
+//   6. "Retry" reads a version that failed, and a base that the history does
+//      not have leaves "Compare with…" for a different one;
+//   7. nothing scrolls to the side at 390 px.
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, getTask, loadBoard, patchTask, tryArchiveTask } from '../helpers/api';
 
@@ -49,9 +51,9 @@ test('the history of an item: a version list beside the diff', async ({ page }) 
       });
       await page.goto(`/activity/history/${code}`);
       await expect(heading(1)).toHaveText('v1', { timeout: 30_000 });
-      await expect(panel(1).getByRole('region', { name: 'Full text of v1' }).or(
-        panel(1).locator('pre').first(),
-      )).toBeVisible();
+      const content = (await getTask(GUI, token, code)).content.trim().split('\n')[0];
+      expect(content.length).toBeGreaterThan(0);
+      await expect(panel(1).getByLabel('Full text of v1')).toContainText(content);
       await expect(panel(1).getByLabel('Compare with…')).toHaveCount(0);
       await expect(panel(1).getByRole('button', { name: /^More for/ })).toHaveCount(0);
     });
@@ -69,6 +71,38 @@ test('the history of an item: a version list beside the diff', async ({ page }) 
       await expect(panel(52).getByRole('button', { name: /^More for/ })).toHaveCount(0);
     });
 
+    await test.step('a turn of the page keeps the newest version', async () => {
+      const pager = page.locator('[data-testid="history-pager"]');
+      await pager.getByRole('button', { name: 'Next' }).click();
+      await expect(line(1)).toBeVisible();
+      await expect(heading(52)).toHaveText('v52 against v51');
+      await pager.getByRole('button', { name: 'Previous' }).click();
+      await expect(line(52)).toBeVisible();
+    });
+
+    await test.step('Retry reads a version that failed; a missing base', async () => {
+      const at = (n: number) => (url: URL) =>
+        url.pathname.endsWith(`/${code}/history`) && url.searchParams.get('version') === `${n}`;
+      const [v30, v19] = [at(30), at(19)];
+      const fail = (status: number) => (route: Route) =>
+        route.fulfill({ status, json: { error: { code: 'X', message: 'No answer.' } } });
+      await page.route(v30, fail(500));
+      await line(30).click();
+      const retry = page.getByRole('button', { name: 'Retry' });
+      await expect(retry).toBeVisible();
+      await page.unroute(v30);
+      await retry.click();
+      await expect(heading(30)).toHaveText('v30 against v29');
+
+      await page.route(v19, fail(404));
+      await line(20).click();
+      await expect(panel(20)).toContainText('The history has no version v19 to compare with.');
+      await expect(panel(20)).toContainText('Line of 20');
+      await page.unroute(v19);
+      await panel(20).getByLabel('Compare with…').selectOption('18');
+      await expect(heading(20)).toHaveText('v20 against v18');
+    });
+
     await test.step('a click on a version, and a different base', async () => {
       await line(40).click();
       await expect(heading(40)).toHaveText('v40 against v39');
@@ -79,7 +113,9 @@ test('the history of an item: a version list beside the diff', async ({ page }) 
       await panel(40).getByRole('button', { name: 'Full text' }).click();
       await expect(panel(40).getByText('- Line of 10')).toHaveCount(0);
       await expect(panel(40)).toContainText('Line of 40');
-      await panel(40).getByRole('button', { name: 'Changes' }).click();
+      // The next version opens with its changes.
+      await line(41).click();
+      await expect(panel(41).getByText('+ Line of 41')).toBeVisible();
       // The last line of the page: version 2 is on the next page.
       await line(3).click();
       await expect(heading(3)).toHaveText('v3 against v2');

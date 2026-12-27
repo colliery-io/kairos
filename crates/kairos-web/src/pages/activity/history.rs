@@ -104,7 +104,7 @@ fn diff_line_style(sign: char) -> String {
         _ => "--muted",
     };
     format!(
-        "margin:0;white-space:pre-wrap;font-family:var(--font-mono);\
+        "margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-mono);\
          font-size:var(--fs-xs);line-height:1.5;color:var({color});"
     )
 }
@@ -284,14 +284,6 @@ pub fn ItemHistoryPage() -> impl IntoView {
     // first page.
     let history_offset = RwSignal::new(0usize);
     let history_limit = RwSignal::new(HISTORY_PAGE);
-    Effect::new(move |previous: Option<String>| {
-        let now = code.get();
-        if previous.is_some_and(|previous| previous != now) {
-            history_offset.set(0);
-            notice.set(None);
-        }
-        now
-    });
     let versions = LocalResource::new(move || {
         auth.track_session();
         let _ = refresh.get();
@@ -333,6 +325,8 @@ pub fn ItemHistoryPage() -> impl IntoView {
     let mode = RwSignal::new(CHANGES.to_string());
     let view_model = LocalResource::new(move || {
         auth.track_session();
+        // "Retry" reads the version again, not the list only.
+        let _ = refresh.get();
         let shown = shown.get();
         async move {
             match shown {
@@ -346,6 +340,18 @@ pub fn ItemHistoryPage() -> impl IntoView {
     let confirm_open = RwSignal::new(false);
     let rollback_target = RwSignal::new(None::<i32>);
     let rollback_busy = RwSignal::new(false);
+    // A new item in the URL: nothing of the old one stays.
+    Effect::new(move |previous: Option<String>| {
+        let now = code.get();
+        if previous.is_some_and(|previous| previous != now) {
+            history_offset.set(0);
+            notice.set(None);
+            chosen.set(None);
+            mode.set(CHANGES.to_string());
+            confirm_open.set(false);
+        }
+        now
+    });
     let toaster = use_toaster();
     let run_rollback = move || {
         if rollback_busy.get_untracked() {
@@ -354,14 +360,14 @@ pub fn ItemHistoryPage() -> impl IntoView {
         let Some(version) = rollback_target.get_untracked() else {
             return;
         };
+        let code = code.get_untracked();
         // KAIROS-T-0578: the version of the item that the page shows.
         let Some(loaded) = head.with_untracked(|head| match head {
-            Some(Ok((item, _))) => Some(item.version),
+            Some(Ok((item, _))) if item.short_code == code => Some(item.version),
             _ => None,
         }) else {
             return;
         };
-        let code = code.get_untracked();
         rollback_busy.set(true);
         notice.set(None);
         leptos::task::spawn_local(async move {
@@ -484,7 +490,7 @@ pub fn ItemHistoryPage() -> impl IntoView {
                         let total = usize::try_from(page.list.total).unwrap_or(0);
                         view! {
                             <Panel title="Versions">
-                                <VersionList page names item shown chosen/>
+                                <VersionList page names item shown chosen mode/>
                                 {(total > HISTORY_PAGE).then(|| view! {
                                     <div data-testid="history-pager">
                                         <Pagination offset=history_offset limit=history_limit
@@ -497,7 +503,8 @@ pub fn ItemHistoryPage() -> impl IntoView {
                     }
                 }}
                 {move || match view_model.get() {
-                    None | Some(Ok(None)) => ().into_any(),
+                    None => view! { <Loading label="Loading version…"/> }.into_any(),
+                    Some(Ok(None)) => ().into_any(),
                     Some(Err(error)) => view! { <ErrorState error on_retry=retry/> }.into_any(),
                     Some(Ok(Some(model))) => {
                         let bases = versions
@@ -564,6 +571,7 @@ fn VersionList(
     item: Memo<Option<ItemHead>>,
     shown: Memo<Option<Shown>>,
     chosen: RwSignal<Option<Shown>>,
+    mode: RwSignal<String>,
 ) -> impl IntoView {
     let rows = page
         .list
@@ -583,7 +591,10 @@ fn VersionList(
                         class="kairos-history__version"
                         data-version=version
                         aria-current=move || is_shown().then_some("true")
-                        on:click=move |_| chosen.set(Some(pick.clone()))
+                        on:click=move |_| {
+                            chosen.set(Some(pick.clone()));
+                            mode.set(CHANGES.to_string());
+                        }
                     >
                         <span class="kairos-history__number">
                             <span>{format!("v{version}")}</span>
@@ -603,7 +614,7 @@ fn VersionList(
             }
         })
         .collect_view();
-    view! { <ol class="kairos-history__list" data-testid="version-list">{rows}</ol> }
+    view! { <ol class="kairos-history__list" data-testid="version-list" aria-label="Versions">{rows}</ol> }
 }
 
 /// The shown version: its changes against the base, or its full text.
@@ -635,9 +646,18 @@ fn VersionPanel(
         let editor = names.with(|names| editor_of(names, &user_id, agent_key_id.as_deref()));
         format!("{editor} · {when}")
     };
-    let compare = base.as_ref().map(|base| {
+    let base_version = base.as_ref().map(|base| base.version);
+    // The page shows this version until the answer for the next one is there.
+    let is_late = move || {
+        shown.with(|shown| {
+            shown.as_ref().is_some_and(|shown| {
+                shown.version != version || shown.base != base_version.or(missing)
+            })
+        })
+    };
+    let compare = {
         let mut options = bases;
-        options.push(base.version);
+        options.extend(base_version);
         options.retain(|other| *other != version);
         options.sort_unstable_by(|a, b| b.cmp(a));
         options.dedup();
@@ -645,7 +665,7 @@ fn VersionPanel(
             .into_iter()
             .map(|other| (other.to_string(), format!("v{other}")))
             .collect();
-        let value = RwSignal::new(base.version.to_string());
+        let value = RwSignal::new(base_version.map(|v| v.to_string()).unwrap_or_default());
         let on_change = Callback::new(move |base: String| {
             if let (Some(now), Ok(base)) = (shown.get_untracked(), base.parse()) {
                 chosen.set(Some(Shown {
@@ -653,13 +673,20 @@ fn VersionPanel(
                     base: Some(base),
                     ..now
                 }));
+                mode.set(CHANGES.to_string());
             }
         });
         view! {
-            <Select label="Compare with…" option_pairs=pairs value on_change/>
-            <SegmentedControl options=vec![CHANGES.to_string(), FULL_TEXT.to_string()] value=mode/>
+            {(!pairs.is_empty()).then(|| view! {
+                <Select label="Compare with…" option_pairs=pairs value on_change
+                    placeholder=if base_version.is_none() { "no version" } else { "" }/>
+            })}
+            {base_version.map(|_| view! {
+                <SegmentedControl options=vec![CHANGES.to_string(), FULL_TEXT.to_string()]
+                    value=mode/>
+            })}
         }
-    });
+    };
     // Rollback is a versioned WRITE (copy-forward, A-0004), and every write
     // path resolves live-only: an archived item has none. The current version
     // has nothing to roll back to.
@@ -681,7 +708,12 @@ fn VersionPanel(
     let base = StoredValue::new(base);
     let snapshot = StoredValue::new(snapshot);
     view! {
-        <div data-testid="version-panel" data-version=version>
+        <div
+            class="kairos-history__panel"
+            data-testid="version-panel"
+            data-version=version
+            aria-busy=move || is_late().to_string()
+        >
             <Panel title>
                 <Stack gap="sm">
                     <Group justify="between" wrap=true>
@@ -710,7 +742,7 @@ fn VersionPanel(
                             let snapshot = snapshot.get_value();
                             view! {
                                 <Text bright=true>{snapshot.title}</Text>
-                                <CodeBlock code=snapshot.content wrap=true
+                                <CodeBlock code=snapshot.content wrap=true max_height="70vh"
                                     label=format!("Full text of v{version}")/>
                             }.into_any()
                         }

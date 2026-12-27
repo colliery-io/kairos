@@ -13,17 +13,20 @@
 //! board who is not an org admin also opens this page: it shows the list
 //! and the links only. The controls of the org admin (role, removal, add,
 //! agent keys) are hidden for that viewer; the server refuses them anyway.
+//!
+//! KAIROS-T-0888: one line for each person, a link to the grants page
+//! ([`super::row_list`]). The actions are in its menu, and only an org admin
+//! has the menu.
 
 use aurora_dark::components::{
-    Anchor, Button, ConfirmDialog, Divider, Empty, ErrorState, Group, Loading, PageHeader, Panel,
-    Pill, Select, Stack, Text, TextInput,
+    Button, ConfirmDialog, Empty, ErrorState, Group, Loading, MenuItem, PageHeader, Panel, Select,
+    Stack, Text, TextInput,
 };
-use aurora_dark::tokens::token;
 use leptos::prelude::*;
 
 use super::api;
 use super::gating;
-use super::row_list::{Composer, FormToggle};
+use super::row_list::{AdminLinkRow, Composer, FormToggle, NoMatch, RowFilter, RowList};
 use super::{MutationNotice, MutationOutcome, run_mutation};
 use crate::auth::use_auth;
 
@@ -42,7 +45,9 @@ pub fn AdminMembersPage() -> impl IntoView {
     });
     let whoami = crate::app::use_whoami();
     // The org-admin controls show only when whoami says so.
-    let viewer_is_admin = move || matches!(whoami.get(), Some(Ok(me)) if gating::is_org_admin(&me));
+    let viewer_is_admin =
+        Memo::new(move |_| matches!(whoami.get(), Some(Ok(me)) if gating::is_org_admin(&me)));
+    let rows = RowList::new();
 
     let add_email = RwSignal::new(String::new());
     let add_role = RwSignal::new("member".to_string());
@@ -102,13 +107,13 @@ pub fn AdminMembersPage() -> impl IntoView {
         <PageHeader title="Organization members"
             sub="Click a name to set the grants of the person on many boards."
             right=Box::new(move || view! {
-                <Show when=viewer_is_admin>
+                <Show when=move || viewer_is_admin.get()>
                     <FormToggle open=adding new="New member"/>
                 </Show>
             }.into_any())/>
         <Stack gap="md">
             <MutationNotice outcome/>
-            <Show when=viewer_is_admin>
+            <Show when=move || viewer_is_admin.get()>
             <Composer open=adding>
             <Panel title="Add member by email">
                 <Group align="end" gap="sm" wrap=true>
@@ -123,6 +128,7 @@ pub fn AdminMembersPage() -> impl IntoView {
             </Composer>
             </Show>
             <Panel title="Members">
+                <RowFilter list=rows label="Find a person by name, email or role"/>
                 {move || match members.get() {
                     None => view! { <Loading/> }.into_any(),
                     Some(Err(error)) => view! {
@@ -132,63 +138,55 @@ pub fn AdminMembersPage() -> impl IntoView {
                         <Empty message="The list of members is empty. This is a fault, \
                                         because you are a member."/>
                     }.into_any(),
-                    Some(Ok(list)) => list.into_iter().map(|member| {
-                        let grants_href = format!("/admin/members/{}", member.user_id);
-                        let user_id = StoredValue::new(member.user_id);
-                        let is_admin = member.role == "admin";
-                        let role_color = if is_admin { token::GOLD } else { token::ICE };
-                        let email = member.email.clone();
-                        let toggled_email = email.clone();
-                        let removed_email = email.clone();
-                        // A new admin needs no question. To take the role away
-                        // can close the admin pages for the person who clicks.
-                        let on_toggle_role = move |_| {
-                            let person = (user_id.get_value(), toggled_email.clone());
-                            if is_admin {
-                                demoting.set(person);
-                                demote_open.set(true);
-                            } else {
-                                set_role(person, "admin");
-                            }
-                        };
-                        let on_remove = move |_| {
-                            deleting.set((user_id.get_value(), removed_email.clone()));
-                            delete_open.set(true);
-                        };
-                        let on_toggle_role = Callback::new(on_toggle_role);
-                        let on_remove = Callback::new(on_remove);
+                    Some(Ok(list)) => {
+                        let actions = viewer_is_admin.get();
                         view! {
-                            <Stack gap="xs">
-                                <Group justify="between" wrap=true>
-                                    <Group gap="sm">
-                                        <Anchor href=grants_href>
-                                            {member.display_name.clone()}
-                                        </Anchor>
-                                        <Text dimmed=true size="sm">{email.clone()}</Text>
-                                        <Pill color=role_color>
-                                            {member.role.clone()}
-                                        </Pill>
-                                    </Group>
-                                    <Show when=viewer_is_admin>
-                                    <Group gap="xs">
-                                        <Button variant="default" size="xs"
-                                            on_click=on_toggle_role>
-                                            {if is_admin { "Make member" } else { "Make admin" }}
-                                        </Button>
-                                        <Button variant="default" size="xs" bad=true
-                                            on_click=on_remove>
-                                            "Remove"
-                                        </Button>
-                                    </Group>
-                                    </Show>
-                                </Group>
-                                <Divider/>
-                            </Stack>
-                        }
-                    }).collect_view().into_any(),
+                            <NoMatch list=rows texts=list.iter().map(filter_texts).collect()/>
+                            {list.into_iter().map(|member| {
+                                let href = format!("/admin/members/{}", member.user_id);
+                                let texts = filter_texts(&member);
+                                let is_admin = member.role == "admin";
+                                let person =
+                                    StoredValue::new((member.user_id, member.email.clone()));
+                                // A new admin needs no question. To take the role away
+                                // can close the admin pages for the person who clicks.
+                                let on_toggle_role = Callback::new(move |()| {
+                                    let person = person.get_value();
+                                    if is_admin {
+                                        demoting.set(person);
+                                        demote_open.set(true);
+                                    } else {
+                                        set_role(person, "admin");
+                                    }
+                                });
+                                let on_remove = Callback::new(move |()| {
+                                    deleting.set(person.get_value());
+                                    delete_open.set(true);
+                                });
+                                let menu = actions.then(|| {
+                                    let menu: ChildrenFn = std::sync::Arc::new(move || {
+                                        view! {
+                                            <MenuItem on_click=on_toggle_role>
+                                                {if is_admin { "Make member" } else { "Make admin" }}
+                                            </MenuItem>
+                                            <MenuItem danger=true on_click=on_remove>
+                                                "Remove"
+                                            </MenuItem>
+                                        }
+                                        .into_any()
+                                    });
+                                    menu
+                                });
+                                view! {
+                                    <AdminLinkRow list=rows href title=member.display_name
+                                        quiet=member.email texts facts=vec![member.role] menu/>
+                                }
+                            }).collect_view()}
+                        }.into_any()
+                    }
                 }}
             </Panel>
-            <Show when=viewer_is_admin>
+            <Show when=move || viewer_is_admin.get()>
             <super::agent_keys::OrgAgentKeysPanel reload/>
             // KAIROS-T-0587: the service accounts and their keys.
             <super::service_accounts::ServiceAccountsPanel reload/>
@@ -222,4 +220,13 @@ pub fn AdminMembersPage() -> impl IntoView {
             </Text>
         </ConfirmDialog>
     }
+}
+
+/// The texts that the filter reads. Pure.
+fn filter_texts(member: &api::OrgMember) -> Vec<String> {
+    vec![
+        member.display_name.clone(),
+        member.email.clone(),
+        member.role.clone(),
+    ]
 }

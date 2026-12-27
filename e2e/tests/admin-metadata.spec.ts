@@ -5,7 +5,7 @@
 //      with none, and the page shows the refusal;
 //   2. Create definition (enum): values are added, one is taken out with ×,
 //      and the page lists the definition with its values in order;
-//   3. Edit: a new name and one more value, Save; the server has both;
+//   3. a click opens the form: a new name and one more value, Save; the server has both;
 //   4. a definition that an item uses is not deleted (DEFINITION_IN_USE);
 //   5. a slug that breaks the rule is saved, with a warning
 //      (KAIROS-T-0889);
@@ -15,6 +15,7 @@
 // The slug is new for each run. The spec deletes what is left at the end.
 
 import { test, expect, type Page } from '@playwright/test';
+import { openRow, rowAction } from '../helpers/admin';
 import { mintToken } from '../helpers/auth';
 import { createTask, tryArchiveTask } from '../helpers/api';
 
@@ -61,9 +62,7 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
   const slug = `e2e_risk_${RUN}`;
   const notice = page.locator('.cl-alert', { hasText: 'Done' });
   const form = panel(page, 'Create definition');
-  const row = page
-    .locator('.cl-stack', { has: page.locator('code', { hasText: new RegExp(`^${slug}$`) }) })
-    .last();
+  const row = page.locator('.kairos-row', { hasText: slug });
   let task: string | undefined;
 
   try {
@@ -95,16 +94,14 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
       await form.getByRole('button', { name: 'Create definition', exact: true }).click();
       await expect(notice).toContainText(`Kairos made the definition "${name}" (enum).`);
       await expect(row).toContainText('enum');
-      expect(await row.locator('.cl-pill').allInnerTexts()).toEqual(
-        expect.arrayContaining(['low', 'medium', 'high']),
-      );
+      await expect(row.locator('.kairos-row__quiet')).toHaveText(`${slug} · low, medium, high`);
       const made = await definitionOf(token, slug);
       expect(made.field_type).toBe('enum');
       expect(made.enum_options).toEqual(['low', 'medium', 'high']);
     });
 
     await test.step('Edit: a new name and one more value', async () => {
-      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+      await openRow(row);
       await row.getByLabel('Name').fill(`${name} level`);
       await row.getByPlaceholder('New option').fill('critical');
       await row.getByRole('button', { name: 'Add option', exact: true }).click();
@@ -125,7 +122,7 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
         values: { [slug]: 'high' },
       });
       expect(set.status, JSON.stringify(set.body)).toBe(200);
-      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await (await rowAction(row, 'Delete')).click();
       await page
         .getByRole('dialog')
         .getByRole('button', { name: 'Delete', exact: true })
@@ -160,7 +157,7 @@ test('admin metadata: create an enum definition, edit it, a refused delete, dele
         values: { [slug]: null },
       });
       expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
-      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await (await rowAction(row, 'Delete')).click();
       await page
         .getByRole('dialog')
         .getByRole('button', { name: 'Delete', exact: true })

@@ -16,6 +16,7 @@
 import { test, expect } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, tryArchiveTask } from '../helpers/api';
+import { rowAction } from '../helpers/admin';
 import { editItem, itemMoreItem } from '../helpers/shell';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
@@ -78,16 +79,14 @@ test('the short pages: no captions, forms on request, and deletes that ask', asy
     await page.getByLabel('Name', { exact: true }).fill(name);
     await page.getByLabel('Slug', { exact: true }).fill(`stream-${RUN}`);
     await button('Create stream').click();
-    const row = page
-      .locator('.cl-stack', { has: page.getByText(name, { exact: true }) })
-      .last();
-    await row.getByRole('button', { name: 'Delete', exact: true }).click();
+    const row = page.locator('.kairos-row', { has: page.getByText(name, { exact: true }) });
+    await (await rowAction(row, 'Delete')).click();
     const dialog = page.getByRole('dialog', { name: `Delete the stream ${name}?` });
     await expect(dialog).toContainText('The teams of the stream stay.');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toBeHidden();
     expect(deletes).toEqual([]);
-    await row.getByRole('button', { name: 'Delete', exact: true }).click();
+    await (await rowAction(row, 'Delete')).click();
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(page.getByText(`Kairos deleted the stream "${name}".`)).toBeVisible();
     expect(deletes).toHaveLength(1);
@@ -95,12 +94,10 @@ test('the short pages: no captions, forms on request, and deletes that ask', asy
 
   await test.step('the removal of a person asks, and says what goes', async () => {
     await page.goto('/admin/members');
-    // The panel of the agent keys can name the person too.
-    const row = page
-      .locator('.cl-panel', { has: page.locator('.cl-panel__title', { hasText: /^Members$/ }) })
-      .locator('.cl-stack', { has: page.getByText('bob@kairos.test') })
-      .last();
-    await row.getByRole('button', { name: 'Remove', exact: true }).click();
+    const person = (email: string) =>
+      page.locator('.kairos-row', { has: page.getByText(email, { exact: true }) });
+    const row = person('bob@kairos.test');
+    await (await rowAction(row, 'Remove')).click();
     const dialog = page.getByRole('dialog', { name: 'Remove bob@kairos.test?' });
     await expect(dialog).toContainText('Kairos revokes each agent key of the person.');
     await expect(dialog).toContainText('the claims of the person end');
@@ -109,12 +106,13 @@ test('the short pages: no captions, forms on request, and deletes that ask', asy
     expect(deletes).toHaveLength(1);
     await expect(row).toBeVisible();
     // alice is the only admin: the dialog asks before her role goes.
-    await page.getByRole('button', { name: 'Make member', exact: true }).click();
+    const alice = person('alice@kairos.test');
+    await (await rowAction(alice, 'Make member')).click();
     const demote = page.getByRole('dialog', { name: 'Make alice@kairos.test a member?' });
     await expect(demote).toContainText('must have one admin or more');
     await demote.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(demote).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Make member', exact: true })).toBeVisible();
+    await expect(alice).toContainText('admin');
   });
 
   await test.step('the editor has one filled button', async () => {

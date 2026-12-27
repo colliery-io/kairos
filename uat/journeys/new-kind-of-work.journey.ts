@@ -214,8 +214,9 @@ journey(
     await step(alice, 'decides the field was a mistake and tries to retire it', async () => {
       const page = await alice.gui();
       await page.goto('/admin/metadata');
-      const row = page.locator('.cl-stack', { has: page.getByText(fieldSlug, { exact: true }) }).last();
-      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      const row = page.locator('.kairos-row', { hasText: fieldSlug });
+      await row.locator('button[aria-haspopup="menu"]').click();
+      await row.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
       // Refused, and the refusal is the feature: a field cannot be retired
       // out from under the work that already carries it.

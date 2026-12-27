@@ -74,7 +74,10 @@ test('member grants: one cell, the All boards row, and Undo', async ({ page }) =
     await test.step('Members: the name of carol opens her grants page', async () => {
       await login(page);
       await page.goto('/admin/members');
-      await page.getByRole('link', { name: person.display_name, exact: true }).click();
+      await page
+        .locator('.kairos-row', { has: page.getByText(person.display_name, { exact: true }) })
+        .getByRole('link')
+        .click();
       await page.waitForURL(new RegExp(`/admin/members/${person.user_id}$`));
       await expect(page.locator('.cl-page-header, h1', { hasText: person.display_name }).first())
         .toBeVisible({ timeout: 30_000 });

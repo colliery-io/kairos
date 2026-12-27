@@ -15,7 +15,9 @@ import atexit
 import json
 import os
 import shutil
+import subprocess
 import tempfile
+import time
 
 SESSION_VARS = ("CLAUDE_PROJECT_DIR", "CLAUDE_ENV_FILE", "CLAUDE_PLUGIN_ROOT")
 MARK = "KAIROS_HOOK_TEST_HOME"
@@ -41,6 +43,31 @@ def clean():
     os.environ.setdefault("GIT_COMMITTER_NAME", "Robin")
     os.environ.setdefault("GIT_COMMITTER_EMAIL", "robin@example.test")
     os.environ[MARK] = home
+
+
+def processes_of(folder):
+    """The command lines of the processes that name the temp folder of a
+    test. A detached worker of a hook has its checkout as an argument, so
+    its command line names the folder from its first moment."""
+    # The name and not the path: macOS gives /var and /private/var.
+    name = os.path.basename(os.path.normpath(folder))
+    listing = subprocess.run(
+        ["ps", "-axww", "-o", "command="], capture_output=True, text=True, check=True
+    )
+    return [line for line in listing.stdout.splitlines() if name in line]
+
+
+def wait_for_processes(folder, seconds=20):
+    """Wait until no process names the temp folder of a test
+    (KAIROS-T-0885). A worker that outlives its test writes a file while
+    the folder is removed, and the removal fails. Gives the processes that
+    are left after `seconds`: none, when all is well."""
+    deadline = time.monotonic() + seconds
+    left = processes_of(folder)
+    while left and time.monotonic() < deadline:
+        time.sleep(0.05)
+        left = processes_of(folder)
+    return left
 
 
 # The hooks read the wiring of a folder from `kairos config show --json`

@@ -717,7 +717,7 @@ Body of `POST /api/metadata-definitions` (org admin).
 | `enum_options` | array of `string` | no | Required non-empty for `enum`; forbidden otherwise. |
 | `field_type` | `string` | yes | `string|enum|date`. |
 | `name` | `string` | yes |  |
-| `slug` | `string` | yes |  |
+| `slug` | `string` | yes | The slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot have the form of a UUID. A different slug gives the header `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0889). |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
@@ -3523,7 +3523,7 @@ Body of `PATCH /api/metadata-definitions/{id}` (org admin). Omitted fields are u
 | `entity_types` | `array`, nullable | no | Replacement scope list (KAIROS-T-0078); `Some([])` clears the scopes (definition applies to all types again). |
 | `enum_options` | `array`, nullable | no | Replacement option list (enum definitions only, non-empty). |
 | `name` | `string`, nullable | no |  |
-| `slug` | `string`, nullable | no |  |
+| `slug` | `string`, nullable | no | The new slug. It must match `^[a-z][a-z0-9_-]{1,62}$`, and it cannot have the form of a UUID. A different slug gives the header `Kairos-Warning`, and 0.30.0 refuses it (KAIROS-T-0889). |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 

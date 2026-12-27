@@ -279,7 +279,8 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
         .expect("template");
     let create = |title: &str, content: &str| CreateDocumentRequest {
         title: title.into(),
-        board: board.clone(),
+        team: Some(team.slug.clone()),
+        organization: false,
         content: Some(content.into()),
         template_id: Some(template.id.clone()),
         parent_short_code: None,
@@ -322,7 +323,8 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
     let free = admin
         .create_document(&CreateDocumentRequest {
             title: "Free".into(),
-            board: board.clone(),
+            team: Some(team.slug.clone()),
+            organization: false,
             content: Some(FAILING.into()),
             template_id: None,
             parent_short_code: None,
@@ -525,7 +527,8 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
     let doc = admin
         .create_document(&CreateDocumentRequest {
             title: "A spec".into(),
-            board: board.clone(),
+            team: Some(team.slug.clone()),
+            organization: false,
             content: Some(requirements.into()),
             template_id: Some(spec.id.clone()),
             parent_short_code: None,

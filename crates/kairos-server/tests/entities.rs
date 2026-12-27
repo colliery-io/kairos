@@ -267,16 +267,17 @@ async fn entity_endpoints_against_live_stack() {
         (strategy_board, "manage_strategies"),
         (strategy_board, "transition_items"),
         (initiative_board, "manage_initiatives"),
-        (initiative_board, "manage_documents"),
         (initiative_board, "transition_items"),
         (delivery_board, "manage_tasks"),
         (delivery_board, "transition_items"),
-        (adr_board, "manage_adrs"),
         (adr_board, "transition_items"),
     ] {
         abac::grant_capability(&mut conn, board, alice_id, capability, svc_id)
             .expect("granting alice capability");
     }
+    // KAIROS-A-0094: a member of a team writes its documents and ADRs. The
+    // team `writers` owns the ADR board and the documents of this test.
+    common::adr_team(&mut conn, "writers", &[alice_id]);
 
     // =======================================================================
     // Strategies: full happy path + 409 + 422 invalid transition
@@ -1138,13 +1139,14 @@ async fn entity_endpoints_against_live_stack() {
     // Documents: required parent contract, template stamping, inherited
     // authorization, 409, delete
     // =======================================================================
-    // Missing board → 422 VALIDATION that names `board` (COLLIERY-T-3109).
-    // A parent does not give the document an owner board.
+    // Missing owner → 422 VALIDATION that says what to send (KAIROS-A-0094).
+    // A parent does not give the document an owner.
     for parent in [None, Some(initiative_code.clone())] {
         let err = rejection(
             alice
                 .create_document(&CreateDocumentRequest {
-                    board: String::new(),
+                    team: None,
+                    organization: false,
                     title: "Orphan".into(),
                     content: None,
                     template_id: None,
@@ -1157,7 +1159,7 @@ async fn entity_endpoints_against_live_stack() {
                 status: 422,
                 message,
                 ..
-            } => assert!(message.contains("has no board"), "{message}"),
+            } => assert!(message.contains("names no owner"), "{message}"),
             other => panic!("expected 422 Validation, got {other}"),
         }
     }
@@ -1166,7 +1168,8 @@ async fn entity_endpoints_against_live_stack() {
     let err = rejection(
         alice
             .create_document(&CreateDocumentRequest {
-                board: initiative_board.to_string(),
+                team: Some("writers".into()),
+                organization: false,
                 title: "x".into(),
                 content: None,
                 template_id: None,
@@ -1181,7 +1184,8 @@ async fn entity_endpoints_against_live_stack() {
     let err = rejection(
         alice
             .create_document(&CreateDocumentRequest {
-                board: initiative_board.to_string(),
+                team: Some("writers".into()),
+                organization: false,
                 title: "x".into(),
                 content: None,
                 template_id: None,
@@ -1194,11 +1198,11 @@ async fn entity_endpoints_against_live_stack() {
         "{err}"
     );
 
-    // bob holds nothing on the initiative board → 403 with the inherited
-    // capability named.
+    // bob is not in the team `writers` → 403 that names the right.
     let err = rejection(
         bob.create_document(&CreateDocumentRequest {
-            board: initiative_board.to_string(),
+            team: Some("writers".into()),
+            organization: false,
             title: "Spec".into(),
             content: None,
             template_id: None,
@@ -1208,16 +1212,16 @@ async fn entity_endpoints_against_live_stack() {
     );
     match &err {
         Error::Forbidden { capability, .. } => {
-            assert_eq!(capability.as_deref(), Some("manage_documents"));
+            assert_eq!(capability.as_deref(), Some("write_docs"));
         }
         other => panic!("expected Forbidden, got {other}"),
     }
 
-    // alice creates the document; the supports edge authorizes against the
-    // initiative's board.
+    // alice creates the document as a member of the owner team.
     let document = alice
         .create_document(&CreateDocumentRequest {
-            board: initiative_board.to_string(),
+            team: Some("writers".into()),
+            organization: false,
             title: "API Spec".into(),
             content: None,
             template_id: None,
@@ -1237,7 +1241,8 @@ async fn entity_endpoints_against_live_stack() {
         .expect("tenant prd template");
     let stamped = alice
         .create_document(&CreateDocumentRequest {
-            board: initiative_board.to_string(),
+            team: Some("writers".into()),
+            organization: false,
             title: "PRD for the API".into(),
             content: None,
             template_id: Some(template_id.to_string()),
@@ -1254,7 +1259,7 @@ async fn entity_endpoints_against_live_stack() {
         .expect("listing documents");
     assert_eq!(body.total, 2);
 
-    // PATCH via inherited board capability; then the 409.
+    // PATCH as a member of the owner team; then the 409.
     let body = alice
         .update_document(
             &document_code,
@@ -1284,7 +1289,7 @@ async fn entity_endpoints_against_live_stack() {
         other => panic!("expected Conflict, got {other}"),
     }
 
-    // bob cannot delete it either (same inherited gate).
+    // bob cannot delete it either (the same gate).
     let err = rejection(bob.delete_document(&document_code).await);
     assert!(matches!(err, Error::Forbidden { .. }), "{err}");
 

@@ -254,7 +254,7 @@ async fn the_current_content_of_an_item_puts_an_image_in_use_against_live_stack(
         .json(
             Method::POST,
             "/api/documents",
-            Some(json!({ "board": board, "title": "A document with a diagram" })),
+            Some(json!({ "team": "web", "title": "A document with a diagram" })),
             StatusCode::CREATED,
         )
         .await;

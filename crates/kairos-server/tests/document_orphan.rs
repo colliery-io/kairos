@@ -12,8 +12,8 @@
 //! needs the right to edit the document, and the remove of a `supports`
 //! edge needs the right to edit the document.
 //!
-//! Each document has an owner board now (COLLIERY-T-3109), and its
-//! authorization board is that board. No edge changes it. So the first two
+//! Each document has an owner now, a team or the organization
+//! (KAIROS-A-0094), and no edge changes it. So the first two
 //! rules are gone, and the attacks of before must still fail:
 //!
 //! 1. A link to a document gives no right to edit it or to archive it.
@@ -21,7 +21,7 @@
 //! 3. To remove a `supports` edge of a document, the principal must be
 //!    able to edit the DOCUMENT (the third rule stays).
 //! 4. The last `supports` edge of a document can go, and the document
-//!    keeps its owner board.
+//!    keeps its owner.
 //!
 //! This is a security boundary, so the negative cases are the contract.
 //! Each refusal is checked where the data is stored.
@@ -34,9 +34,9 @@
 //!
 //! Cast:
 //! - `svc`   — org admin: sets the world up,
-//! - `alice` — member of team `web`; NO grant on the board of `platform`,
+//! - `alice` — member of team `web`,
 //! - `bob`   — member of team `platform`,
-//! - `carol` — org member in no team, with no grant,
+//! - `carol` — org member in no team,
 //! - `globex-alice` — alice in ANOTHER tenant.
 
 mod common;
@@ -380,17 +380,18 @@ async fn task_by(client: &KairosClient, board: &str, title: &str) -> Task {
         .unwrap_or_else(|e| panic!("creating task {title:?}: {e}"))
 }
 
-/// A document on the owner board `board`, which supports `parent` when
+/// A document of the team `team` (slug or id), which supports `parent` when
 /// there is one.
 async fn document_by(
     client: &KairosClient,
-    board: &str,
+    team: &str,
     parent: Option<&str>,
     title: &str,
 ) -> Document {
     client
         .create_document(&CreateDocumentRequest {
-            board: board.into(),
+            team: Some(team.into()),
+            organization: false,
             title: title.into(),
             content: Some("original content".into()),
             template_id: None,
@@ -528,6 +529,7 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
             .expect("team"),
         );
     }
+    let platform_team = teams[0].id.clone();
     let platform_board = teams[0].delivery_board_id.clone().expect("platform board");
     let web_board = teams[1].delivery_board_id.clone().expect("web board");
     for (team, member) in [(&teams[0], bob_id), (&teams[1], alice_id)] {
@@ -563,9 +565,9 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     // =======================================================================
     // Case 1. A link gives no right to edit or to archive (defect 1)
     // =======================================================================
-    // `owned` is owned by the board of platform and supports nothing. The
+    // The team platform owns `owned`, which supports nothing. The
     // admin created it, so alice can NOT edit it.
-    let owned = document_by(&svc, &platform_board, None, "1: owned by platform").await;
+    let owned = document_by(&svc, &platform_team, None, "1: owned by platform").await;
     checks.check(
         "1: the fixture: the document supports nothing",
         parents_of(&mut conn, &owned.short_code) == 0,
@@ -588,8 +590,9 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     );
     if let Some((_, details)) = refusal {
         checks.check(
-            "1: the refusal names the owner board, and not the board of the parent",
-            details["board_id"].as_str() == Some(platform_board.as_str()),
+            "1: the refusal names the owner team, and not the board of the parent",
+            details["team_id"].as_str() == Some(platform_team.as_str())
+                && details["board_id"].is_null(),
             details,
         );
     }
@@ -615,7 +618,7 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     checks.check(
         "1: the document is as it was",
         after.content == "original content"
-            && after.board_id == platform_board
+            && after.team_id.as_deref() == Some(platform_team.as_str())
             && !is_archived(&mut conn, &owned.short_code),
         format!("{after:?}"),
     );
@@ -640,10 +643,10 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     // Case 2. The remove of a parent does not move the authority (defect 2)
     // =======================================================================
     // `two` supports the task of alice (the earliest parent) and the task of
-    // bob. Its owner board is the board of platform.
+    // bob. The team platform owns it.
     let two = document_by(
         &svc,
-        &platform_board,
+        &platform_team,
         Some(&of_alice.short_code),
         "2: two parents",
     )
@@ -653,7 +656,7 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
         "2: with two parents, alice cannot edit",
         edit(&alice, &two.short_code, "taken by alice").await,
     );
-    // bob manages the owner board: he removes the earliest parent.
+    // bob is in the owner team: he removes the earliest parent.
     let earliest = edge_id(&mut conn, &of_alice.short_code, &two.short_code, "supports");
     checks.allowed(
         "2: bob removes the earliest parent",
@@ -664,7 +667,7 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
         edit(&alice, &two.short_code, "taken by alice").await,
     );
     checks.allowed(
-        "2: bob edits as a manager of the owner board",
+        "2: bob edits as a member of the owner team",
         edit(&bob, &two.short_code, "edited by bob").await,
     );
 
@@ -688,16 +691,15 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
             "3: the refusal says what is missing",
             message
                 == "To remove a supports edge of a document, you must be able to edit the \
-                    document. You need \"manage_documents\" on the owner board of the \
-                    document. The creator of the document and an organization admin can also \
-                    remove it."
+                    document. You need membership of the team that owns the document. The \
+                    creator of the document and an organization admin can also remove it."
                 && short_sentences(&message),
             &message,
         );
         checks.check(
-            "3: the details name the owner board",
-            details["board_id"].as_str() == Some(platform_board.as_str())
-                && details["required_capability"] == "manage_documents",
+            "3: the details name the owner team",
+            details["team_id"].as_str() == Some(platform_team.as_str())
+                && details["required_capability"] == "write_docs",
             details,
         );
     }
@@ -723,7 +725,7 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     );
 
     // =======================================================================
-    // Case 4. The last supports edge can go, and the owner board stays
+    // Case 4. The last supports edge can go, and the owner stays
     // =======================================================================
     let reply = bob_mcp
         .link(
@@ -747,25 +749,32 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     for document in [&owned, &two] {
         let read = svc.get_document(&document.short_code).await.expect("read");
         checks.check(
-            "4: the document supports nothing, and it keeps its owner board",
+            "4: the document supports nothing, and it keeps its owner",
             parents_of(&mut conn, &document.short_code) == 0
-                && read.board_id == platform_board
+                && read.team_id.as_deref() == Some(platform_team.as_str())
                 && read.archived_at.is_none(),
             format!("{read:?}"),
         );
     }
-    // The creator of a document can remove its last edge with no grant.
-    grant(&svc, &initiative_board, carol_id, "manage_documents").await;
+    // The creator of a document can remove its last edge, and is in no team.
+    svc.add_team_member(
+        &platform_team,
+        &AddTeamMemberRequest {
+            user_id: carol_id.to_string(),
+        },
+    )
+    .await
+    .expect("carol in the team platform");
     let of_carol = document_by(
         &carol,
-        &initiative_board,
+        &platform_team,
         Some(&of_platform.short_code),
         "4: by carol",
     )
     .await;
-    svc.remove_board_member(&initiative_board, &carol_id.to_string())
+    svc.remove_team_member(&platform_team, &carol_id.to_string())
         .await
-        .expect("removing the grant of carol");
+        .expect("carol leaves the team");
     let reply = carol_mcp
         .link(
             "unlink_items",
@@ -781,7 +790,7 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
     // =======================================================================
     let target = document_by(
         &svc,
-        &platform_board,
+        &platform_team,
         Some(&of_platform.short_code),
         "5: one parent",
     )

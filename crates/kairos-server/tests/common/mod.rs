@@ -357,6 +357,37 @@ pub fn seed_team(conn: &mut PgConnection, name: &str, slug: &str) -> uuid::Uuid 
         .unwrap_or_else(|e| panic!("inserting team {slug:?}: {e}"))
 }
 
+/// A team for the docs of a fixture (KAIROS-A-0094): `members` write the
+/// documents that it owns. It has no board, so the codes of its documents
+/// have the prefix of the tenant. Call it on the schema of the tenant.
+pub fn docs_team(conn: &mut PgConnection, slug: &str, members: &[uuid::Uuid]) -> uuid::Uuid {
+    use kairos_db::schema::team_members;
+    let team_id = seed_team(conn, slug, slug);
+    for user_id in members {
+        diesel::insert_into(team_members::table)
+            .values(kairos_db::models::teams::NewTeamMember {
+                team_id,
+                user_id: *user_id,
+            })
+            .execute(conn)
+            .unwrap_or_else(|e| panic!("a member of {slug:?}: {e}"));
+    }
+    team_id
+}
+
+/// [`docs_team`] that also owns the ADR board `adrs`: `members` write the ADRs
+/// that a test creates there. The board has no team when a tenant is new, and
+/// then only an organization admin writes its ADRs.
+pub fn adr_team(conn: &mut PgConnection, slug: &str, members: &[uuid::Uuid]) -> uuid::Uuid {
+    use kairos_db::schema::boards;
+    let team_id = docs_team(conn, slug, members);
+    diesel::update(boards::table.filter(boards::slug.eq("adrs")))
+        .set(boards::team_id.eq(team_id))
+        .execute(conn)
+        .expect("the team of the ADR board");
+    team_id
+}
+
 /// One in-process request against the production router: any method/URI,
 /// optional bearer token, extra headers, optional JSON body. Returns the
 /// status and the parsed JSON body (`Null` for empty bodies).

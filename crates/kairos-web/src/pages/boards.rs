@@ -37,6 +37,7 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{query_signal_with_options, use_params_map};
 
 use super::card::{CardAge, CardCode, CardWho};
+use super::doc_owner;
 use super::item::api::Family;
 use super::item::code_picker::CodePicker;
 use super::level_mark::LevelMark;
@@ -192,7 +193,8 @@ pub(crate) struct BoardPowers {
     pub(crate) transition: bool,
     /// May create this board level's entity (`manage_<family>`).
     pub(crate) create: bool,
-    /// May create documents (`manage_documents`).
+    /// May create documents: in a team, or an organization admin. No
+    /// capability of a board gives this right (KAIROS-A-0094).
     pub(crate) documents: bool,
     /// May manage the members and grants of the board (KAIROS-T-0412):
     /// org admin, or `administer_members` / `configure_boards` on it.
@@ -205,7 +207,8 @@ fn create_capability(kind: EntityKind) -> &'static str {
         EntityKind::Strategy => "manage_strategies",
         EntityKind::Initiative => "manage_initiatives",
         EntityKind::Task => "manage_tasks",
-        EntityKind::Adr => "manage_adrs",
+        // The team of the board owns the ADR; see [`board_powers`].
+        EntityKind::Adr => "write_docs",
     }
 }
 
@@ -223,30 +226,16 @@ fn grant_covers(grant: &str, required: &str) -> bool {
 /// The KAIROS-T-0072 implied set (mirror of
 /// `kairos_core::abac::TEAM_IMPLIED_CAPABILITIES`).
 fn team_implies(required: &str) -> bool {
-    matches!(
-        required,
-        "manage_tasks" | "manage_documents" | "transition_items"
-    )
+    matches!(required, "manage_tasks" | "transition_items")
 }
 
 /// What membership of the team gives on a KNOWN board of that team: the
-/// delivery set, plus `manage_adrs` (COLLIERY-T-3108, mirror of
-/// `kairos_core::abac::TEAM_ADR_BOARD_IMPLIED_CAPABILITIES`).
-///
-/// The server gives `manage_adrs` from the team rule only on the ADR board
-/// of the team. The mirror does not know the level of the board, and it
-/// does not need to: only an ADR asks for `manage_adrs`, and an ADR on a
-/// board of a team is on the ADR board of that team. With no known board
-/// (an off-board item), the mirror uses [`team_implies`] only. The server
+/// delivery set, and the `manage_<type>` of a strategy or an initiative
+/// board (KAIROS-T-0440). The mirror does not know the level of the board,
+/// and it does not need to: only that board's items ask for it. The server
 /// stays the authority.
 fn team_implies_on_team_board(required: &str) -> bool {
-    // KAIROS-T-0440: the team of a strategy or initiative board gets its
-    // `manage_<type>` too; only that board's items ask for it.
-    team_implies(required)
-        || matches!(
-            required,
-            "manage_adrs" | "manage_strategies" | "manage_initiatives"
-        )
+    team_implies(required) || matches!(required, "manage_strategies" | "manage_initiatives")
 }
 
 /// The link from a board to its members panel (KAIROS-T-0412): the admin
@@ -297,8 +286,12 @@ pub(crate) fn board_powers(
     };
     BoardPowers {
         transition: has("transition_items"),
-        create: create_kind.is_some_and(|kind| has(create_capability(kind))),
-        documents: has("manage_documents"),
+        create: create_kind.is_some_and(|kind| match kind {
+            // The team of the board owns a new ADR (KAIROS-A-0094).
+            EntityKind::Adr => doc_owner::may_write_docs(me, board_team_id),
+            kind => has(create_capability(kind)),
+        }),
+        documents: doc_owner::writes_for_some_owner(me),
         members: crate::pages::admin::gating::may_administer_board(me, board_slug),
     }
 }
@@ -333,13 +326,14 @@ pub(crate) fn may_edit_item(
 /// (KAIROS-T-0164's Restore affordance)?
 ///
 /// [`board_powers`] answers for a board the caller is looking at; this
-/// answers for an item, which may sit on no board at all — a document, an
-/// off-board ADR. In that case the server resolves the authorization board
-/// through the item's parent, which the client cannot see, so the mirror
-/// widens to "anywhere": any grant on any board, or membership of any team
-/// for the team-implied capabilities. Widening is the right direction for
+/// answers for an item, which may sit on no board at all. In that case the
+/// mirror widens to "anywhere": any grant on any board, or membership of any
+/// team for the team-implied capabilities. Widening is the right direction for
 /// an affordance whose server-side refusal is a plain 403 shown inline —
 /// the opposite mistake hides a button from someone who may press it.
+///
+/// A document and an ADR do not come here: their owner gives the right
+/// ([`doc_owner::may_edit_doc`], KAIROS-A-0094).
 ///
 /// Pure, host-tested. The server remains the authority.
 pub(crate) fn holds_capability(
@@ -357,9 +351,7 @@ pub(crate) fn holds_capability(
         }
         // A board we know, that no team owns: no team implication.
         (Some(_), None) => false,
-        // No board to check against — see the widening above. An off-board
-        // ADR is not on the ADR board of a team, so `manage_adrs` is not in
-        // this set.
+        // No board to check against — see the widening above.
         (None, None) => !me.teams.is_empty() && team_implies(required),
     };
     if team_implied {
@@ -1980,6 +1972,20 @@ fn BoardBody(
     // documents attach to strategies/initiatives/tasks.
     let doc_parents = Memo::new(move |_| summary.with(|s| s.doc_parents.clone()));
     let documents_offered = Memo::new(move |_| !is_adr && !doc_parents.with(Vec::is_empty));
+    // KAIROS-A-0094: the owner of a new document starts as the team of a
+    // delivery board. A strategy and an initiative board have no such team:
+    // a document for an initiative belongs to the team that wrote it.
+    let whoami = use_context::<LocalResource<Result<crate::api::Whoami, ApiError>>>();
+    let first_owner = Signal::derive(move || {
+        let team_id = team_id.get_value().filter(|_| is_delivery)?;
+        let me = whoami
+            .and_then(|resource| resource.get())
+            .and_then(Result::ok)?;
+        me.teams
+            .iter()
+            .find(|team| team.id == team_id)
+            .map(|team| team.slug.clone())
+    });
     // KAIROS-T-0109 (A-0019): the repository lens. `?repo=a,b` in the URL
     // is the source of truth for the selection, so it survives WS
     // refetches AND reloads; `?by_repo=1` groups the delivery board into
@@ -2633,8 +2639,7 @@ fn BoardBody(
             />
         })}
         {move || documents_offered.get().then(|| view! {
-            <CreateDocumentModal open=doc_open parents=doc_parents
-                board_slug=board.slug.clone() board_name=board.name.clone() on_changed/>
+            <CreateDocumentModal open=doc_open parents=doc_parents first_owner on_changed/>
         })}
         {is_delivery.then(|| view! {
             <MoveTasksDialog open=move_open here=board_slug_for_move.get_value() on_changed/>
@@ -4484,17 +4489,15 @@ fn CreateItemModal(
 /// "New document" (board header): template picker + parent picker.
 /// Documents are off-board, so this is the one create flow that is not
 /// column-anchored; the server writes the `supports` edge to the parent.
-/// The owner board of the document is this board (COLLIERY-T-3109: each
-/// document names its owner board, and the code gets its prefix).
+/// The person picks the owner, a team or the organization (KAIROS-A-0094).
+/// The dialog starts with the team of a delivery board, when the person can
+/// write for it.
 #[component]
 fn CreateDocumentModal(
     open: RwSignal<bool>,
-    /// The slug of this board: the owner board of the new document.
-    #[prop(into)]
-    board_slug: String,
-    /// The name of this board, for the text of the dialog.
-    #[prop(into)]
-    board_name: String,
+    /// The slug of the team of this board, when the person is in that team and
+    /// the board is a delivery board: the owner that the dialog starts with.
+    first_owner: Signal<Option<String>>,
     /// `(short_code, title)` of this board's eligible parents — LIVE
     /// (KAIROS-T-0074): the modal instance persists across refetches, so
     /// the option list must follow the board's current items.
@@ -4502,8 +4505,7 @@ fn CreateDocumentModal(
     on_changed: Callback<()>,
 ) -> impl IntoView {
     let auth = use_auth();
-    let board_slug = StoredValue::new(board_slug);
-    let board_name = StoredValue::new(board_name);
+    let owner = RwSignal::new(String::new());
     let title = RwSignal::new(String::new());
     let template = RwSignal::new("(blank)".to_string());
     let parent = RwSignal::new(String::new());
@@ -4527,6 +4529,7 @@ fn CreateDocumentModal(
         if open.get() {
             title.set(String::new());
             template.set("(blank)".to_string());
+            owner.set(first_owner.get_untracked().unwrap_or_default());
             parent.set(
                 parents
                     .get_untracked()
@@ -4560,12 +4563,11 @@ fn CreateDocumentModal(
         busy.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            let owner = board_slug.get_value();
             match data::create_document(
                 auth,
                 &doc_title,
                 template_id.as_deref(),
-                &owner,
+                doc_owner::OwnerFields::of(&owner.get_untracked()),
                 &parent_code,
             )
             .await
@@ -4625,13 +4627,7 @@ fn CreateDocumentModal(
                         .collect();
                     view! { <Select label="Attach to (supports)" value=parent options/> }
                 }}
-                <Text size="xs" dimmed=true attr:data-testid="create-document-owner">
-                    {format!(
-                        "The owner board is {}. It gives the right to edit the document, and \
-                         the code of the document gets the prefix of this board.",
-                        board_name.get_value()
-                    )}
-                </Text>
+                <doc_owner::OwnerSelect value=owner label="Owner" testid="create-document-owner"/>
                 {move || error.get().map(|e| view! {
                     <Alert title="Could not create" color=token::BAD>
                         <Text size="sm">{describe(&e)}</Text>
@@ -4643,7 +4639,9 @@ fn CreateDocumentModal(
                         "Cancel"
                     </Button>
                     {move || {
-                        let disabled = busy.get() || title.get().trim().is_empty();
+                        let disabled = busy.get()
+                            || title.get().trim().is_empty()
+                            || owner.with(String::is_empty);
                         view! {
                             <Button size="xs" disabled=disabled on_click=submit>
                                 {if busy.get_untracked() { "Creating…" } else { "Create" }}
@@ -4938,13 +4936,22 @@ mod tests {
         // A team-owned STRATEGY board (KAIROS-T-0440): the team also gets
         // manage_strategies there, so create too.
         let strat = board_powers(&bob, "s", Some("t1"), Some(EntityKind::Strategy));
-        assert!(strat.transition && strat.documents && strat.create);
-        // Someone else's board: nothing.
+        assert!(strat.transition && strat.create);
+        // Someone else's board: a document of the own team, and nothing else
+        // (KAIROS-A-0094: the owner gives that right, not the board).
+        let documents_only = BoardPowers {
+            documents: true,
+            ..BoardPowers::default()
+        };
         let other = board_powers(&bob, "web-delivery", Some("t2"), Some(EntityKind::Task));
-        assert_eq!(other, BoardPowers::default());
-        // Org-wide (teamless) board: nothing.
+        assert_eq!(other, documents_only);
+        // Org-wide (teamless) board: the same.
         let orgwide = board_powers(&bob, "strategy", None, Some(EntityKind::Strategy));
-        assert_eq!(orgwide, BoardPowers::default());
+        assert_eq!(orgwide, documents_only);
+        // In no team: nothing.
+        let nobody = me("member", &[], &[]);
+        let nothing = board_powers(&nobody, "strategy", None, Some(EntityKind::Strategy));
+        assert_eq!(nothing, BoardPowers::default());
     }
 
     /// KAIROS-T-0570 client mirror: team membership does not give `purge`.
@@ -5031,42 +5038,25 @@ mod tests {
         assert_eq!(members_panel_href("b-1"), "/admin/boards/b-1#members");
     }
 
-    /// COLLIERY-T-3108 client mirror: on the ADR board of the team, a member
-    /// may create ADRs with no grant. A member of a different team may not,
-    /// and the ADR board of the organization (no team) still needs a grant.
+    /// COLLIERY-T-3108, KAIROS-A-0094 client mirror: a member of the team of an
+    /// ADR board may create its ADRs. A member of a different team may not,
+    /// a grant does not count, and only an admin writes on the ADR board of
+    /// the organization (no team).
     #[test]
     fn board_powers_mirror_team_adr_board() {
+        let powers = |me: &crate::api::Whoami, board: &str, team: Option<&str>| {
+            board_powers(me, board, team, Some(EntityKind::Adr))
+        };
         let alice = me("member", &["skadi"], &[]);
-        let own = board_powers(&alice, "skadi-adrs", Some("skadi"), Some(EntityKind::Adr));
+        let own = powers(&alice, "skadi-adrs", Some("skadi"));
         assert!(own.create && own.transition && own.documents);
-        assert!(holds_capability(
-            &alice,
-            Some("skadi-adrs"),
-            Some("skadi"),
-            "manage_adrs"
-        ));
-        assert!(may_edit_item(
-            &alice,
-            "someone-else",
-            Some("skadi-adrs"),
-            Some("skadi"),
-            "manage_adrs"
-        ));
+        assert!(!powers(&alice, "adrs", None).create);
 
-        let bob = me("member", &["crt"], &[]);
-        let other = board_powers(&bob, "skadi-adrs", Some("skadi"), Some(EntityKind::Adr));
-        assert_eq!(other, BoardPowers::default());
-        assert!(!holds_capability(
-            &bob,
-            Some("skadi-adrs"),
-            Some("skadi"),
-            "manage_adrs"
-        ));
+        let bob = me("member", &["crt"], &[("skadi-adrs", &["*"])]);
+        let other = powers(&bob, "skadi-adrs", Some("skadi"));
+        assert!(!other.create && other.transition);
 
-        let orgwide = board_powers(&alice, "adrs", None, Some(EntityKind::Adr));
-        assert!(!orgwide.create);
-        // An off-board ADR: a team gives no `manage_adrs` there.
-        assert!(!holds_capability(&alice, None, None, "manage_adrs"));
+        assert!(powers(&me("admin", &[], &[]), "adrs", None).create);
     }
 
     /// Explicit grants (incl. globs) and the admin bypass keep working.
@@ -5076,8 +5066,12 @@ mod tests {
         let p = board_powers(&admin, "any", None, Some(EntityKind::Adr));
         assert!(p.transition && p.create && p.documents);
 
-        let granted = me("member", &[], &[("adrs", &["transition_*", "manage_adrs"])]);
-        let p = board_powers(&granted, "adrs", None, Some(EntityKind::Adr));
+        let granted = me(
+            "member",
+            &[],
+            &[("initiatives", &["transition_*", "manage_initiatives"])],
+        );
+        let p = board_powers(&granted, "initiatives", None, Some(EntityKind::Initiative));
         assert!(p.transition && p.create && !p.documents);
         // Grants are board-scoped: elsewhere they mean nothing.
         let elsewhere = board_powers(&granted, "strategy", None, Some(EntityKind::Strategy));
@@ -5096,25 +5090,25 @@ mod tests {
     fn holds_capability_answers_per_item() {
         let admin = me("admin", &[], &[]);
         assert!(holds_capability(&admin, Some("any"), None, "manage_tasks"));
-        assert!(holds_capability(&admin, None, None, "manage_documents"));
+        assert!(holds_capability(&admin, None, None, "manage_tasks"));
 
         // A grant is board-scoped when the board is known…
-        let granted = me("member", &[], &[("adrs", &["manage_adrs"])]);
+        let granted = me("member", &[], &[("initiatives", &["manage_initiatives"])]);
         assert!(holds_capability(
             &granted,
-            Some("adrs"),
+            Some("initiatives"),
             None,
-            "manage_adrs"
+            "manage_initiatives"
         ));
         assert!(!holds_capability(
             &granted,
             Some("strategy"),
             None,
-            "manage_adrs"
+            "manage_initiatives"
         ));
         // …and counts anywhere when it is not (an off-board item resolves
         // its authorization board through a parent the client cannot see).
-        assert!(holds_capability(&granted, None, None, "manage_adrs"));
+        assert!(holds_capability(&granted, None, None, "manage_initiatives"));
         assert!(!holds_capability(&granted, None, None, "manage_strategies"));
 
         // Team implication: on the team's own board, and — for an
@@ -5132,12 +5126,12 @@ mod tests {
             Some("t2"),
             "manage_tasks"
         ));
-        assert!(holds_capability(&bob, None, None, "manage_documents"));
+        assert!(holds_capability(&bob, None, None, "manage_tasks"));
         // Never implied, board or not: strategies are not in the team set.
         assert!(!holds_capability(&bob, None, None, "manage_strategies"));
 
         let nobody = me("member", &[], &[]);
-        assert!(!holds_capability(&nobody, None, None, "manage_documents"));
+        assert!(!holds_capability(&nobody, None, None, "manage_tasks"));
     }
 
     /// COLLIERY-T-0228: the creator of an item may edit it with no
@@ -5155,14 +5149,8 @@ mod tests {
             Some("t1"),
             "manage_tasks"
         ));
-        // An item with no board (a document, an off-board ADR).
-        assert!(may_edit_item(
-            &nobody,
-            &mine,
-            None,
-            None,
-            "manage_documents"
-        ));
+        // An item whose board the page could not read.
+        assert!(may_edit_item(&nobody, &mine, None, None, "manage_tasks"));
         // A different creator, and no capability: no edit.
         assert!(!may_edit_item(
             &nobody,
@@ -5321,8 +5309,9 @@ mod tests {
             assert_eq!(create_mode(Some(&carol), &board, true), None, "{level}");
         }
         // A person who manages such a board keeps the button of a manager.
-        let granted = member("member", &[], &[("adr", &["manage_adrs"])]);
-        let adrs = board("adr", "adr", None);
+        // An ADR board: a member of its team (KAIROS-A-0094).
+        let granted = member("member", &["t-decisions"], &[]);
+        let adrs = board("adr", "adr", Some("t-decisions"));
         assert_eq!(
             create_mode(Some(&granted), &adrs, true),
             Some(CreateMode::Manager)

@@ -272,7 +272,7 @@ async fn the_rendered_sites_against_live_stack() {
     let task_code = code(&task);
     let guide = post(
         "/api/documents",
-        json!({"board": delivery, "title": "Payments guide", "content": "The guide."}),
+        json!({"team": "platform", "title": "Payments guide", "content": "The guide."}),
     )
     .await;
     let guide_code = code(&guide);
@@ -297,13 +297,13 @@ async fn the_rendered_sites_against_live_stack() {
     );
     let notes = post(
         "/api/documents",
-        json!({"board": delivery, "title": "Draft notes", "content": body}),
+        json!({"team": "platform", "title": "Draft notes", "content": body}),
     )
     .await;
     let notes_code = code(&notes);
     let gone = post(
         "/api/documents",
-        json!({"board": delivery, "title": "Gone document", "content": "x"}),
+        json!({"team": "platform", "title": "Gone document", "content": "x"}),
     )
     .await;
     let gone_code = code(&gone);
@@ -342,7 +342,7 @@ async fn the_rendered_sites_against_live_stack() {
     let initiative_code = code(&initiative);
     let org_doc = post(
         "/api/documents",
-        json!({"board": initiatives, "title": "Org spec", "content": "Org."}),
+        json!({"organization": true, "title": "Org spec", "content": "Org."}),
     )
     .await;
     let org_doc_code = code(&org_doc);

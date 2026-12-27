@@ -207,7 +207,7 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
             title: "Document".into(),
             content: "".into(),
             template_id: None,
-            board_id: delivery,
+            team_id: Some(team_id),
             created_by: maker,
             updated_by: maker,
         })
@@ -219,6 +219,7 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
             short_code: "A-0001".into(),
             title: "Off board".into(),
             content: "".into(),
+            team_id: None,
             board_id: None,
             column_id: None,
             decision_maker: None,
@@ -233,6 +234,13 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
     abac::grant_capability(conn, initiatives, planner, rules::MEMBER, db_admin).expect("grant");
 
     let member = OrgRole::Member;
+    // KAIROS-A-0094: the refusal for a document or an ADR names its owner.
+    let of_team = json!({"required_capability": "write_docs", "board_id": null,
+                         "team_id": team_id, "owner": "platform"});
+    let of_organization = json!({"required_capability": "write_docs", "board_id": null,
+                                 "team_id": null, "owner": "organization"});
+    let admin_only = "Only an organization admin can write the documents and the ADRs of the \
+                      organization. The creator of an item can also edit it.";
 
     // 1. An item on a board: the capability on the board.
     assert_refusal(
@@ -244,17 +252,16 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
     assert_refusal(
         "1 edit of a document",
         require_item_edit(conn, member, outsider, document, ItemType::Document),
-        &format!(
-            "This action requires the capability \"manage_documents\" on the board {delivery}."
-        ),
-        json!({"required_capability": "manage_documents", "board_id": delivery}),
+        "Only a member of the team \"platform\" or an organization admin can write the \
+         documents and the ADRs of the team. The creator of an item can also edit it.",
+        of_team.clone(),
     );
-    // 2. An item with no board: the admin role.
+    // 2. An item of the organization: the admin role.
     assert_refusal(
-        "2 edit of an off-board ADR",
+        "2 edit of an ADR of the organization",
         require_item_edit(conn, member, outsider, adr, ItemType::Adr),
-        "This action requires the organization admin role.",
-        json!({"required_capability": "manage_adrs", "board_id": null}),
+        admin_only,
+        of_organization.clone(),
     );
     // An id of a different type than the caller says is not found, so it
     // is refused as an item with no board.
@@ -262,7 +269,7 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
         "2 a task id sent as a document",
         require_item_edit(conn, member, maker, task, ItemType::Document),
         "This action requires the organization admin role.",
-        json!({"required_capability": "manage_documents", "board_id": null}),
+        json!({"required_capability": "write_docs", "board_id": null}),
     );
 
     // 3. A member of an initiative board edits, and does not archive.
@@ -294,12 +301,13 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
          edge.",
         json!({
             "relationship": "blocks",
-            "required_capability": "manage_adrs",
+            "required_capability": "write_docs",
             "board_id": null,
+            "team_id": null,
             "any_of": [
-                {"end": "target", "required_capability": "manage_adrs", "board_id": null,
+                {"end": "target", "required_capability": "write_docs", "board_id": null, "team_id": null,
                  "gives": "edge"},
-                {"end": "source", "required_capability": "manage_tasks", "board_id": delivery,
+                {"end": "source", "required_capability": "manage_tasks", "board_id": delivery, "team_id": null,
                  "gives": "proposal"},
             ],
         }),
@@ -320,13 +328,15 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
             "relationship": "parent",
             "required_capability": "manage_initiatives",
             "board_id": initiatives,
+            "team_id": null,
             "any_of": [
                 {
                     "end": "source",
                     "required_capability": "manage_initiatives",
                     "board_id": initiatives,
+                    "team_id": null,
                 },
-                {"end": "target", "required_capability": "manage_tasks", "board_id": delivery},
+                {"end": "target", "required_capability": "manage_tasks", "board_id": delivery, "team_id": null},
             ],
         }),
     );
@@ -348,9 +358,10 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
             "relationship": "blocks",
             "required_capability": "manage_tasks",
             "board_id": delivery,
+            "team_id": null,
             "any_of": [
-                {"end": "source", "required_capability": "manage_tasks", "board_id": delivery},
-                {"end": "target", "required_capability": "manage_adrs", "board_id": null},
+                {"end": "source", "required_capability": "manage_tasks", "board_id": delivery, "team_id": null},
+                {"end": "target", "required_capability": "write_docs", "board_id": null, "team_id": null},
             ],
         }),
     );
@@ -368,14 +379,16 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
             (document, ItemType::Document),
         ),
         "To remove a supports edge of a document, you must be able to edit the document. \
-         You need \"manage_documents\" on the owner board of the document. The creator of \
-         the document and an organization admin can also remove it.",
+         You need membership of the team that owns the document. The creator of the document \
+         and an organization admin can also remove it.",
         json!({
             "relationship": "supports",
-            "required_capability": "manage_documents",
-            "board_id": delivery,
+            "required_capability": "write_docs",
+            "board_id": null,
+            "team_id": team_id,
             "any_of": [
-                {"end": "target", "required_capability": "manage_documents", "board_id": delivery},
+                {"end": "target", "required_capability": "write_docs", "board_id": null,
+                 "team_id": team_id},
             ],
         }),
     );
@@ -409,7 +422,7 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
     assert_refusal(
         "the member role of the request refuses an org admin of the database",
         require_item_edit(conn, member, db_admin, adr, ItemType::Adr),
-        "This action requires the organization admin role.",
-        json!({"required_capability": "manage_adrs", "board_id": null}),
+        admin_only,
+        of_organization,
     );
 }

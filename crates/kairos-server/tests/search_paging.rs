@@ -447,7 +447,7 @@ async fn search_pages_in_sql_over_a_thousand_items() {
         items::create_document(
             &mut conn,
             CreateDocument {
-                board_id: initiative_board,
+                team_id: None,
                 title: &title("document", n),
                 content: Some(&content),
                 template_id: None,

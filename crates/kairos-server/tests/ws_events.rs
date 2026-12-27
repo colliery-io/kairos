@@ -710,7 +710,7 @@ async fn ws_events_against_live_stack() {
     let vision = items::create_document(
         &mut acme,
         kairos_db::items::CreateDocument {
-            board_id: acme_strategy_board,
+            team_id: None,
             title: "The vision of fidius",
             content: Some("…"),
             template_id: None,
@@ -721,10 +721,7 @@ async fn ws_events_against_live_stack() {
     let (event, raw) = recv_event(&mut stream).await;
     assert_event_shape(&event, &raw, "item_created", "document");
     assert_eq!(event.short_code, vision.short_code.as_str());
-    assert_eq!(
-        event.board_id, None,
-        "a document that names a board is not a card of that board: {raw}"
-    );
+    assert_eq!(event.board_id, None, "a document is on no board: {raw}");
 
     let document_changed = |event: &ThinEvent, raw: &Value, what: &str| {
         assert_event_shape(event, raw, "relationship_changed", "document");
@@ -737,16 +734,16 @@ async fn ws_events_against_live_stack() {
     let (event, raw) = recv_event(&mut stream).await;
     document_changed(&event, &raw, "the add of an impacts link");
 
-    let change = items::set_document_board(&mut acme, vision.id, acme_delivery, alice_id)
-        .expect("the change of the owner board");
+    let change = items::set_document_owner(&mut acme, vision.id, Some(events_team), alice_id)
+        .expect("the change of the owner");
     assert!(change.changed);
     let (event, raw) = recv_event(&mut stream).await;
-    document_changed(&event, &raw, "the change of the owner board");
+    document_changed(&event, &raw, "the change of the owner");
 
-    // The board that the document has: no write, and no event. The next
+    // The owner that the document has: no write, and no event. The next
     // event is that of the remove of the link.
-    let again = items::set_document_board(&mut acme, vision.id, acme_delivery, alice_id)
-        .expect("the same owner board");
+    let again = items::set_document_owner(&mut acme, vision.id, Some(events_team), alice_id)
+        .expect("the same owner");
     assert!(!again.changed);
     kairos_db::impacts::unlink(&mut acme, vision.id, repository.id, alice_id)
         .expect("the remove of the impacts link");

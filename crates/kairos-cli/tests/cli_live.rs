@@ -1127,23 +1127,10 @@ async fn project_config_and_mcp_proxy(base_url: &str, key: &str) {
         "{stdout}"
     );
     // The dictionary of the organization gets the two words as terms.
-    let (code, stdout, stderr) = run(&["boards", "list", "--all", "--json"]).await;
-    assert_eq!(code, 0, "{stderr}");
-    let boards = json(&stdout);
-    let strategy = boards["items"]
-        .as_array()
-        .expect("boards")
-        .iter()
-        .find(|board| board["board_level"] == "strategy")
-        .unwrap_or_else(|| panic!("no strategy board: {boards}"))["slug"]
-        .as_str()
-        .expect("slug")
-        .to_string();
     let (code, stdout, stderr) = run(&[
         "documents",
         "create",
-        "--board",
-        &strategy,
+        "--organization",
         "--template",
         "dictionary",
         "--title",

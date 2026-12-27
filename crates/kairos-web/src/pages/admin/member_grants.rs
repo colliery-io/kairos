@@ -49,8 +49,6 @@ pub(crate) const COLUMNS: &[(&str, &str)] = &[
     ("manage_strategies", "Strategies"),
     ("manage_initiatives", "Initiatives"),
     ("manage_tasks", "Tasks"),
-    ("manage_adrs", "ADRs"),
-    ("manage_documents", "Documents"),
     ("transition_items", "Move items"),
     ("configure_boards", "Configure"),
     ("administer_members", "Members"),
@@ -561,7 +559,6 @@ mod tests {
             board_level: level.to_string(),
             applicable: [
                 own,
-                "manage_documents",
                 "transition_items",
                 "configure_boards",
                 "administer_members",
@@ -614,12 +611,9 @@ mod tests {
         assert!(rows[2].ticked.contains("manage_tasks"));
         click_column(&mut rows, "manage_tasks");
         assert_eq!(column_state(&rows, "manage_tasks"), ColumnState::None);
-        assert_eq!(
-            column_state(&rows, "manage_adrs"),
-            ColumnState::NotApplicable
-        );
-        click_column(&mut rows, "manage_adrs");
-        assert!(rows.iter().all(|r| !r.ticked.contains("manage_adrs")));
+        assert_eq!(column_state(&rows, "purge"), ColumnState::NotApplicable);
+        click_column(&mut rows, "purge");
+        assert!(rows.iter().all(|r| !r.ticked.contains("purge")));
     }
 
     /// A single row can be changed after the All boards row.
@@ -643,7 +637,7 @@ mod tests {
         assert_eq!(changed_cells(&rows), 0);
         rows[0].set("transition_items", true);
         rows[1].set("manage_tasks", false);
-        rows[1].set("manage_documents", true);
+        rows[1].set("configure_boards", true);
         rows[2].set("administer_members", true);
         rows[2].set("administer_members", false);
         let changes = grant_changes(&rows);
@@ -657,7 +651,7 @@ mod tests {
                 },
                 BoardGrantChange {
                     board_id: "id-alpha".into(),
-                    grant: vec!["manage_documents".into()],
+                    grant: vec!["configure_boards".into()],
                     revoke: vec!["manage_tasks".into()],
                 },
             ]
@@ -668,7 +662,7 @@ mod tests {
     /// Each column is a grantable capability, and no glob.
     #[test]
     fn the_columns_are_the_capabilities() {
-        assert_eq!(COLUMNS.len(), 12);
+        assert_eq!(COLUMNS.len(), 10);
         assert!(COLUMNS.iter().all(|(name, _)| !name.contains('*')));
         assert_eq!(
             LEVELS.iter().map(|(l, _)| *l).collect::<Vec<_>>(),

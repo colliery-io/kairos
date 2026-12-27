@@ -2,11 +2,11 @@
 //! a document for a repository (COLLIERY-T-0269, COLLIERY-I-0019).
 //!
 //! The vision of a repository is a document. It says why the repository
-//! exists. It names the board of a team as its owner, and it impacts the
+//! exists. A team or the organization owns it, and it impacts the
 //! repository. [`RepositoryDocuments`] shows those documents for one
 //! repository, and its dialog makes a new one with the two links:
 //!
-//! 1. `POST /api/documents` with `board`: the document, with its owner,
+//! 1. `POST /api/documents`: the document, with its owner,
 //! 2. `POST /api/documents/{code}/impacts`: the link to the repository.
 //!
 //! The two calls are not one transaction. When the second is refused, the
@@ -17,15 +17,14 @@ use aurora_dark::components::{
     Alert, Anchor, Button, Empty, ErrorState, Group, Loading, Pill, Select, Stack, Text, TextInput,
 };
 use aurora_dark::frame::Modal;
-use aurora_dark::tokens::{ApiError, token};
+use aurora_dark::tokens::token;
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 
 use super::api::{self, ImpactingItem};
 use crate::auth::use_auth;
-use crate::pages::boards;
+use crate::pages::doc_owner::{OwnerFields, OwnerSelect};
 use crate::pages::item::api as item_api;
-use crate::pages::item::owner_board_targets;
 
 /// The name of the template that the dialog selects first.
 const PRODUCT_VISION: &str = "Product Vision";
@@ -139,31 +138,16 @@ fn NewDocumentForm(#[prop(into)] slug: String) -> impl IntoView {
     let slug = StoredValue::new(slug);
     let title = RwSignal::new(String::new());
     let template = RwSignal::new(String::new());
-    let board = RwSignal::new(String::new());
+    let owner = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
-    let whoami = use_context::<LocalResource<Result<crate::api::Whoami, ApiError>>>();
     let templates = LocalResource::new(move || {
         auth.track_session();
         item_api::fetch_templates(auth)
     });
-    let all_boards = LocalResource::new(move || {
-        auth.track_session();
-        boards::data::list_boards(auth)
-    });
-    let targets: Memo<Vec<(String, String)>> = Memo::new(move |_| {
-        let me = whoami
-            .and_then(|resource| resource.get())
-            .and_then(Result::ok);
-        let (Some(me), Some(Ok(list))) = (me, all_boards.get()) else {
-            return Vec::new();
-        };
-        owner_board_targets(&me, &list, None)
-    });
     // The first value of the template picker, set from an Effect: never a
-    // signal write in a tracked render (KAIROS-T-0114). The owner board
-    // picker starts with no board: the user must select it (COLLIERY-T-3109,
-    // the owner decided it on 2026-10-04).
+    // signal write in a tracked render (KAIROS-T-0114). The owner picker
+    // starts with no owner: the person must select it.
     Effect::new(move |_| {
         if let Some(Ok(list)) = templates.get()
             && template.get_untracked().is_empty()
@@ -188,10 +172,10 @@ fn NewDocumentForm(#[prop(into)] slug: String) -> impl IntoView {
             error.set(Some("The title is empty. Write a title.".to_string()));
             return;
         }
-        let owner = board.get_untracked();
-        if owner.is_empty() {
+        let owner_value = owner.get_untracked();
+        if owner_value.is_empty() {
             error.set(Some(
-                "The document has no owner board. Select an owner board.".to_string(),
+                "The document has no owner. Select an owner.".to_string(),
             ));
             return;
         }
@@ -202,7 +186,7 @@ fn NewDocumentForm(#[prop(into)] slug: String) -> impl IntoView {
             let body = item_api::CreateDocumentBody {
                 title: document_title,
                 template_id: template.get_untracked(),
-                board: owner,
+                owner: OwnerFields::of(&owner_value),
                 parent_short_code: None,
             };
             let created = match item_api::create_document(auth, &body).await {
@@ -268,37 +252,16 @@ fn NewDocumentForm(#[prop(into)] slug: String) -> impl IntoView {
                     />
                 }.into_any(),
             }}
-            {move || {
-                let targets = targets.get();
-                if targets.is_empty() {
-                    view! {
-                        <Text size="sm" dimmed=true>
-                            "You have the capability manage_documents on no board. Ask an \
-                             organization admin for it."
-                        </Text>
-                    }.into_any()
-                } else {
-                    view! {
-                        <Select
-                            label="Owner board"
-                            option_pairs=targets
-                            value=board
-                            placeholder="Select the owner board"
-                            attr:data-testid="repository-document-board"
-                        />
-                    }.into_any()
-                }
-            }}
+            <OwnerSelect value=owner label="Owner" testid="repository-document-owner"/>
             <Text size="xs" dimmed=true>
-                "The owner board gives the right to edit the document. The document is not a \
-                 card on the board. The document impacts the repository: the link says what \
-                 the document is about, and it gives no right."
+                "The members of the owner team can write the document. The document impacts the \
+                 repository: the link says what the document is about, and it gives no right."
             </Text>
             <Group>
                 <Button
                     loading=busy
                     loading_label="Creating…"
-                    disabled=Signal::derive(move || board.get().is_empty())
+                    disabled=Signal::derive(move || owner.get().is_empty())
                     on_click=Callback::new(create)
                 >
                     "Create document"

@@ -115,6 +115,23 @@ fn choices(any: &str, rest: Vec<(String, String)>, current: &str) -> Vec<(String
     all
 }
 
+/// The owner of a document hit: the slug of the team, or the organization.
+/// Empty for each other type, and while the page has no name. Pure.
+fn owner_label(hit: &data::Hit, teams: &[data::Team]) -> String {
+    use super::item::api::Family;
+    if Family::of_short_code(&hit.short_code) != Some(Family::Document) {
+        return String::new();
+    }
+    match &hit.team_id {
+        None => super::doc_owner::ORGANIZATION_LABEL.to_string(),
+        Some(id) => teams
+            .iter()
+            .find(|team| &team.id == id)
+            .map(|team| team.slug.clone())
+            .unwrap_or_default(),
+    }
+}
+
 /// "board · column" for a hit, from the names that the page has. Pure.
 fn place_label(board: Option<&str>, column: Option<&str>) -> String {
     match (board, column) {
@@ -420,6 +437,8 @@ pub fn SearchPage() -> impl IntoView {
     });
     let column_names = Signal::derive(move || column_names.get().unwrap_or_default());
     let board_names = Signal::from(board_names);
+    // KAIROS-A-0094: a document has an owner in place of a board.
+    let team_list = Signal::derive(move || teams.get().and_then(Result::ok).unwrap_or_default());
 
     // ---- submit ------------------------------------------------------------
     let submit = {
@@ -770,11 +789,11 @@ pub fn SearchPage() -> impl IntoView {
                                         })
                                     />
                                 </Stack>
-                                <ResultGroup title="Strategies" hits=groups.strategies board_names column_names/>
-                                <ResultGroup title="Initiatives" hits=groups.initiatives board_names column_names/>
-                                <ResultGroup title="Tasks" hits=groups.tasks board_names column_names/>
-                                <ResultGroup title="Documents" hits=groups.documents board_names column_names/>
-                                <ResultGroup title="ADRs" hits=groups.adrs board_names column_names/>
+                                <ResultGroup title="Strategies" hits=groups.strategies board_names column_names team_list/>
+                                <ResultGroup title="Initiatives" hits=groups.initiatives board_names column_names team_list/>
+                                <ResultGroup title="Tasks" hits=groups.tasks board_names column_names team_list/>
+                                <ResultGroup title="Documents" hits=groups.documents board_names column_names team_list/>
+                                <ResultGroup title="ADRs" hits=groups.adrs board_names column_names team_list/>
                             }.into_any()
                         }
                     }}
@@ -794,6 +813,7 @@ fn ResultGroup(
     hits: Vec<data::Hit>,
     /// Board id → slug.
     board_names: Signal<HashMap<String, String>>,
+    team_list: Signal<Vec<data::Team>>,
     /// Column id → name, for the boards of the hits.
     column_names: Signal<HashMap<String, String>>,
 ) -> impl IntoView {
@@ -846,6 +866,7 @@ fn ResultGroup(
                     .map(|text| view! { <Text dimmed=true size="xs">{text}</Text> });
                 // KAIROS-T-0583: where the hit is, and who has it.
                 let (board_id, column_id) = (hit.board_id.clone(), hit.column_id.clone());
+                let hit_for_owner = hit.clone();
                 let place = move || {
                     let board = board_id
                         .as_ref()
@@ -853,7 +874,12 @@ fn ResultGroup(
                     let column = column_id
                         .as_ref()
                         .and_then(|id| column_names.with(|names| names.get(id).cloned()));
-                    place_label(board.as_deref(), column.as_deref())
+                    let place = place_label(board.as_deref(), column.as_deref());
+                    if place.is_empty() {
+                        team_list.with(|teams| owner_label(&hit_for_owner, teams))
+                    } else {
+                        place
+                    }
                 };
                 // The initials come from the name; the hover text says
                 // "(agent)" or "(owner)".
@@ -928,6 +954,35 @@ mod tests {
         assert_eq!(place_label(None, None), "");
     }
 
+    /// KAIROS-A-0094: a document hit names its owner; a different type has its
+    /// board.
+    #[test]
+    fn a_document_hit_names_its_owner() {
+        let hit = |code: &str, team_id: Option<&str>| data::Hit {
+            short_code: code.into(),
+            title: "t".into(),
+            task_type: None,
+            is_bucket: None,
+            created_at: String::new(),
+            archived_at: None,
+            snippet: None,
+            board_id: None,
+            column_id: None,
+            team_id: team_id.map(str::to_string),
+            claim: None,
+            owner: None,
+        };
+        let teams: Vec<data::Team> =
+            serde_json::from_value(serde_json::json!([{"id": "t1", "slug": "web", "name": "Web"}]))
+                .expect("teams");
+        assert_eq!(owner_label(&hit("WEB-D-0001", Some("t1")), &teams), "web");
+        assert_eq!(
+            owner_label(&hit("ACME-D-0001", None), &teams),
+            "The organization"
+        );
+        assert_eq!(owner_label(&hit("WEB-T-0001", Some("t1")), &teams), "");
+    }
+
     /// The person of a hit: the claim, marked for an agent, or the owner.
     #[test]
     fn the_person_of_a_hit() {
@@ -941,6 +996,7 @@ mod tests {
             snippet: None,
             board_id: None,
             column_id: None,
+            team_id: None,
             claim,
             owner,
         };

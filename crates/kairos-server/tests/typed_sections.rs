@@ -215,7 +215,7 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
         })
         .execute(&mut conn)
         .expect("membership");
-    let team = admin
+    admin
         .create_team(&CreateTeamRequest {
             name: "Web".into(),
             slug: "web".into(),
@@ -224,7 +224,6 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
         })
         .await
         .expect("team");
-    let board = team.delivery_board_id.clone().expect("delivery board");
     let template = admin
         .create_template(&CreateTemplateRequest {
             name: "Brief".into(),
@@ -257,7 +256,7 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
         json!({
             "item_type": "document",
             "title": "A brief",
-            "board": board,
+            "team": "web",
             "template": "brief",
         })
     };
@@ -382,7 +381,7 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
     let free = mcp
         .call_ok(
             "create_item",
-            json!({"item_type": "document", "title": "Free", "board": board}),
+            json!({"item_type": "document", "title": "Free", "team": "web"}),
         )
         .await;
     mcp.call_ok("update_item", write(&created_code(&free), FAILING, 1))
@@ -393,7 +392,8 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
     let rest = admin
         .create_document(&CreateDocumentRequest {
             title: "From the web".into(),
-            board: board.clone(),
+            team: Some("web".into()),
+            organization: false,
             content: Some(FAILING.into()),
             template_id: Some(template.id.clone()),
             parent_short_code: None,
@@ -404,7 +404,8 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
     let empty = admin
         .create_document(&CreateDocumentRequest {
             title: "Stamped".into(),
-            board: board.clone(),
+            team: Some("web".into()),
+            organization: false,
             content: None,
             template_id: Some(template.id.clone()),
             parent_short_code: None,
@@ -494,21 +495,23 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
         "{text}"
     );
     assert!(text.contains("the 0 terms of the dictionary"), "{text}");
-    let dictionary = |board: &str| {
+    let dictionary = |owner: &str, value: Value| {
         json!({
             "item_type": "document",
             "title": "Dictionary",
-            "board": board,
+            owner: value,
             "template": "dictionary",
         })
     };
-    let (is_error, text) = mcp.call("create_item", dictionary(&board)).await;
-    assert!(
-        is_error && text.starts_with("DICTIONARY_NOT_ON_STRATEGY"),
-        "{text}"
+    let (is_error, text) = mcp
+        .call("create_item", dictionary("team", json!("web")))
+        .await;
+    assert!(is_error && text.starts_with("DICTIONARY_OF_TEAM"), "{text}");
+    assert!(text.contains("Only the organization"), "{text}");
+    let dictionary_code = created_code(
+        &mcp.call_ok("create_item", dictionary("organization", json!(true)))
+            .await,
     );
-    assert!(text.contains("the board strategy"), "{text}");
-    let dictionary_code = created_code(&mcp.call_ok("create_item", dictionary("strategy")).await);
     mcp.call_ok(
         "update_item",
         write(
@@ -549,7 +552,7 @@ async fn mcp_writes_must_fill_and_pass_each_typed_section() {
     let spec_code = created_code(
         &mcp.call_ok(
             "create_item",
-            json!({"item_type": "document", "title": "A spec", "board": board, "template": "spec"}),
+            json!({"item_type": "document", "title": "A spec", "team": "web", "template": "spec"}),
         )
         .await,
     );

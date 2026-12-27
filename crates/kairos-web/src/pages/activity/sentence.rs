@@ -568,7 +568,9 @@ fn of_the_organization(action: &str, details: &str, names: &Names) -> Option<Str
         _ => "changed",
     };
     match key {
+        // The rows before KAIROS-T-0893 name a board.
         "owner_board" => return change("owner board", rest),
+        "owner" => return change("owner", rest),
         "metadata" => {
             let (slug, value) = rest.split_once('=')?;
             return Some(if value.is_empty() {
@@ -812,6 +814,7 @@ mod tests {
             ("capability_grant", format!("capability:manage_structure user:{BOB} scope:organization"), "gave bob.lee the permission manage_structure in the whole organization"),
             ("capability_revoke", format!("capability:manage_structure user:{BOB} scope:board:{BOARD}"), "took the permission manage_structure on the board web from bob.lee"),
             ("update", "owner_board:web->platform".into(), "changed its owner board from web to platform"),
+            ("update", "owner:web->organization".into(), "changed its owner from web to organization"),
             ("update", "metadata:priority=P1".into(), "set its priority to P1"),
             ("update", "metadata:priority=".into(), "cleared its priority"),
             ("update", "state:branch,next_step".into(), "changed its live state: branch, next step"),

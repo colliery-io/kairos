@@ -11,7 +11,7 @@
 #   bdd          Gate 4: the cucumber scenarios (their own runner), one job
 #                for each of the two suites
 #   web          Gate 7: the GUI wasm build (release with the size budget in
-#                a pull request and on main)
+#                a pull request and on main), the vendored editor and its tests
 #   e2e          tier 4 (`angreal test e2e --down`): the API and MCP golden
 #                path and the Playwright GUI suite, on a pull request, split
 #                over 2 shards, each with its own compose stack (KAIROS-T-0662),
@@ -578,6 +578,19 @@ jobs:
       # the budget does not merge.
       - name: Gate 7 — GUI wasm build
         run: angreal web build --release
+
+      # KAIROS-T-0903: the vendored editor is what its source gives, and it
+      # keeps the Markdown that a person did not touch.
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: The vendored editor is what its source gives
+        run: angreal web editor --check
+
+      - name: The tests of the editor
+        run: angreal test editor
 
   # Tier 4 (KAIROS-A-0012), on a pull request (KAIROS-T-0662, KAIROS-T-0741): the
   # same steps as e2e.yml, which still runs on a release tag and on

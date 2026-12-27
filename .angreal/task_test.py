@@ -12,6 +12,10 @@ share a single entry point:
 plus the static gate that precedes them (CI gates 1+2, KAIROS-T-0114):
 
   fmt + clippy         -> `angreal test lint`  (whole workspace, -D warnings)
+
+and the tests of the vendored Markdown editor (KAIROS-T-0903):
+
+  node + chromium      -> `angreal test editor`
 """
 
 import json
@@ -31,6 +35,7 @@ import angreal  # type: ignore
 # double registration) — the same direct-call pattern `test all` uses for
 # `unit()`/`integration()`.
 from task_web import build as _web_build
+from task_web import EDITOR_DIR, install_editor_packages
 
 from utils import docker_up, docker_down, run_cargo_command, PROJECT_ROOT, TARGET_DIR
 
@@ -1040,6 +1045,45 @@ def uat(server=None, journey=None, keep_running=False, headed=False, report_dir=
                 _stop_process(gui_server, "the GUI server")
             print("Tearing down services...", flush=True)
             docker_down(remove_volumes=True)
+
+
+@test()
+@angreal.command(
+    name="editor",
+    about="run the tests of the vendored Markdown editor (Node and Chromium)",
+    tool=angreal.ToolDescription(
+        """
+        Test crates/kairos-web/editor (KAIROS-T-0903): the rules that keep
+        the untouched Markdown, random edits of random documents in Node,
+        and random edits and real keys in the editor in Chromium. No server
+        and no Docker. Installs the npm packages when they are missing, and
+        Playwright from e2e/.
+
+        ## When to use
+        - After a change in crates/kairos-web/editor
+
+        ## Output
+        The counts of the edits, and how often the editor was not sure. A
+        failure names its seed. To run one seed again:
+        `KAIROS_EDITOR_SEED=<seed> KAIROS_EDITOR_CASES=1`, and
+        `KAIROS_EDITOR_BROWSER_CASES=1` for the tests in Chromium.
+        """,
+        risk_level="safe",
+    ),
+)
+def editor():
+    """Node tests first (fast), then the tests in Chromium."""
+    if not (EDITOR_DIR / "node_modules").exists():
+        exit_code = install_editor_packages()
+        if exit_code != 0:
+            return exit_code
+    exit_code = subprocess.run(["npm", "test"], cwd=str(EDITOR_DIR)).returncode
+    if exit_code != 0:
+        return exit_code
+    exit_code = _ensure_playwright()
+    if exit_code != 0:
+        return exit_code
+    return subprocess.run(["npm", "run", "test:browser"], cwd=str(EDITOR_DIR)).returncode
 
 
 @test()

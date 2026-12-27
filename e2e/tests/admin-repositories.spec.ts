@@ -5,8 +5,9 @@
 //   2. the filter finds a repository by its name and by its team;
 //   3. a click opens the repository in place; a save keeps it open, also when
 //      the save changes the slug, and keeps the filter;
-//   4. a save that the server refuses after the row closed says so, and a
-//      person who leaves during an import breaks nothing;
+//   4. a save that the server refuses after the row closed opens the row
+//      again, with the text, and a person who leaves during an import breaks
+//      nothing;
 //   5. "Delete" is in the menu. It asks first, and Cancel deletes nothing.
 
 import { test, expect } from '@playwright/test';
@@ -77,7 +78,7 @@ test('admin repositories: closed lines, a filter, open in place, and a delete th
       await expect(row(two).locator('.kairos-row__body')).toHaveCount(0);
     });
 
-    await test.step('a refusal after the row closed is a notice of the page', async () => {
+    await test.step('a refusal after the row closed opens it again, with the text', async () => {
       const target = row(renamed);
       await target.getByRole('button', { name: 'Edit', exact: true }).click();
       await target.getByLabel('Slug', { exact: true }).fill('under_score');
@@ -89,9 +90,10 @@ test('admin repositories: closed lines, a filter, open in place, and a delete th
       });
       await target.getByRole('button', { name: 'Save', exact: true }).click();
       await target.locator('.kairos-row__toggle').click();
-      await expect(target.locator('.kairos-row__body')).toHaveCount(0);
+      await expect(target.locator('.kairos-row__body')).toBeHidden();
       go();
-      await expect(page.getByText('The repository slug "under_score" is not correct.')).toBeVisible();
+      await expect(target.getByText('The repository slug "under_score" is not correct.')).toBeVisible();
+      await expect(target.getByLabel('Slug', { exact: true })).toHaveValue('under_score');
       await page.unroute(`**/api/repositories/${renamed}`);
     });
 

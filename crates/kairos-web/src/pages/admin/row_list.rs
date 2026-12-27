@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use aurora_dark::components::{Button, Empty, Menu, Pill, TextInput};
 use aurora_dark::tokens::token;
+use leptos::context::Provider;
 use leptos::prelude::*;
 
 /// The open entries and the filter of one list.
@@ -51,6 +52,23 @@ impl RowList {
     /// Does the filter leave an entry with these texts? Tracked.
     fn shows(&self, texts: &[String]) -> bool {
         self.filter.with(|filter| matches(filter, texts))
+    }
+}
+
+/// The entry that a form is in, as a context of the form. A form stays while
+/// its entry is closed, so a refusal that comes then opens the entry again
+/// (KAIROS-T-0888).
+#[derive(Clone, Copy)]
+pub(crate) struct EntryOfForm {
+    list: RowList,
+    key: StoredValue<String>,
+}
+
+impl EntryOfForm {
+    pub fn show(&self) {
+        if let Some(key) = self.key.try_get_value() {
+            self.list.show(key);
+        }
     }
 }
 
@@ -145,7 +163,11 @@ pub(crate) fn AdminRow(
                     class="kairos-row__body"
                     style:display=move || if open.get() { "" } else { "none" }
                 >
-                    {children.with_value(|children| children())}
+                    // A `provide_context` here would be one for all entries: a
+                    // component has no owner of its own.
+                    <Provider value=EntryOfForm { list, key }>
+                        {children.with_value(|children| children())}
+                    </Provider>
                 </div>
             </Show>
         </div>

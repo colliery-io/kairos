@@ -997,7 +997,7 @@ Request body (required): `application/json`, [`CreateAdrRequest`](../schemas/#cr
 | `201` | [`Adr`](../schemas/#adr) | Created |
 | `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the team of the board, or not an organization admin for an ADR of the organization |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown board/column/parent, a parent that is not a strategy, an initiative or a task, or bad date |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown board/column/parent, a board that is not an ADR board, a parent that is not a strategy, an initiative or a task, or bad date |
 
 ### `GET /api/adrs/{short_code}`
 

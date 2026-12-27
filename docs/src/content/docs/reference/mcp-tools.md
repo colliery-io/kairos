@@ -1277,8 +1277,9 @@ matching level. For a task, that level is `delivery`. A `repository` does not
 replace `board`. The arguments `team` and `organization` are for a document
 only. With a different type, the tool refuses them and names `board`.
 
-An ADR goes on the board that `board` names. When the organization has more
-than one ADR board, send `board`. For a delivery
+An ADR goes on the ADR board that `board` names. The tool refuses a board of a
+different level with `VALIDATION`, and names the ADR board of the team. When the
+organization has more than one ADR board, send `board`. For a delivery
 ADR, send the ADR board of your team.
 
 An ADR can have a `parent`. The `parent` names a strategy, an initiative or a

@@ -205,7 +205,7 @@ impl ApiError {
     /// `details.board_id` is null. The caller checks the scope first
     /// ([`ApiError::outside_key_scope_of`]).
     pub fn docs_write_refused(owner: &str, team_id: Option<uuid::Uuid>, edit: bool) -> Self {
-        let who = match team_id {
+        let mut message = match team_id {
             Some(_) => format!(
                 "Only a member of the team {owner:?} or an organization admin can write the \
                  documents and the ADRs of the team."
@@ -214,12 +214,10 @@ impl ApiError {
                      organization."
                 .to_string(),
         };
-        let creator = if edit {
-            " The creator of an item can also edit it."
-        } else {
-            ""
-        };
-        Self::forbidden(format!("{who}{creator}")).with_details(json!({
+        if edit {
+            message.push_str(" The creator of an item can also edit it.");
+        }
+        Self::forbidden(message).with_details(json!({
             "required_capability": kairos_core::abac::WRITE_DOCS,
             "board_id": null,
             "team_id": team_id,

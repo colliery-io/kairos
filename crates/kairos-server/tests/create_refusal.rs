@@ -27,7 +27,8 @@
 //! - `svc`   — org admin: passes each capability gate, so that a refusal
 //!   here is a refusal of the RELATIONSHIP and not of the caller,
 //! - `alice` — org member: the capability path of an ADR with a parent
-//!   (`manage_adrs` on the ADR board alone, COLLIERY-T-0228).
+//!   (a member of the team of the ADR board, COLLIERY-T-0228,
+//!   KAIROS-A-0094).
 
 mod common;
 

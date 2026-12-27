@@ -812,8 +812,8 @@ repository. An unknown repository is a 422 `VALIDATION`.
 
 Create a document. It needs one owner (KAIROS-A-0094, see the module
 docs): `team`, or `organization: true`. The code of the document gets the
-prefix of the delivery board of the team, or the prefix of the
-organization.
+prefix of the delivery board of the team. For the organization, it gets
+the prefix of the organization.
 
 The caller must be a member of the owner team, or an organization admin.
 For the organization, only an admin can. With
@@ -919,7 +919,7 @@ the organization (`organization: true`). Send exactly one.
 
 This is a move and not an edit. The caller must be a member of the owner
 team now and of the new owner team. An organization admin can make each
-change, and only an admin can give a document to the organization or take
+change. Only an admin can give a document to the organization, or take
 one from it. The creator of the document gets no right to change its
 owner.
 
@@ -977,9 +977,9 @@ repository. An unknown repository is a 422 `VALIDATION`.
 
 ### `POST /api/adrs`
 
-Create an ADR. Its owner is the team of the board (KAIROS-A-0094): a
+Create an ADR. Its owner is the team of the board (KAIROS-A-0094). A
 member of that team or an organization admin can create it. On a board
-with no team, and with no `board_id`, the organization owns it, and only
+with no team, and with no `board_id`, the organization owns it. Then only
 an admin can create it.
 
 `parent` (KAIROS-T-0591) is the short code of the item that the ADR

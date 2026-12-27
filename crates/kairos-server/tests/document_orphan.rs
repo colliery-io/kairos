@@ -844,8 +844,9 @@ async fn a_link_gives_no_authority_over_a_document_against_live_stack() {
         );
     }
     checks.check(
-        "docs: the page Capabilities says that a document has an owner board",
-        page("reference/capabilities.md").contains("Each document has an owner board"),
+        "docs: the page Capabilities says who owns a document",
+        page("reference/capabilities.md")
+            .contains("A team or the organization owns a document or an ADR"),
         "reference/capabilities.md does not give the rule",
     );
 

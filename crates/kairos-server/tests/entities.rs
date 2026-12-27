@@ -1105,7 +1105,7 @@ async fn entity_endpoints_against_live_stack() {
             details,
             ..
         } => {
-            assert_eq!(capability.as_deref(), Some("manage_adrs"));
+            assert_eq!(capability.as_deref(), Some("write_docs"));
             assert_eq!(details["board_id"], Value::Null);
         }
         other => panic!("expected Forbidden, got {other}"),
@@ -1467,7 +1467,7 @@ async fn entity_endpoints_against_live_stack() {
     );
     match &err {
         Error::Forbidden { capability, .. } => {
-            assert_eq!(capability.as_deref(), Some("manage_adrs"), "{err}");
+            assert_eq!(capability.as_deref(), Some("write_docs"), "{err}");
         }
         other => panic!("expected Forbidden, got {other}"),
     }

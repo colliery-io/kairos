@@ -12,10 +12,10 @@ refusal names what. There are exactly **three** guards, they fire in this order,
 and clearing them is the whole job:
 
 1. The team must own **no repositories** — 409.
-2. Its boards must hold **no live cards** — 422 `BOARD_NOT_EMPTY`.
-3. The team must own **no live documents or ADRs** — 422 `TEAM_OWNS_DOCS`.
+2. Its boards must hold **no live cards** (422 `BOARD_NOT_EMPTY`).
+3. The team must own **no live documents or ADRs** (422 `TEAM_OWNS_DOCS`).
 
-Work through them in that order; a refusal will not appear until the one before
+Work through them in that order. A refusal does not appear until the one before
 it is clear.
 
 ## 1. Try the delete and read the refusal

@@ -303,8 +303,8 @@ server refuses a value that is not an integer, with `VALIDATION`.
 A document has one owner: a team or the organization. The server refuses a
 create and a change of the owner that name no owner or two owners. The refusal
 is `VALIDATION` with `details.field` = `team` (`to_team` for the MCP tool
-`move_item`). A document create with `board` is refused too, and the message
-says to send `team`. See
+`move_item`). The server refuses a document create with `board` too, and the
+message says to send `team`. See
 [A document always has an owner](../capabilities/#a-document-always-has-an-owner).
 
 ### Relationships

@@ -143,8 +143,8 @@ are unaffected.
 character matches itself. Matching is **case-sensitive**.
 
 The API accepts only the fourteen values in the two tables above as a stored
-grant; anything else — including a pattern such as `manage_*s` — is refused at
-grant time with `VALIDATION`. The matcher itself is general, and the rules
+grant. It refuses each other value with `VALIDATION`, and also a pattern such as
+`manage_*s`. The matcher itself is general, and the rules
 below describe it, because it is the matcher that decides authorisation and it
 is mirrored in SQL as well as in Rust.
 
@@ -177,9 +177,9 @@ check rather than by a stored row:
   grants.
 - **Team membership implies a set**, on that team's own board only:
   `manage_tasks`, `transition_items`. The shape of the set
-  is what matters — a team member can do the daily work of their own delivery
-  board without anyone granting it, and cannot configure that board or touch
-  another team's. Configuration (`configure_*`) and membership
+  is what matters. A team member can do the daily work of their own delivery
+  board with no grant. The member cannot configure that board or touch the board
+  of a different team. Configuration (`configure_*`) and membership
   (`administer_members`) are deliberately excluded.
 - **Team membership also gives the right to write the documents and the ADRs
   of the team** (KAIROS-A-0094). This right is not on a board: see
@@ -658,14 +658,14 @@ The server refuses to delete a team that owns a live document or a live ADR. The
 refusal is `TEAM_OWNS_DOCS`, with status 422, and it names them. Give each
 document to a different owner, or archive it. Then delete the team.
 
-The restore of an archived document is refused when its owner team is deleted.
-The refusal is `RESTORE_BLOCKED`.
+The server refuses the restore of an archived document when its owner team is
+deleted. The refusal is `RESTORE_BLOCKED`.
 
 ### The dictionary
 
 The organization owns the [dictionary](../glossary/#dictionary), and it has one.
-A dictionary of a team is refused with `DICTIONARY_OF_TEAM`. A second one is
-refused with `DICTIONARY_EXISTS`.
+The server refuses a dictionary of a team with `DICTIONARY_OF_TEAM`. It refuses
+a second one with `DICTIONARY_EXISTS`.
 
 ### Who can write an `impacts` link
 

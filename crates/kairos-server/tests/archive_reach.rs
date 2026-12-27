@@ -1311,8 +1311,8 @@ async fn archive_reach_and_proposal_confirm_against_live_stack() {
     ))
     .await
     .expect("the ADR supports the initiative");
-    // alice cannot edit the document: she did not create it, and holds no
-    // `manage_documents` on the initiative board.
+    // alice cannot edit the document: she did not create it, and she is
+    // not a member of its owner team.
     match alice.delete_document(&document.short_code).await {
         Err(Error::Forbidden { .. }) => {}
         other => panic!("alice cannot edit the document: {other:?}"),

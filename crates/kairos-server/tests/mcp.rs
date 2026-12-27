@@ -516,11 +516,6 @@ async fn mcp_endpoint_against_live_stack() {
         .expect("grant manage_tasks");
     abac::grant_capability(&mut conn, delivery.id, alice, "transition_items", alice)
         .expect("grant transition_items");
-    // KAIROS-T-0178: needed to create an ADR over MCP and prove
-    // `decision_date` persists: the team of the ADR board. In keeping with the
-    // rest of this fixture — alice stays a plain member with no admin bypass,
-    // which is what makes the ABAC assertions further down mean anything.
-    common::adr_team(&mut conn, "deciders", &[alice]);
     sql_query("SET search_path TO public")
         .execute(&mut conn)
         .expect("resetting search_path");
@@ -1025,6 +1020,19 @@ async fn mcp_endpoint_against_live_stack() {
         text.contains("- adrs — Architecture Decisions (ADR board of the organization)"),
         "{text}"
     );
+    // KAIROS-T-0178: needed to create an ADR over MCP and prove
+    // `decision_date` persists: the team of the ADR board (KAIROS-A-0094).
+    // alice stays a plain member with no admin bypass, which is what makes
+    // the ABAC assertions further down mean anything.
+    sql_query("SET search_path TO org_acme, public")
+        .execute(&mut conn)
+        .expect("the tenant");
+    common::adr_team(&mut conn, "deciders", &[alice]);
+    sql_query("SET search_path TO public")
+        .execute(&mut conn)
+        .expect("resetting search_path");
+    let text = session.call_ok("my_boards", json!({})).await;
+    assert!(text.contains("(ADR board of the team deciders)"), "{text}");
 
     // --- create_item: initiative (board defaulted), then a child task -------
     let text = session

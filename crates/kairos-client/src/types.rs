@@ -679,9 +679,11 @@ pub struct SetComplexityRequest {
 
 /// Body of `POST /api/documents`. A document has one owner (KAIROS-A-0094):
 /// a team, or the organization. Send exactly one of `team` and
-/// `organization: true`. The code of the document gets the prefix of the
-/// delivery board of the team, or the prefix of the organization. A member of
-/// the team, or an organization admin, can create it. For the
+/// `organization: true`.
+///
+/// The code of the document gets the prefix of the delivery board of the
+/// team. For the organization, it gets the prefix of the organization. A
+/// member of the team, or an organization admin, can create it. For the
 /// organization, only an admin can.
 ///
 /// With `parent_short_code`, the document also supports that item: a

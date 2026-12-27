@@ -162,9 +162,9 @@ pub(crate) async fn get_adr(
     Ok(Json(adr))
 }
 
-/// Create an ADR. Its owner is the team of the board (KAIROS-A-0094): a
+/// Create an ADR. Its owner is the team of the board (KAIROS-A-0094). A
 /// member of that team or an organization admin can create it. On a board
-/// with no team, and with no `board_id`, the organization owns it, and only
+/// with no team, and with no `board_id`, the organization owns it. Then only
 /// an admin can create it.
 ///
 /// `parent` (KAIROS-T-0591) is the short code of the item that the ADR

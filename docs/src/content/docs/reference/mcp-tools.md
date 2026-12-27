@@ -221,8 +221,8 @@ Identity, organization role, teams, those teams' repositories, the boards where
 the caller holds write capabilities, and the capabilities every member holds
 implicitly. Each board of a team of the caller shows the capabilities that the
 team gives with no grant (`(team <slug>, no grant)`). The section `Teams` says
-which documents and ADRs the caller can write: those of the teams of the caller,
-and for an organization admin each one. The section `Structure (manage_structure)`
+which documents and ADRs the caller can write. These are those of the teams of
+the caller. An organization admin can write each one. The section `Structure (manage_structure)`
 gives the grants of [`manage_structure`](../capabilities/#manage_structure) of
 the caller: on the organization, or on one board.
 
@@ -1275,7 +1275,7 @@ names `update_item`.
 `board` may be omitted when the tenant has exactly one live board of the
 matching level. For a task, that level is `delivery`. A `repository` does not
 replace `board`. The arguments `team` and `organization` are for a document
-only: with a different type, the tool refuses them and names `board`.
+only. With a different type, the tool refuses them and names `board`.
 
 An ADR goes on the board that `board` names. When the organization has more
 than one ADR board, send `board`. For a delivery
@@ -1313,8 +1313,8 @@ A call with no owner gets `VALIDATION`, and `details.field` is `team`:
 VALIDATION: The call names no owner. A document has one owner: a team or the organization. Send `team`, the slug or the id of the owner team. For the organization, send `organization: true` (only an organization admin can).
 ```
 
-A call with `board` for a document is refused too, and the refusal says to send
-`team`. The document has no column, and `board_items` does not show it. See
+The tool refuses a call with `board` for a document too, and the refusal says to
+send `team`. The document has no column, and `board_items` does not show it. See
 [owner team](../glossary/#owner-team).
 
 `repository` does not apply to a document. To say that a document impacts a
@@ -1651,15 +1651,15 @@ Promoted note n-3 on ACME-T-0012 to the draft adr ACME-A-0029. ACME-A-0029 suppo
 ```
 
 You need the edit rule on the item: you created it, or you hold
-`manage_<type>` on its board. You also need the right to create the new item:
-you are a member of the team that owns it, or an organization admin. The rule
+`manage_<type>` on its board. You must also be a member of the team that
+owns the new item, or an organization admin. The rule
 is that of `POST /api/{family}/{short_code}/notes/{note_id}/promote`.
 
 Refuses: `NOT_FOUND` for an unknown short code, an archived item, or an
 unknown board. `NOT_FOUND` for an unknown note id; the refusal lists the
 ids. `CONFLICT` for a note that has a mark already; `details.promoted_to`
-names the item. `VALIDATION` for a kind that is not `adr` or `document`, for an
-ADR with no `board`, and for a document with no owner or with a `board`.
+names the item. `VALIDATION` for a wrong kind, an ADR with no `board`, and a
+document with no owner or with a `board`.
 `FORBIDDEN` by the edit rule, or without the right of the owner. The
 events are `item_updated` and `note_promoted` for the item of the note.
 
@@ -1688,8 +1688,8 @@ A value that the document already has changes nothing:
 ACME-D-0007 is already published: nothing changed.
 ```
 
-The edit rule applies: you created the document, you are a member of its owner
-team, or you are an organization admin. The rule is that of
+The edit rule applies. You created the document, or you are a member of its
+owner team or an organization admin. The rule is that of
 `PATCH /api/documents/{short_code}/lifecycle`.
 
 Refuses: `NOT_FOUND` for an unknown short code or an archived document.
@@ -2104,8 +2104,8 @@ A rename of a document needs a different owner. Kairos refuses a rename to a boa
 #### A document
 
 Send `to_team`, or `to_organization: true`, and not the two. A call with no new
-owner gets `VALIDATION`, and `details.field` is `to_team`. A call with
-`to_board` is refused too, and the refusal names `to_team`. The edges of the
+owner gets `VALIDATION`, and `details.field` is `to_team`. The tool
+refuses a call with `to_board` too, and the refusal names `to_team`. The edges of the
 document and its `impacts` links do not change.
 
 The move of a document is not an edit. The caller must be a member of two teams:
@@ -2944,9 +2944,10 @@ the organization.
 `manage_structure` is a grant of `POST /api/structure-grants`. Only an
 organization admin can grant it.
 
-Refuses: `VALIDATION` for a capability outside the vocabulary. The refusal of
-`write_docs`, `manage_documents` or `manage_adrs` says to add the person to the
-team. `VALIDATION` for a board
+The tool refuses `write_docs`, `manage_documents` and `manage_adrs`, and says to
+add the person to the team.
+
+Refuses: `VALIDATION` for a capability outside the vocabulary. `VALIDATION` for a board
 capability with no `board`. `VALIDATION` for a `user` that is not a member of
 the organization. `NOT_FOUND` for an unknown board. `CONFLICT` when the member has
 the grant already. `FORBIDDEN` without the capability on the board:

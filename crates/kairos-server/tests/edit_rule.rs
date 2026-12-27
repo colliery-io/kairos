@@ -1580,6 +1580,12 @@ async fn edit_rule_and_link_rule_against_live_stack() {
             "write_docs",
         ),
     ];
+    // KAIROS-A-0094: no board grants the right on a document or an ADR, so the
+    // message names the owner team and not a capability.
+    let in_the_message = |capability: &'static str| match capability {
+        "write_docs" => "the team that owns",
+        other => other,
+    };
     for (relationship, source, target, source_capability, target_capability) in impossible_for_carol
     {
         let result = carol
@@ -1593,8 +1599,8 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         checks.check(
             &format!("11e REST {relationship}: the refusal names the capability"),
             named.as_deref() == Some(source_capability)
-                && message.contains(source_capability)
-                && message.contains(target_capability),
+                && message.contains(in_the_message(source_capability))
+                && message.contains(in_the_message(target_capability)),
             format!("details.required_capability = {named:?}, message = {message}"),
         );
         let reply = carol_mcp
@@ -1609,7 +1615,8 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         );
         checks.check(
             &format!("11e MCP {relationship}: the refusal names the capability"),
-            reply.1.contains(source_capability) && reply.1.contains(target_capability),
+            reply.1.contains(in_the_message(source_capability))
+                && reply.1.contains(in_the_message(target_capability)),
             &reply.1,
         );
     }

@@ -15,6 +15,7 @@ import atexit
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -46,15 +47,21 @@ def clean():
 
 
 def processes_of(folder):
-    """The command lines of the processes that name the temp folder of a
-    test. A detached worker of a hook has its checkout as an argument, so
+    """The processes that name the temp folder of a test, each as its id
+    and its command line. A detached worker of a hook has its checkout as an argument, so
     its command line names the folder from its first moment."""
     # The name and not the path: macOS gives /var and /private/var.
     name = os.path.basename(os.path.normpath(folder))
     listing = subprocess.run(
-        ["ps", "-axww", "-o", "command="], capture_output=True, text=True, check=True
+        ["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, check=True
     )
-    return [line for line in listing.stdout.splitlines() if name in line]
+    return [
+        (int(pid), command)
+        for pid, _, command in (
+            line.strip().partition(" ") for line in listing.stdout.splitlines()
+        )
+        if name in command
+    ]
 
 
 def wait_for_processes(folder, seconds=20):
@@ -67,6 +74,22 @@ def wait_for_processes(folder, seconds=20):
     while left and time.monotonic() < deadline:
         time.sleep(0.05)
         left = processes_of(folder)
+    return left
+
+
+def end_processes(folder, seconds=20):
+    """Wait as `wait_for_processes` does, then stop each process that is
+    left, so that the folder can be removed. Gives the stopped ones."""
+    left = running = wait_for_processes(folder, seconds)
+    deadline = time.monotonic() + 5
+    # Again until none is left: a worker can start a child after the listing.
+    while running and time.monotonic() < deadline:
+        for pid, _ in running:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        running = wait_for_processes(folder, 0.1)
     return left
 
 

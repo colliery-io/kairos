@@ -82,6 +82,9 @@ exit "${FAKE_KAIROS_EXIT:-0}"
 
 
 class Harness(unittest.TestCase):
+    # How long the teardown waits for a detached worker.
+    worker_seconds = 20
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = os.path.realpath(self.tmp.name)
@@ -98,8 +101,10 @@ class Harness(unittest.TestCase):
 
     def tearDown(self):
         # KAIROS-T-0885: no detached worker may outlive its test.
-        left = hook_test_env.wait_for_processes(self.tmp.name)
-        self.tmp.cleanup()
+        try:
+            left = hook_test_env.end_processes(self.tmp.name, self.worker_seconds)
+        finally:
+            self.tmp.cleanup()
         self.assertEqual(left, [], "a worker did not end")
 
     def wire(self):
@@ -215,17 +220,36 @@ class SessionStart(Harness):
     def test_the_teardown_waits_for_a_slow_worker(self):
         # KAIROS-T-0885: before, the worker could write into the temporary
         # folder while the teardown removed it.
-        self.run_hook(
-            "start",
-            {"session_id": "s1", "source": "startup"},
-            env=self.env(FAKE_KAIROS_SLEEP="1"),
-        )
-        self.assertNotEqual(hook_test_env.processes_of(self.tmp.name), [])
-        # A worker that does not end is named, and the wait has an end.
-        self.assertNotEqual(hook_test_env.wait_for_processes(self.tmp.name, 0.1), [])
-        self.assertEqual(hook_test_env.wait_for_processes(self.tmp.name), [])
-        with open(os.path.join(self.state_dir(), "update.log")) as handle:
-            self.assertIn("exit code 0", handle.read())
+        case, result = self.run_case_with_a_worker(sleep="2", worker_seconds=20)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        self.assertEqual(hook_test_env.processes_of(case.tmp.name), [])
+
+    def test_the_teardown_names_and_stops_a_worker_that_does_not_end(self):
+        case, result = self.run_case_with_a_worker(sleep="60", worker_seconds=0.2)
+        self.assertEqual(result.errors, [])
+        self.assertEqual(len(result.failures), 1, result.failures)
+        self.assertIn("a worker did not end", result.failures[0][1])
+        self.assertIn("index_update.py", result.failures[0][1])
+        self.assertEqual(hook_test_env.processes_of(case.tmp.name), [])
+        self.assertFalse(os.path.exists(case.tmp.name))
+
+    def run_case_with_a_worker(self, sleep, worker_seconds):
+        """Run a whole test, with its teardown, that ends while its worker
+        still runs."""
+
+        class Case(Harness):
+            def runTest(self):
+                self.run_hook(
+                    "start",
+                    {"session_id": "s1", "source": "startup"},
+                    env=self.env(FAKE_KAIROS_SLEEP=sleep),
+                )
+
+        case, result = Case(), unittest.TestResult()
+        case.worker_seconds = worker_seconds
+        case.run(result)
+        self.assertEqual(result.testsRun, 1)
+        return case, result
 
     def test_the_text_names_the_code_tools_before_files(self):
         result = self.run_hook("start", {"session_id": "s1", "source": "startup"})

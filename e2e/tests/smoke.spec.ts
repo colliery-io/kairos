@@ -32,6 +32,7 @@ import {
   patchTask,
 } from '../helpers/api';
 import { logOut, openUserMenu, closeUserMenu, editItem } from '../helpers/shell';
+import { writeArea, writeText } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -210,9 +211,9 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
       .click();
     await page.waitForURL(/\/items\/PLATFORM-T-0001/);
     const editor = page.locator('.kairos-editor');
-    const contentArea = editor.locator('textarea.kairos-editor__textarea');
+    const contentArea = writeArea(page);
     // KAIROS-T-0323: the page opens in Preview — the content is rendered,
-    // and there is no textarea until Edit is selected.
+    // and there is nothing to type into until Edit is selected.
     await expect(editor.locator('.kairos-markdown')).toBeVisible();
     await expect(contentArea).toHaveCount(0);
     // KAIROS-T-0836: the content reads as a page. No Save, no Preview
@@ -223,7 +224,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await editItem(page);
     await expect(contentArea).toBeVisible();
     // Cancel goes back to the content, and Edit opens the editor again.
-    await contentArea.fill('A change that Cancel drops.');
+    await writeText(page, 'A change that Cancel drops.');
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(contentArea).toHaveCount(0);
     await expect(editor.getByText('A change that Cancel drops.')).toHaveCount(0);
@@ -255,7 +256,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     ).toHaveCount(1);
 
     // --- a successful edit + save ---
-    await contentArea.fill(`Edited by smoke ${Date.now()}`);
+    await writeText(page, `Edited by smoke ${Date.now()}`);
     await editor.getByRole('button', { name: 'Save' }).click();
     await expect(page.locator('.cl-toast', { hasText: /Saved — the item is now at v/ })).toBeVisible();
 
@@ -267,7 +268,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     await expect(contentArea).toBeVisible();
 
     // --- force a 409 via API mid-edit ---
-    await contentArea.fill(`My conflicting edit ${Date.now()}`);
+    await writeText(page, `My conflicting edit ${Date.now()}`);
     const serverContent = `Server won ${Date.now()}`;
     await patchTask(GUI, token, 'PLATFORM-T-0001', {
       title: saved.title,
@@ -288,7 +289,7 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
     // Walk one merge path: take theirs → the editor adopts server content.
     await dialog.getByRole('button', { name: 'Take theirs' }).click();
     await expect(dialog).toBeHidden();
-    await expect(contentArea).toHaveValue(serverContent);
+    await expect(contentArea).toHaveText(serverContent);
   });
 
   // 7b. The keyboard path (KAIROS-T-0075): the detail-page move control

@@ -25,6 +25,25 @@ export async function openItem(page: Page, code: string): Promise<void> {
   await expect(page.getByText(code).first()).toBeVisible();
 }
 
+/**
+ * Add a paragraph at the end of the content, as a person does in the Write
+ * mode (KAIROS-T-0904). It gives the text that the person edits.
+ */
+export async function addParagraph(page: Page, text: string): Promise<Locator> {
+  const area = page.locator('.kairos-write .ProseMirror');
+  await expect(area).toBeVisible();
+  // The end of the last line. The key End scrolls the page on a Mac.
+  const last = area.locator('p').last();
+  await last.scrollIntoViewIfNeeded();
+  const box = await last.boundingBox();
+  if (!box) throw new Error('the text has no paragraph');
+  await last.click({ position: { x: box.width - 1, y: box.height - 4 } });
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(text);
+  await expect(area).toContainText(text);
+  return area;
+}
+
 export async function openTeam(page: Page, slug: string): Promise<void> {
   await page.goto(`/teams/${slug}`);
 }

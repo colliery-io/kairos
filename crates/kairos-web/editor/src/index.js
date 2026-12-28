@@ -17,6 +17,9 @@ import { createEditor } from './editor.js';
  * @returns {Promise<{ get, set, setReadonly, destroy }>}
  *   It rejects when the editor cannot show the text.
  *
+ * `get` throws, and `onChange` gives a result with no `text`, when the editor
+ * cannot give its text. `set` throws when it cannot show the text.
+ *
  * @typedef {{ text: string, sure: boolean, reason?: string }} Result
  *   `text` is the Markdown to store. When `sure` is false, text can have
  *   changed that the person did not touch: show the changes before a save.

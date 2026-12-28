@@ -22,6 +22,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, readEachPage } from '../helpers/api';
 import { editItem } from '../helpers/shell';
+import { markdownArea, openMarkdown } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -84,8 +85,9 @@ async function send(page: Page, selector: string, sent: Sent): Promise<boolean> 
   }, sent);
 }
 
+// KAIROS-T-0904: images work in the Markdown mode.
 const TEXTAREA = '#kairos-editor-content';
-const textarea = (page: Page) => page.locator(TEXTAREA);
+const textarea = markdownArea;
 
 /** Put the cursor of the content at `position`. */
 async function cursorAt(page: Page, position: number): Promise<void> {
@@ -131,6 +133,7 @@ test('the editor of a task takes a pasted or dropped image', async ({ page }) =>
   const editor = page.locator('.kairos-editor');
   // KAIROS-T-0836: the content reads as a page until Edit of the header.
   await editItem(page);
+  await openMarkdown(page);
   await expect(textarea(page)).toHaveValue('Before  after');
 
   await test.step('the editor says that it takes an image', async () => {
@@ -168,7 +171,7 @@ test('the editor of a task takes a pasted or dropped image', async ({ page }) =>
   await test.step('the preview shows the two images', async () => {
     await editor.getByRole('button', { name: 'Preview', exact: true }).click();
     await expectImagesShown(page, 2);
-    await editor.getByRole('button', { name: 'Edit', exact: true }).click();
+    await openMarkdown(page);
   });
 
   await test.step('a refused file shows the reason of the server', async () => {
@@ -259,7 +262,7 @@ test('the editor of a task takes a pasted or dropped image', async ({ page }) =>
     const openEditor = async (itemCode: string) => {
       await page.goto(`/items/${itemCode}`);
       await editItem(page);
-      await expect(textarea(page)).toBeVisible();
+      await openMarkdown(page);
     };
 
     await openEditor(await first('documents'));

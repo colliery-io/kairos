@@ -36,6 +36,7 @@ import {
   tryTransitionTask,
 } from '../helpers/api';
 import { editItem, itemMoreItem } from '../helpers/shell';
+import { writeArea } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const RUN = Date.now().toString(36);
@@ -241,7 +242,7 @@ test('requests: a member who does not manage a delivery board sends a request to
     const editor = carol.locator('.kairos-editor');
     // KAIROS-T-0323: the page opens in Preview; Edit gives the form.
     await editItem(carol);
-    await expect(editor.locator('textarea.kairos-editor__textarea')).toBeVisible();
+    await expect(writeArea(carol)).toBeVisible();
     await field(editor, 'Title').locator('input').fill(editedTitle);
     await editor.getByRole('button', { name: 'Save' }).click();
     await expect(carol.locator('.cl-toast', { hasText: /Saved — the item is now at v/ })).toBeVisible();

@@ -23,6 +23,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { getTeamPage, patchTeamPage } from '../helpers/api';
 import { openTeamTab } from '../helpers/shell';
+import { openMarkdown, writeArea, writeText } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -274,8 +275,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
 
     await content.getByRole('button', { name: 'Edit', exact: true }).click();
     const editor = page.locator('.kairos-editor');
-    const textarea = editor.locator('textarea.kairos-editor__textarea');
-    await expect(textarea).toBeVisible();
+    const textarea = await openMarkdown(page);
     // The markdown toolbar inserts syntax at the cursor.
     await textarea.click();
     await editor.getByTitle('Bold', { exact: true }).click();
@@ -303,8 +303,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
 
     await panel(page, 'Content').getByRole('button', { name: 'Edit', exact: true }).click();
     const editor = page.locator('.kairos-editor');
-    const textarea = editor.locator('textarea.kairos-editor__textarea');
-    await textarea.fill(`My conflicting edit ${Date.now()}`);
+    await writeText(page, `My conflicting edit ${Date.now()}`);
 
     const serverContent = `Server won the page ${Date.now()}`;
     await patchTeamPage(GUI, token, saved.teamId, saved.id, {
@@ -320,7 +319,7 @@ test('team pages: landing layout → announcements → page edit + 409 merge →
     await expect(dialog.getByText(`server is at v${saved.version + 1}`)).toBeVisible();
     await dialog.getByRole('button', { name: 'Take theirs' }).click();
     await expect(dialog).toBeHidden();
-    await expect(textarea).toHaveValue(serverContent);
+    await expect(writeArea(page)).toHaveText(serverContent);
   });
 
   // 6. Charter protection: content edit only -------------------------------

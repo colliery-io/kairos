@@ -20,6 +20,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, getTask, loadBoard, patchTask } from '../helpers/api';
 import { editItem } from '../helpers/shell';
+import { markdownArea, writeMarkdown } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -36,7 +37,8 @@ async function login(page: Page): Promise<void> {
 }
 
 const editor = (page: Page) => page.locator('.kairos-editor');
-const textarea = (page: Page) => page.locator('#kairos-editor-content');
+// The spec asserts the lines of the Markdown, so alice uses that mode.
+const textarea = markdownArea;
 const banner = (page: Page) => page.getByTestId('item-changed-banner');
 
 test('the item page is live and the merge dialog appends', async ({ page }) => {
@@ -63,7 +65,7 @@ test('the item page is live and the merge dialog appends', async ({ page }) => {
 
   await test.step('a save on the server shows the banner and keeps the draft', async () => {
     await editItem(page);
-    await textarea(page).fill(mine);
+    await writeMarkdown(page, mine);
     const socketsBefore = sockets;
     const before = await getTask(GUI, token, code);
     await patchTask(GUI, token, code, {

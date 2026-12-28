@@ -20,6 +20,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard } from '../helpers/api';
 import { editItem, itemMoreItem } from '../helpers/shell';
+import { markdownArea, writeArea, writeText } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -44,7 +45,6 @@ async function signIn(browser: Browser, name: string): Promise<Page> {
 }
 
 const editor = (page: Page) => page.locator('.kairos-editor');
-const textarea = (page: Page) => page.locator('#kairos-editor-content');
 
 test('the item page is read-only with a reason, and a draft survives', async ({ browser }) => {
   const token = await mintToken();
@@ -63,8 +63,9 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
     const reason = carol.getByTestId('editor-read-only-reason');
     await expect(reason).toContainText('You cannot edit this item');
     await expect(reason).toContainText(`manage_tasks on the board ${BOARD}`);
-    await expect(editor(carol).getByText('Edit', { exact: true })).toHaveCount(0);
-    await expect(textarea(carol)).toHaveCount(0);
+    await expect(editor(carol).getByRole('button', { name: 'Write', exact: true })).toHaveCount(0);
+    await expect(writeArea(carol)).toHaveCount(0);
+    await expect(markdownArea(carol)).toHaveCount(0);
     // KAIROS-T-0836: no Save shows for a person who cannot edit.
     await expect(carol.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
     await expect(carol.locator('[data-testid="item-edit"]')).toHaveCount(0);
@@ -86,7 +87,7 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
     await alice.keyboard.press('Escape');
     await expect(alice.getByTestId('editor-read-only-reason')).toHaveCount(0);
     await editItem(alice);
-    await textarea(alice).fill(mine);
+    await writeText(alice, mine);
   });
 
   await test.step('a panel action keeps the page mounted, and the draft stays', async () => {
@@ -99,7 +100,7 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
     await laneField.locator('select').selectOption({ label: 'support' });
     await boardPanel.getByRole('button', { name: 'Set lane', exact: true }).click();
     await expect(alice.locator('.cl-toast', { hasText: 'Lane set to support.' })).toBeVisible();
-    await expect(textarea(alice)).toHaveValue(mine);
+    await expect(writeArea(alice)).toHaveText(mine);
     // KAIROS-T-0618: the editor did not mount again, so it restored nothing.
     await expect(alice.getByTestId('editor-draft-restored')).toHaveCount(0);
   });
@@ -108,16 +109,16 @@ test('the item page is read-only with a reason, and a draft survives', async ({ 
     // The beforeunload guard asks while the draft is dirty: accept it.
     alice.once('dialog', (dialog) => dialog.accept());
     await alice.reload();
-    await expect(textarea(alice)).toHaveValue(mine, { timeout: 30_000 });
+    await expect(writeArea(alice)).toHaveText(mine, { timeout: 30_000 });
     await alice.getByRole('button', { name: 'Discard draft' }).click();
-    await expect(textarea(alice)).toHaveValue('The server copy.');
+    await expect(writeArea(alice)).toHaveText('The server copy.');
     await alice.reload();
     await expect(alice.getByTestId('editor-draft-restored')).toHaveCount(0, { timeout: 30_000 });
   });
 
   await test.step('a save removes the stored draft', async () => {
     await editItem(alice);
-    await textarea(alice).fill('Saved by alice.');
+    await writeText(alice, 'Saved by alice.');
     await alice.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(alice.locator('.cl-toast', { hasText: 'Saved' })).toBeVisible();
     await alice.reload();

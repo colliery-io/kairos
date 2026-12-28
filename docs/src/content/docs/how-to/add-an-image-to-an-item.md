@@ -18,16 +18,17 @@ uploaded image.
 
 1. Open the item.
 2. In the panel **Content**, select **Edit**.
-3. Put the cursor where the image must show.
-4. Paste the image from the clipboard. As an alternative, drag the image
+3. Select **Markdown**. The **Write** mode does not take images.
+4. Put the cursor where the image must show.
+5. Paste the image from the clipboard. As an alternative, drag the image
    file onto the content.
-5. Wait for the markdown. A line that starts with `![Uploading` shows at
+6. Wait for the markdown. A line that starts with `![Uploading` shows at
    the cursor while the upload runs. Kairos then writes a line such as
    `![shot.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)` in its place.
    You can continue to type during the upload. **Save** waits for the
    upload.
-6. Select **Preview** to see the image.
-7. Select **Save**.
+7. Select **Preview** to see the image.
+8. Select **Save**.
 
 The text in the square brackets is the text that a reader sees when the
 image does not load. Change it to say what the image shows.

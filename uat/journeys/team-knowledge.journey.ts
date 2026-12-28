@@ -9,7 +9,7 @@
 import { expect } from '@playwright/test';
 import { named } from '../run/context';
 import { journey, step } from '../run/narrate';
-import { openTeam, panel } from '../surfaces/gui';
+import { addParagraph, openTeam, panel } from '../surfaces/gui';
 
 const TEAM = process.env.UAT_TEAM ?? 'platform';
 // A repository of TEAM, for its published docs site (KAIROS-T-0408).
@@ -91,9 +91,7 @@ journey(
       const content = panel(page, 'Content');
       await content.getByRole('button', { name: 'Edit', exact: true }).click();
       const editor = page.locator('.kairos-editor');
-      const textarea = editor.locator('textarea.kairos-editor__textarea');
-      await expect(textarea).toBeVisible();
-      await textarea.fill(`${await textarea.inputValue()}\n\n${addition}\n`);
+      await addParagraph(page, addition);
       await editor.getByRole('button', { name: 'Save' }).click();
       await expect(content.locator('.kairos-markdown')).toContainText(addition, { timeout: 15_000 });
       const pill = await content.locator('.cl-pill', { hasText: /^v\d+$/ }).innerText();
@@ -106,9 +104,7 @@ journey(
       const content = panel(page, 'Content');
       await content.getByRole('button', { name: 'Edit', exact: true }).click();
       const editor = page.locator('.kairos-editor');
-      const textarea = editor.locator('textarea.kairos-editor__textarea');
-      await expect(textarea).toBeVisible();
-      await textarea.fill(`${await textarea.inputValue()}\n\nBob's second thought.\n`);
+      const text = await addParagraph(page, "Bob's second thought.");
 
       // alice (org admin) writes the same page from her own session,
       // mid-edit. It cannot be carol: she is not a platform member, which
@@ -132,7 +128,7 @@ journey(
       await expect(dialog).toBeHidden();
       // "Take theirs" loads the server copy into the editor rather than
       // discarding the session — bob decides what to do with it next.
-      await expect(textarea).toHaveValue(/Alice got here first\./);
+      await expect(text).toContainText('Alice got here first.');
       return { conflict: 'Edit conflict', resolved: 'take theirs', her_line_kept: true };
     });
 

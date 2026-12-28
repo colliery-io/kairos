@@ -68,6 +68,25 @@ document builds on.
   changes before a save: text can be different that the person did not
   touch.
 
+  After a build, write the new file names in `index.html`. A unit test in
+  `src/app.rs` fails until they match `vendor/editor`.
+
+- **The content editor has three modes** (KAIROS-T-0904,
+  `pages/editor.rs`). Write is the vendored editor in place
+  (`pages/editor/write.rs`). Markdown is the text area. Preview is the
+  rendered text. The modes edit one text, the signal `content`, so the
+  draft and the conflict dialog are the same in each. The browser keeps
+  the choice (`kairos.editorMode`). The files load when a person edits.
+  When they do not load, the Markdown mode opens with a message.
+  - Call `Writer::pull` before you read or replace the text: the editor
+    tells of an edit a short time after it.
+  - `unsure` goes with the text. A save of an unsure text shows its
+    changes and asks. Each save goes through `save_as`, which asks.
+  - The editor and the renderer read the documents in
+    `crates/kairos-markdown/tests/documents`. The browser test
+    `editor/test/browser/reader.test.mjs` compares the two and lists each
+    difference.
+
 - **Host builds stay green**: the whole app lives in the crate's lib
   target, so `cargo build/clippy/test --workspace` compiles it natively
   (browser APIs are compile-time fine, runtime-wasm-only). Pure helpers

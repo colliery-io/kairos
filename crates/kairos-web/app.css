@@ -1264,6 +1264,159 @@ a.kairos-row__toggle {
   gap: var(--space-xs);
 }
 
+/* The Write mode (KAIROS-T-0904): the vendored editor in the look of
+   .kairos-markdown. Its stylesheet reads the --crepe-* properties and loads
+   before this file, so a rule here with the same weight wins. The fine look
+   is KAIROS-T-0906. */
+.kairos-write {
+  --crepe-base-font-size: var(--fs-sm);
+  --crepe-font-default: var(--font-sans);
+  --crepe-font-title: var(--font-sans);
+  --crepe-font-code: var(--font-mono);
+  --crepe-color-background: transparent;
+  --crepe-color-on-background: var(--fg);
+  --crepe-color-surface: var(--panel);
+  --crepe-color-on-surface: var(--fg);
+  --crepe-color-outline: var(--muted);
+  --crepe-color-primary: var(--ice);
+  --crepe-color-hover: var(--inset);
+  --crepe-color-selected: color-mix(in srgb, var(--ice) 28%, transparent);
+  --crepe-color-inline-area: var(--inset);
+  --crepe-color-inline-code: var(--fg);
+  --crepe-color-error: var(--bad);
+  --crepe-shadow-1: 0 0 0 1px var(--border-control);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.kairos-write:empty {
+  display: none;
+}
+
+.kairos-write:focus-within {
+  border-color: var(--ice);
+}
+
+.kairos-write .milkdown .ProseMirror {
+  min-height: 340px;
+  /* The handles of a table need the space at the left. */
+  padding: var(--space-sm) var(--space-xl);
+  line-height: 1.55;
+}
+
+.kairos-write .ProseMirror h1,
+.kairos-write .ProseMirror h2,
+.kairos-write .ProseMirror h3,
+.kairos-write .ProseMirror h4,
+.kairos-write .ProseMirror h5,
+.kairos-write .ProseMirror h6 {
+  margin: var(--space-sm) 0 4px;
+  padding: 0;
+  color: var(--fg-bright);
+  font-weight: 700;
+  line-height: inherit;
+}
+
+.kairos-write .ProseMirror h1 {
+  font-size: 2em;
+}
+
+.kairos-write .ProseMirror h2 {
+  font-size: 1.5em;
+}
+
+.kairos-write .ProseMirror h3 {
+  font-size: 1.17em;
+}
+
+.kairos-write .ProseMirror h4 {
+  font-size: 1em;
+}
+
+.kairos-write .ProseMirror h5 {
+  font-size: 0.83em;
+}
+
+.kairos-write .ProseMirror h6 {
+  font-size: 0.67em;
+}
+
+.kairos-write .ProseMirror p {
+  margin: 6px 0;
+  padding: 0;
+  line-height: inherit;
+}
+
+.kairos-write .ProseMirror code {
+  display: inline;
+  padding: 1px 4px;
+  background: var(--inset);
+  font-size: var(--fs-xs);
+}
+
+.kairos-write .ProseMirror pre {
+  margin: var(--space-sm) 0;
+  padding: var(--space-sm);
+  background: var(--inset);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+}
+
+.kairos-write .ProseMirror pre code {
+  padding: 0;
+  background: none;
+}
+
+.kairos-write .ProseMirror blockquote {
+  border-left: 3px solid var(--border-control);
+  color: var(--fg-2);
+  margin: 6px 0;
+  padding-left: var(--space-sm);
+}
+
+.kairos-write .ProseMirror blockquote::before {
+  content: none;
+}
+
+.kairos-write .milkdown-list-item-block li {
+  gap: var(--space-xs);
+}
+
+.kairos-write .milkdown-list-item-block li .label-wrapper,
+.kairos-write .milkdown-list-item-block li .label-wrapper .label {
+  height: 1.55em;
+  padding: 0;
+}
+
+/* The lines of a list are as close as in read mode. */
+.kairos-write .milkdown-list-item-block li p {
+  margin: 0;
+}
+
+.kairos-write .milkdown-list-item-block li .label-wrapper svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* As wide as its text, as in read mode. */
+.kairos-write .milkdown-table-block table {
+  width: auto;
+  table-layout: auto;
+}
+
+.kairos-write .milkdown-table-block th,
+.kairos-write .milkdown-table-block td {
+  padding: 4px 8px;
+  border-color: var(--border-soft);
+}
+
+.kairos-write .milkdown-table-block th p,
+.kairos-write .milkdown-table-block td p {
+  margin: 0;
+}
+
 /* Rendered markdown (preview pane + template preview). */
 .kairos-markdown {
   color: var(--fg);

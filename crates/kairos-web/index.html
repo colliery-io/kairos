@@ -134,6 +134,52 @@
         document.addEventListener("DOMContentLoaded", schedule);
       })();
     </script>
+    <!--
+      KAIROS-T-0904: the editor of the Write mode (vendor/editor/README.md
+      has its version and checksums). The page asks for it with
+      kairosLoadEditor() when a person edits. A build of the editor changes
+      the names of the files: write the new names here, and nowhere else.
+      A unit test (src/app.rs) compares them with vendor/editor. The
+      stylesheet goes before the one of the app, so the rules of the app win.
+    -->
+    <link data-trunk rel="copy-file" href="vendor/editor/kairos-editor-7432b1a01f2f.js" />
+    <link data-trunk rel="copy-file" href="vendor/editor/kairos-editor-6ec5f059627d.css" />
+    <script>
+      (function () {
+        var JS = "/kairos-editor-7432b1a01f2f.js";
+        var CSS = "/kairos-editor-6ec5f059627d.css";
+        var loading = null;
+        function add(tag, before) {
+          return new Promise(function (resolve, reject) {
+            tag.onload = resolve;
+            tag.onerror = function () {
+              tag.remove();
+              reject(new Error("Kairos could not load " + (tag.src || tag.href) + "."));
+            };
+            document.head.insertBefore(tag, before);
+          });
+        }
+        window.kairosLoadEditor = function () {
+          if (loading) return loading;
+          var style = document.createElement("link");
+          style.rel = "stylesheet";
+          style.href = CSS;
+          var script = document.createElement("script");
+          script.src = JS;
+          loading = Promise.all([
+            add(style, document.querySelector('link[rel="stylesheet"]')),
+            add(script, null)
+          ]).catch(function (error) {
+            // The next try loads the two files again.
+            loading = null;
+            style.remove();
+            script.remove();
+            throw error;
+          });
+          return loading;
+        };
+      })();
+    </script>
   </head>
   <body></body>
 </html>

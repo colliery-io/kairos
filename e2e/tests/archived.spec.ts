@@ -34,6 +34,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createItem } from '../helpers/api';
 import { itemMoreItem } from '../helpers/shell';
+import { markdownArea, writeArea } from '../helpers/editor';
 
 const SERVER = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD_SLUG = 'platform-delivery';
@@ -138,10 +139,11 @@ test('an archived item reads, its history reads, and it can be restored', async 
       page.getByRole('button', { name: 'Save', exact: true }),
     ).toHaveCount(0);
     await expect(
-      page.locator('.kairos-editor').getByRole('button', { name: 'Edit', exact: true }),
+      page.locator('.kairos-editor').getByRole('button', { name: 'Write', exact: true }),
     ).toHaveCount(0);
     // Nothing to type into: the content renders instead of an editor.
-    await expect(page.locator('.kairos-editor__textarea')).toHaveCount(0);
+    await expect(writeArea(page)).toHaveCount(0);
+    await expect(markdownArea(page)).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: 'Save metadata' }),
     ).toBeDisabled();

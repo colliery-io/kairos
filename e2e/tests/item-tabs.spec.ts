@@ -17,6 +17,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard, tryArchiveTask } from '../helpers/api';
+import { writeArea, writeText } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -62,8 +63,8 @@ test('Details and Graph are two tabs of one page', async ({ page }) => {
   await test.step('the header stays, the item loads once, the draft stays', async () => {
     const title = await page.locator('h1').innerText();
     await page.getByTestId('item-edit').getByRole('button').click();
-    const text = page.locator('.kairos-editor__textarea').first();
-    await text.fill('A draft that nobody saved.');
+    const text = writeArea(page);
+    await writeText(page, 'A draft that nobody saved.');
     await page.evaluate(() => window.scrollTo(0, 0));
     let reads = 0;
     page.on('request', (req) => {
@@ -78,7 +79,7 @@ test('Details and Graph are two tabs of one page', async ({ page }) => {
     await expect(page.getByTestId('item-more')).toBeHidden();
     await expect(text).toBeHidden();
     await tab('Details').click();
-    await expect(text).toHaveValue('A draft that nobody saved.');
+    await expect(text).toHaveText('A draft that nobody saved.');
     await expect(page.getByTestId('item-graph')).toHaveCount(0);
     expect(await places(page)).toEqual(before);
     expect(reads).toBe(0);

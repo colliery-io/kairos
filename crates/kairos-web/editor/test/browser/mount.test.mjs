@@ -76,6 +76,17 @@ describe('mount', () => {
     await gives(TEXT.replace('|1|', '|10|'));
   });
 
+  test('the first click in a cell puts the cursor in its text', async () => {
+    await putCursorAt('Last');
+    const cell = page.locator('.ProseMirror td p', { hasText: /^1$/ });
+    const { width, height } = await cell.boundingBox();
+    await cell.click({ position: { x: width - 1, y: height / 2 } });
+    // The table would select the cell a moment after the click.
+    await page.waitForTimeout(100);
+    await page.keyboard.type('0');
+    await gives(TEXT.replace('|1|', '|10|'));
+  });
+
   test('Tab leaves the editor', async () => {
     await putCursorAt('Last');
     await page.keyboard.press('Tab');

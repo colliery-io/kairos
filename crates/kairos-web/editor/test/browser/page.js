@@ -1,6 +1,6 @@
 // What the browser tests call in the page: an editor and edits by command.
 
-import { editorViewCtx } from '@milkdown/kit/core';
+import { documentSerializerCtx, editorViewCtx } from '@milkdown/kit/core';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { splitListItem } from '@milkdown/kit/prose/schema-list';
@@ -31,6 +31,25 @@ export async function edit(name, markdown) {
   await handle.destroy();
   element.remove();
   return { opened, done, result, written, shown };
+}
+
+/** Type in an editor that cannot write its text: what `get` and `onChange` say. */
+export async function typeWithFault(markdown) {
+  const element = document.body.appendChild(document.createElement('div'));
+  const changes = [];
+  const { handle, editor } = await createEditor(element, { markdown, onChange: (result) => changes.push(result) });
+  editor.ctx.set(documentSerializerCtx, () => { throw new Error('a fault'); });
+  typeText(editor.ctx.get(editorViewCtx), 'new ');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  let thrown = null;
+  try {
+    handle.get();
+  } catch (error) {
+    thrown = error.message;
+  }
+  await handle.destroy();
+  element.remove();
+  return { changes, thrown };
 }
 
 // Whether a new editor shows the result as this editor shows its document.

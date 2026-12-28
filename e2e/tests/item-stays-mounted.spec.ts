@@ -20,6 +20,7 @@ import { test, expect, type Page, type Request } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { createTask, loadBoard } from '../helpers/api';
 import { shellIsReady, editItem } from '../helpers/shell';
+import { writeArea, writeText } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -64,7 +65,6 @@ const matching = (paths: string[], patterns: RegExp[]) =>
   paths.filter((path) => patterns.some((pattern) => pattern.test(path)));
 
 const editor = (page: Page) => page.locator('.kairos-editor');
-const textarea = (page: Page) => page.locator('#kairos-editor-content');
 const boardPanel = (page: Page) =>
   page.locator('.cl-panel', { has: page.locator('.cl-panel__title', { hasText: 'Board' }) });
 
@@ -104,7 +104,7 @@ test('the item page stays mounted and loads lists on open', async ({ page }) => 
   const mine = 'My draft, not saved yet.';
   await test.step('a panel action reads the item once, and no panel', async () => {
     await editItem(page);
-    await textarea(page).fill(mine);
+    await writeText(page, mine);
     const socketsBefore = sockets;
     reads.reset();
     const laneField = boardPanel(page).locator('.cl-field', {
@@ -118,7 +118,7 @@ test('the item page stays mounted and loads lists on open', async ({ page }) => 
     expect(matching(reads.paths, PANEL_READS)).toEqual([]);
     expect(matching(reads.paths, LISTS)).toEqual([]);
     expect(sockets).toBe(socketsBefore);
-    await expect(textarea(page)).toHaveValue(mine);
+    await expect(writeArea(page)).toHaveText(mine);
     await expect(page.getByTestId('editor-draft-restored')).toHaveCount(0);
   });
 

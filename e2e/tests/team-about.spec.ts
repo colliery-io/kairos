@@ -17,6 +17,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
 import { openTeamTab } from '../helpers/shell';
+import { writeMarkdown } from '../helpers/editor';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 
@@ -99,7 +100,7 @@ test('an empty team page is a list of lines, and loose documents are one closed 
       await page.waitForURL(new RegExp(`/teams/${slug}/pages/charter$`));
       await panel(page, 'Content').getByRole('button', { name: 'Edit', exact: true }).click();
       const editor = page.locator('.kairos-editor');
-      await editor.locator('textarea.kairos-editor__textarea').fill('## Mission\n\n*Keep the lights on.*');
+      await writeMarkdown(page, '## Mission\n\n*Keep the lights on.*');
       await editor.getByRole('button', { name: 'Save' }).click();
       await expect(panel(page, 'Content').locator('.kairos-markdown')).toContainText('Keep the lights on.');
       await page.goto(`/teams/${slug}`);

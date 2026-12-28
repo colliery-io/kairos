@@ -18,7 +18,7 @@ use kairos_client::types_org::{
 pub enum BoardsCommand {
     /// List boards (paginated)
     List(ListArgs),
-    /// Create a board: an ADR board, a strategy or an initiative board, or the
+    /// Create a board: a strategy or an initiative board, or the
     /// delivery board of a team that has none (KAIROS-T-0337)
     Create {
         /// Board name
@@ -27,17 +27,16 @@ pub enum BoardsCommand {
         /// Board slug (^[a-z][a-z0-9_-]{1,62}$)
         #[arg(long)]
         slug: String,
-        /// strategy|initiative|delivery|adr
+        /// strategy|initiative|delivery (an ADR has no board)
         #[arg(long)]
         level: String,
-        /// The owner team, by slug or id (UUID). A delivery board needs one. An
-        /// ADR board with a team is the ADR board of that team. A strategy or
-        /// initiative board with no team gets its own empty team
+        /// The owner team, by slug or id (UUID). A delivery board needs one. A
+        /// strategy or initiative board with no team gets its own empty team
         #[arg(long)]
         team: Option<String>,
         /// The short-code prefix of the board, for example OPS (a capital
-        /// letter, then 1 to 9 capital letters or digits). The ADR board of a
-        /// team takes the prefix of the team. It does not change later.
+        /// letter, then 1 to 9 capital letters or digits). It does not change
+        /// later.
         #[arg(long = "code-prefix", value_name = "PREFIX")]
         code_prefix: String,
         #[command(flatten)]
@@ -599,10 +598,7 @@ fn print_board_items(items: &BoardItemsResponse, details: bool) {
         items.board.name, items.board.slug, items.board.board_level, items.board.id
     );
     for column in &items.columns {
-        let count = column.strategies.len()
-            + column.initiatives.len()
-            + column.tasks.len()
-            + column.adrs.len();
+        let count = column.strategies.len() + column.initiatives.len() + column.tasks.len();
         println!();
         println!(
             "== {} ({count} items, id {}){}",
@@ -650,14 +646,6 @@ fn print_board_items(items: &BoardItemsResponse, details: bool) {
                     &item.updated_at,
                     item.claim.as_ref()
                 )
-            );
-        }
-        for item in &column.adrs {
-            println!(
-                "   {}  [adr] {}{}",
-                item.short_code.as_str(),
-                item.title,
-                more(item.short_code.as_str(), &item.updated_at, None)
             );
         }
     }

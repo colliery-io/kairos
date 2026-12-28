@@ -264,7 +264,6 @@ fn seed(conn: &mut PgConnection, slug: &str, user: Uuid) -> Seed {
     let marker = format!("secret{slug}");
     let strategy_board = board_id_by_slug(conn, "strategy");
     let initiative_board = board_id_by_slug(conn, "initiatives");
-    let adr_board = board_id_by_slug(conn, "adrs");
     // COLLIERY-T-0230: a delivery board always has a team.
     let delivery_team = seed_board_team(conn, "Delivery Team", "delivery-team");
     let delivery_board = create_board(
@@ -337,8 +336,7 @@ fn seed(conn: &mut PgConnection, slug: &str, user: Uuid) -> Seed {
     let adr = items::create_adr(
         conn,
         CreateAdr {
-            board_id: Some(adr_board),
-            column_id: None,
+            team_id: None,
             title: &format!("{marker} adr"),
             content: &format!("{marker} adr body"),
             decision_maker: None,

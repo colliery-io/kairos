@@ -473,12 +473,10 @@ fn only_an_initiative_or_a_strategy_has_a_team() {
         "SKADI-T-0001 is a task. Only an initiative or a strategy can have a team."
     );
 
-    let adrs = board_id(conn, "adrs");
     let adr = items::create_adr(
         conn,
         CreateAdr {
-            board_id: Some(adrs),
-            column_id: None,
+            team_id: None,
             title: "A decision",
             content: "",
             decision_maker: None,

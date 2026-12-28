@@ -344,6 +344,14 @@ pub(crate) struct CreateWording {
     pub parent: &'static str,
 }
 
+/// The type of an item with an owner, in a refusal: `A document` or `An ADR`.
+fn an_owned(item_type: ItemType) -> &'static str {
+    match item_type {
+        ItemType::Adr => "An ADR",
+        _ => "A document",
+    }
+}
+
 /// The wording of `POST /api/documents`.
 pub(crate) const REST_WORDING: CreateWording = CreateWording {
     request: "request",
@@ -357,7 +365,7 @@ pub(crate) const REST_WORDING: CreateWording = CreateWording {
 /// write (KAIROS-T-0730: the typed sections of an MCP create).
 pub(crate) type BeforeWrite<'a> = &'a dyn Fn(&mut PgConnection) -> Result<(), ApiError>;
 
-/// The owner of a document as a request names it: `team` by slug or UUID,
+/// The owner of a document or an ADR as a request names it: `team` by slug or UUID,
 /// and `organization`. Exactly one is an owner; [`Owner::resolve`] refuses
 /// the rest, so that each surface gives the same refusal.
 #[derive(Debug, Clone, Copy, Default)]
@@ -366,7 +374,7 @@ pub(crate) struct OwnerInput<'a> {
     pub organization: bool,
 }
 
-/// The owner of a document (KAIROS-A-0094): a live team, or the
+/// The owner of a document or an ADR (KAIROS-A-0094): a live team, or the
 /// organization (`None`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Owner(pub Option<Team>);
@@ -374,8 +382,9 @@ pub(crate) struct Owner(pub Option<Team>);
 impl Owner {
     /// The owner that `input` names. A caller learns from one refusal what
     /// to send: the two forms, in the words of its surface.
-    fn resolve(
+    pub(crate) fn resolve(
         conn: &mut PgConnection,
+        item_type: ItemType,
         input: OwnerInput<'_>,
         wording: CreateWording,
     ) -> Result<Self, ApiError> {
@@ -388,9 +397,10 @@ impl Owner {
         let team = input.team.map(str::trim).filter(|team| !team.is_empty());
         let refused = |fault: &str| {
             ApiError::validation(format!(
-                "The {request} {fault}. A document has one owner: a team or the \
+                "The {request} {fault}. {} has one owner: a team or the \
                  organization. Send {team_field}, the slug or the id of the owner team. For \
-                 the organization, send {organization} (only an organization admin can)."
+                 the organization, send {organization} (only an organization admin can).",
+                an_owned(item_type)
             ))
             .with_details(json!({ "field": field_name(team_field) }))
         };
@@ -488,7 +498,7 @@ pub(crate) fn create(
     let parent_field = wording.parent;
     // Each surface sends `field` (KAIROS-T-0561).
     debug_assert_eq!(wording.details_key, "field");
-    let owner = Owner::resolve(conn, input.owner, wording)?;
+    let owner = Owner::resolve(conn, ItemType::Document, input.owner, wording)?;
     let parent = input
         .parent
         .map(|parent_code| {
@@ -635,77 +645,84 @@ pub(crate) async fn create_document(
 
 /// What [`change_owner`] did.
 pub(crate) struct OwnerChange {
-    /// The document after the call.
-    pub document: Document,
     /// The owner before the call.
     pub from: Owner,
     /// The owner after the call.
     pub to: Owner,
-    /// The call changed the document. `false` = the document had that owner
-    /// already, and the call wrote nothing.
+    /// The call changed the item. `false` = the item had that owner already,
+    /// and the call wrote nothing.
     pub changed: bool,
     /// The rename of a call with `rename` (COLLIERY-T-3101).
     pub rename: Option<kairos_db::code_rename::CodeRename>,
 }
 
-/// THE CHANGE OF THE OWNER of a document (KAIROS-T-0893, KAIROS-A-0094). The
-/// ONE implementation of `PATCH /api/documents/{short_code}/owner` and of
-/// the MCP tool `move_item` for a document. A document always has one owner:
+/// THE CHANGE OF THE OWNER of a document or an ADR (KAIROS-T-0893,
+/// KAIROS-T-0894, KAIROS-A-0094). The ONE implementation of
+/// `PATCH /api/documents/{short_code}/owner`, `PATCH /api/adrs/{short_code}/owner`
+/// and the MCP tool `move_item` for the two. Each has one owner at all times:
 /// a request that names none is refused ([`Owner::resolve`]).
 ///
 /// WHO. The change is a MOVE and not an edit, and the rule is that of the
-/// move of a task: the principal needs the right to write the documents of
+/// move of a task: the principal needs the right to write the items of
 /// the owner NOW and of the NEW owner ([`require_docs_write`]). The creator
-/// of the document gets no right here: creation does not grant movement
+/// of the item gets no right here: creation does not grant movement
 /// ([`super::require_item_edit`]). The refusal is 403 `FORBIDDEN`.
 ///
-/// WHY the two. With only the owner NOW, a member of one team could give a
-/// document to a team that did not ask for it. With only the owner AFTER, a
-/// member of one team could take each document of the tenant.
+/// WHY the two. With only the owner NOW, a member of one team could give an
+/// item to a team that did not ask for it. With only the owner AFTER, a
+/// member of one team could take each document and ADR of the tenant.
 ///
-/// The owner that the document has already is a success that writes
+/// The owner that the item has already is a success that writes
 /// nothing. The rule WHO is asked first for that call too.
 ///
-/// With `rename` (COLLIERY-T-3101), the document also gets the next code of
+/// With `rename` (COLLIERY-T-3101), the item also gets the next code of
 /// its new owner, in the same transaction
 /// ([`kairos_db::code_rename::rename_item`]). A rename needs a new owner: a
-/// call with the owner that the document has already is refused before
+/// call with the owner that the item has already is refused before
 /// anything changes.
 pub(crate) fn change_owner(
     conn: &mut PgConnection,
     role: kairos_db::models::OrgRole,
     user: Uuid,
-    document_id: Uuid,
+    (item_id, item_type): (Uuid, ItemType),
     owner: OwnerInput<'_>,
     rename: bool,
     wording: CreateWording,
 ) -> Result<OwnerChange, ApiError> {
     atomically(conn, |conn| {
-        let to = Owner::resolve(conn, owner, wording)?;
+        let to = Owner::resolve(conn, item_type, owner, wording)?;
         // The lock comes before the read of the owner: a change of owner at
         // the same time ends first, and this one is checked on its result.
-        items::lock_owned_row(conn, ItemType::Document, document_id).map_err(ApiError::internal)?;
-        let document = load_by_id(conn, document_id)?;
-        let from = Owner::of_id(conn, document.team_id)?;
+        items::lock_owned_row(conn, item_type, item_id).map_err(ApiError::internal)?;
+        let (code, team_id) = owned_row(conn, item_id, item_type)?;
+        let from = Owner::of_id(conn, team_id)?;
 
         // WHO: the owner now, and the new owner when it is a different one.
-        require_owner_change(conn, role, user, &document, &from, "the owner now")?;
+        require_owner_change(conn, role, user, &code, &from, "the owner now")?;
         if to.team_id() != from.team_id() {
-            require_owner_change(conn, role, user, &document, &to, "the new owner")?;
+            require_owner_change(conn, role, user, &code, &to, "the new owner")?;
         }
 
-        let change = items::set_document_owner(conn, document_id, to.team_id(), user)
-            .map_err(map_item_error)?;
-        let mut document = change.document;
+        let changed = match item_type {
+            ItemType::Adr => {
+                kairos_db::adrs::set_adr_owner(conn, item_id, to.team_id(), user)
+                    .map_err(map_item_error)?
+                    .changed
+            }
+            _ => {
+                items::set_document_owner(conn, item_id, to.team_id(), user)
+                    .map_err(map_item_error)?
+                    .changed
+            }
+        };
         let mut renamed = None;
         if rename {
-            if !change.changed {
+            if !changed {
                 return Err(ApiError::unprocessable(
                     "RENAME_NOT_NEEDED",
                     format!(
-                        "The owner of {} does not change. A rename happens only on a change \
-                         to a different owner.",
-                        document.short_code
+                        "The owner of {code} does not change. A rename happens only on a change \
+                         to a different owner."
                     ),
                 )
                 .with_details(json!({ "field": "rename" })));
@@ -714,23 +731,49 @@ pub(crate) fn change_owner(
             renamed = Some(
                 kairos_db::code_rename::rename_item(
                     conn,
-                    ItemType::Document,
-                    document_id,
+                    item_type,
+                    item_id,
                     &prefix,
                     user,
-                    &format!("The document moved to {}.", to.words()),
+                    &format!("The {item_type} moved to {}.", to.words()),
                 )
                 .map_err(crate::api::map_rename_error)?,
             );
-            document = load_by_id(conn, document_id)?;
         }
         Ok(OwnerChange {
-            document,
             from,
             to,
-            changed: change.changed,
+            changed,
             rename: renamed,
         })
+    })
+}
+
+/// The code and the owner team of a live document or ADR.
+fn owned_row(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+    item_type: ItemType,
+) -> Result<(String, Option<Uuid>), ApiError> {
+    use kairos_db::schema::{adrs, documents};
+    macro_rules! row {
+        ($table:ident) => {
+            $table::table
+                .filter($table::id.eq(item_id))
+                .filter($table::deleted_at.is_null())
+                .select(($table::short_code, $table::team_id))
+                .first(conn)
+                .optional()
+        };
+    }
+    let row: Option<(String, Option<Uuid>)> = match item_type {
+        ItemType::Adr => row!(adrs),
+        _ => row!(documents),
+    }
+    .map_err(ApiError::internal)?;
+    row.ok_or_else(|| {
+        ApiError::not_found(format!("The {item_type} {item_id} does not exist."))
+            .with_details(json!({ "field": "short_code" }))
     })
 }
 
@@ -739,7 +782,7 @@ fn require_owner_change(
     conn: &mut PgConnection,
     role: kairos_db::models::OrgRole,
     user: Uuid,
-    document: &Document,
+    code: &str,
     owner: &Owner,
     side: &str,
 ) -> Result<(), ApiError> {
@@ -752,14 +795,15 @@ fn require_owner_change(
     if refusal.code != "FORBIDDEN" {
         return Err(refusal);
     }
-    let code = &document.short_code;
     let missing = match &owner.0 {
         Some(team) => format!("You are not a member of the team {:?}, {side}.", team.slug),
-        None => format!("The organization is {side}, and only an admin writes its documents."),
+        None => {
+            format!("The organization is {side}, and only an admin writes its documents and ADRs.")
+        }
     };
     Err(ApiError::forbidden(format!(
         "To change the owner of {code}, you must be a member of the owner team now and of \
-         the new owner team. {missing} The creator of a document gets no right to change its \
+         the new owner team. {missing} The creator of an item gets no right to change its \
          owner. An organization admin can change it."
     ))
     .with_details(refusal.details))
@@ -805,7 +849,7 @@ fn load_by_id(conn: &mut PgConnection, id: Uuid) -> Result<Document, ApiError> {
     path = "/api/documents/{short_code}/owner",
     tag = "documents",
     params(("short_code" = String, Path, description = "Document short code")),
-    request_body = dto::SetDocumentOwnerRequest,
+    request_body = dto::SetOwnerRequest,
     responses(
         (status = 200, description = "The document, with its owner", body = dto::Document),
         (status = 403, description = "The caller is not a member of the owner team now, or of the new owner team", body = dto::ErrorEnvelope),
@@ -819,7 +863,7 @@ pub(crate) async fn set_owner(
     Extension(auth): Extension<AuthContext>,
     Extension(tenant): Extension<TenantContext>,
     Path(short_code): Path<String>,
-    ApiJson(body): ApiJson<dto::SetDocumentOwnerRequest>,
+    ApiJson(body): ApiJson<dto::SetOwnerRequest>,
 ) -> Result<Json<dto::Document>, ApiError> {
     let user = auth.user_id;
     let role = tenant.role;
@@ -831,16 +875,17 @@ pub(crate) async fn set_owner(
                 team: body.team.as_deref(),
                 organization: body.organization,
             };
-            let change = change_owner(
+            change_owner(
                 conn,
                 role,
                 user,
-                document.id,
+                (document.id, ItemType::Document),
                 owner,
                 body.rename,
                 REST_WORDING,
             )?;
-            render(conn, change.document)
+            let document = load_by_id(conn, document.id)?;
+            render(conn, document)
         })
         .await?;
     Ok(Json(updated))

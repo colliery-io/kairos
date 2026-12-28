@@ -14,7 +14,7 @@ use diesel::prelude::*;
 use kairos_client::types as dto;
 use kairos_client::types_cards as cards;
 use kairos_client::types_repositories::RepositoryRef;
-use kairos_db::board_items::{AdrCardRow, InitiativeCardRow, StrategyCardRow, TaskCardRow};
+use kairos_db::board_items::{InitiativeCardRow, StrategyCardRow, TaskCardRow};
 use kairos_db::models::items::{Adr, Document, Initiative, Strategy, Task};
 use kairos_db::models::repositories::Repository;
 use uuid::Uuid;
@@ -176,8 +176,7 @@ impl IntoDto<dto::Adr> for Adr {
             title: self.title,
             content: self.content,
             team_id: self.team_id.map(|id| id.to_string()),
-            board_id: self.board_id.map(|id| id.to_string()),
-            column_id: self.column_id.map(|id| id.to_string()),
+            state: self.state.to_string(),
             // As for a document: [`attach_impacts`] reads the links.
             impacts: Vec::new(),
             decision_maker: self.decision_maker,
@@ -374,40 +373,13 @@ impl IntoCard<cards::AdrCard> for Adr {
             title: self.title,
             content: Some(self.content),
             team_id: self.team_id.map(|id| id.to_string()),
-            board_id: self.board_id.map(|id| id.to_string()),
-            column_id: self.column_id.map(|id| id.to_string()),
+            state: self.state.to_string(),
             impacts: Vec::new(),
             decision_maker: self.decision_maker,
             decision_date: self.decision_date.map(|d| d.to_string()),
             version: self.version,
             created_by: Some(self.created_by.to_string()),
             updated_by: Some(self.updated_by.to_string()),
-            created_at: timestamp(self.created_at),
-            updated_at: timestamp(self.updated_at),
-            archived_at: self.deleted_at.map(timestamp),
-            entered_column_at: None,
-            notes_count: None,
-            snippet: None,
-        }
-    }
-}
-
-impl IntoCard<cards::AdrCard> for AdrCardRow {
-    fn into_card(self) -> cards::AdrCard {
-        cards::AdrCard {
-            id: self.id.to_string(),
-            short_code: self.short_code,
-            title: self.title,
-            content: None,
-            team_id: self.team_id.map(|id| id.to_string()),
-            board_id: self.board_id.map(|id| id.to_string()),
-            column_id: self.column_id.map(|id| id.to_string()),
-            impacts: Vec::new(),
-            decision_maker: self.decision_maker,
-            decision_date: self.decision_date.map(|d| d.to_string()),
-            version: self.version,
-            created_by: None,
-            updated_by: None,
             created_at: timestamp(self.created_at),
             updated_at: timestamp(self.updated_at),
             archived_at: self.deleted_at.map(timestamp),

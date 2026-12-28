@@ -1119,7 +1119,7 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         .expect("alice creates a document of her team");
     svc.set_document_owner(
         &alice_document.short_code,
-        &kairos_client::types::SetDocumentOwnerRequest {
+        &kairos_client::types::SetOwnerRequest {
             team: Some(teams[2].id.clone()),
             ..Default::default()
         },

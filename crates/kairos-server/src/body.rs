@@ -116,18 +116,19 @@ pub fn shape_error(status: StatusCode, serde_message: &str) -> ApiError {
              with a different prefix, move it to a different board with rename.",
         )
         .with_details(json!({ "field": field, "allowed": allowed })),
-        // KAIROS-A-0094: a document has no board. Only the bodies that name
-        // the owner of a document have the field `organization`.
+        // KAIROS-A-0094, KAIROS-A-0095: a document and an ADR have no board.
+        // Only the bodies that name their owner have the field
+        // `organization`.
         Some((field, allowed))
-            if matches!(field.as_str(), "board" | "board_id")
+            if matches!(field.as_str(), "board" | "board_id" | "column_id")
                 && allowed.iter().any(|name| name == "organization") =>
         {
             ApiError::new(
                 status,
                 "VALIDATION",
                 format!(
-                    "The body has the field {field:?}. A document has no board: a team or the \
-                     organization owns it. Send team: the slug or the id of the owner team. \
+                    "The body has the field {field:?}. A document and an ADR have no board: a \
+                     team or the organization owns each. Send team: the slug or the id of the owner team. \
                      For the organization, send organization: true."
                 ),
             )

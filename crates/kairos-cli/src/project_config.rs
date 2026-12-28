@@ -54,7 +54,11 @@ pub struct Values {
     pub repository: Option<String>,
     pub team_board: Option<String>,
     pub initiative_board: Option<String>,
-    pub adr_board: Option<String>,
+    /// Retired (KAIROS-A-0095): an ADR has no board. The key still parses, so
+    /// that a file from before works, and `kairos config show` says that the
+    /// CLI ignores it.
+    #[serde(default, skip_serializing)]
+    pub(crate) adr_board: Option<String>,
     pub delivery_stream: Option<String>,
 }
 
@@ -67,7 +71,6 @@ impl Values {
             ("repository", &self.repository),
             ("team_board", &self.team_board),
             ("initiative_board", &self.initiative_board),
-            ("adr_board", &self.adr_board),
             ("delivery_stream", &self.delivery_stream),
         ]
         .into_iter()
@@ -93,7 +96,11 @@ pub struct Project {
     pub repository: Option<String>,
     pub team_board: Option<String>,
     pub initiative_board: Option<String>,
-    pub adr_board: Option<String>,
+    /// Retired (KAIROS-A-0095): an ADR has no board. The key still parses, so
+    /// that a file from before works, and `kairos config show` says that the
+    /// CLI ignores it.
+    #[serde(default, skip_serializing)]
+    pub(crate) adr_board: Option<String>,
     pub delivery_stream: Option<String>,
 }
 
@@ -229,6 +236,10 @@ pub struct Binding {
     /// The `[[project]]` of the folder, by its remote or its path.
     pub project: Option<String>,
     pub values: BTreeMap<String, Resolved>,
+    /// The retired keys that the file sets for the folder, which the CLI
+    /// ignores (KAIROS-T-0894).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<String>,
 }
 
 impl Binding {
@@ -347,11 +358,20 @@ pub fn binding_with(folder: &Path, config_file: &Path) -> Result<Binding, CliErr
             );
         }
     }
+    // One line for the two places: the person removes each of them.
+    let ignored = if config.default.adr_board.is_some()
+        || project.is_some_and(|project| project.adr_board.is_some())
+    {
+        vec!["adr_board".to_string()]
+    } else {
+        Vec::new()
+    };
     Ok(Binding {
         folder: root.display().to_string(),
         remote,
         project: project.map(Project::label),
         values,
+        ignored,
     })
 }
 
@@ -497,7 +517,6 @@ fn set(values: &mut Values, key: &str, value: &str) {
         "repository" => &mut values.repository,
         "team_board" => &mut values.team_board,
         "initiative_board" => &mut values.initiative_board,
-        "adr_board" => &mut values.adr_board,
         "delivery_stream" => &mut values.delivery_stream,
         _ => return,
     };
@@ -580,6 +599,26 @@ team_board = "other-delivery"
             b.as_settings().get("deployment").map(String::as_str),
             Some("https://kairos.example.com")
         );
+    }
+
+    /// KAIROS-T-0894: a file from before has `adr_board`. It parses, it gives no
+    /// value, and the binding names it one time.
+    #[test]
+    fn a_retired_key_is_read_and_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let old = format!("{CONFIG}adr_board  = \"other-adrs\"\n")
+            .replace("[default]", "[default]\nadr_board = \"adrs\"");
+        std::fs::write(&config, old).unwrap();
+        let clone = clone_with_origin(dir.path(), "github.com:example-org/example-repo.git");
+        let b = binding_with(&clone, &config).unwrap();
+        assert_eq!(b.get("team_board"), Some("other-delivery"));
+        assert_eq!(b.get("adr_board"), None);
+        assert_eq!(b.ignored, ["adr_board"]);
+        let elsewhere = binding_with(dir.path(), &config).unwrap();
+        assert_eq!(elsewhere.ignored, ["adr_board"], "[default] has it too");
+        std::fs::write(&config, CONFIG).unwrap();
+        assert!(binding_with(&clone, &config).unwrap().ignored.is_empty());
     }
 
     /// A worktree has the remote of its clone, so the same project.

@@ -226,7 +226,6 @@ fn write_path_lifecycle() {
 
     let strategy_board = board_id_by_slug(&mut conn, "strategy");
     let initiative_board = board_id_by_slug(&mut conn, "initiatives");
-    let adr_board = board_id_by_slug(&mut conn, "adrs");
     // Delivery boards are per-team and not provisioned by default; tasks
     // need one (KAIROS-T-0008 interpretation).
     // COLLIERY-T-0230: a delivery board always has a team.
@@ -345,8 +344,7 @@ fn write_path_lifecycle() {
     let adr = items::create_adr(
         &mut conn,
         items::CreateAdr {
-            board_id: Some(adr_board),
-            column_id: None,
+            team_id: None,
             title: "Use SAML",
             content: "adr content",
             decision_maker: None,
@@ -356,26 +354,7 @@ fn write_path_lifecycle() {
     )
     .expect("creating adr");
     assert_eq!(adr.short_code, "ACME-A-0001");
-    assert_eq!(adr.column_id, Some(first_column(&mut conn, adr_board)));
-
-    let off_board_adr = items::create_adr(
-        &mut conn,
-        items::CreateAdr {
-            board_id: None,
-            column_id: None,
-            title: "Off board",
-            content: "",
-            decision_maker: None,
-            decision_date: None,
-        },
-        alice,
-    )
-    .expect("creating off-board adr");
-    assert_eq!(off_board_adr.short_code, "ACME-A-0002");
-    assert_eq!(
-        (off_board_adr.board_id, off_board_adr.column_id),
-        (None, None)
-    );
+    assert_eq!(adr.state, kairos_db::models::enums::AdrState::Draft);
 
     // v1 baseline snapshot at create time (KAIROS-T-0012 interpretation of
     // A-0004): history is complete from birth.

@@ -5,8 +5,7 @@
 //! and gives a finding for each citation:
 //!
 //! - fail: the ADR does not exist, or it is archived;
-//! - warn: the ADR is superseded (with the successor), or it is in a column
-//!   that ends it, or the citation uses a retired code (with the current
+//! - warn: the ADR is superseded (with the successor), or the citation uses a retired code (with the current
 //!   code);
 //! - info: the ADR has amendments.
 //!
@@ -61,8 +60,7 @@ pub enum AdrsCli {
         checkout ignore, the .git folder and the snapshot file. For each citation it gives \
         a finding:\n  \
         fail  the ADR does not exist, or it is archived\n  \
-        warn  the ADR is superseded (the check names the successor), it is in a column that \
-        ends it, or the citation uses a retired code (the check names the current code)\n  \
+        warn  the ADR is superseded (the check names the successor), or the citation uses a retired code (the check names the current code)\n  \
         info  the ADR has amendments\n\n\
         The states of the ADRs come from the deployment of the checkout of the first PATH, or \
         from a file of --snapshot. --save-snapshot writes the states of this run to a file, for \
@@ -103,7 +101,7 @@ pub struct CheckArgs {
     /// Flag an ADR when the files that cite it changed by this count of lines (added plus removed) since its accepted_commit
     #[arg(long, value_name = "N", default_value_t = STALE_LINES)]
     pub stale_lines: u64,
-    /// Read only the codes with the prefix of an ADR board of the deployment; each other code is an info
+    /// Read only the codes with a prefix of the deployment (of a board or of an ADR); each other code is an info
     #[arg(long, conflicts_with = "snapshot")]
     pub board_prefixes: bool,
     #[command(flatten)]
@@ -273,7 +271,8 @@ pub struct AdrState {
     pub current_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// The column of the ADR (`off-board` for an ADR with no board).
+    /// The state of the ADR: draft, decided or superseded (KAIROS-A-0095). A
+    /// snapshot from before has the name of a column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     /// RFC 3339, when the ADR is archived.
@@ -453,12 +452,15 @@ pub const META_ACCEPTED_COMMIT: &str = "accepted_commit";
 /// The status of a code that the snapshot does not hold.
 const NOT_IN_SNAPSHOT: &str = "not-in-snapshot";
 
-/// The status of a code whose prefix is no ADR board of the deployment
+/// The status of a code whose prefix is not known to the deployment
 /// (`--board-prefixes`): a code of another organization or deployment.
 const UNKNOWN_PREFIX: &str = "unknown-prefix";
 
-/// The prefixes of the ADR boards of the deployment, in upper case.
-async fn adr_board_prefixes(client: &KairosClient) -> Result<BTreeSet<String>, CliError> {
+/// The prefixes that an ADR of the deployment can have, in upper case: of
+/// each live board, because the owner team and the organization give a new ADR
+/// the prefix of a board (KAIROS-A-0094), and of each ADR that is there. An
+/// old ADR keeps its code when the board of its prefix goes.
+async fn known_adr_prefixes(client: &KairosClient) -> Result<BTreeSet<String>, CliError> {
     let (boards, _) = crate::listing::read_each_page(|offset| async move {
         let envelope = client
             .list_boards(kairos_client::types::Pagination {
@@ -469,10 +471,30 @@ async fn adr_board_prefixes(client: &KairosClient) -> Result<BTreeSet<String>, C
         Ok::<_, CliError>((envelope.items, envelope.total))
     })
     .await?;
+    let (adrs, _) = crate::listing::read_each_page(|offset| async move {
+        let request = kairos_client::types_search::SearchRequest {
+            filter: Some(kairos_client::types_search::SearchFilter {
+                entity_type: Some(vec!["adr".into()]),
+                include_deleted: true,
+                ..Default::default()
+            }),
+            limit: Some(100),
+            offset: Some(offset),
+            ..Default::default()
+        };
+        let found = client.search(&request).await?;
+        Ok::<_, CliError>((found.results.adrs, found.total))
+    })
+    .await?;
     Ok(boards
         .into_iter()
-        .filter(|board| board.board_level == "adr" && !board.code_prefix.is_empty())
-        .map(|board| board.code_prefix.to_ascii_uppercase())
+        .map(|board| board.code_prefix)
+        .chain(
+            adrs.iter()
+                .map(|adr| prefix_of(&adr.short_code).to_string()),
+        )
+        .filter(|prefix| !prefix.is_empty())
+        .map(|prefix| prefix.to_ascii_uppercase())
         .collect())
 }
 
@@ -549,14 +571,15 @@ impl Severity {
 pub struct Finding {
     pub severity: Severity,
     /// `missing`, `not_in_snapshot`, `unknown_prefix`, `archived`, `superseded`,
-    /// `ended_column`, `retired_code`, `amended`, `revisit_due`,
+    /// `retired_code`, `amended`, `revisit_due`,
     /// `stale_code` or `commit_unknown`.
     pub reason: &'static str,
     pub message: String,
 }
 
-/// The columns that end an ADR, in lower case.
-const ENDED_COLUMNS: [&str; 3] = ["superseded", "rejected", "deprecated"];
+/// The state of an ADR that a different one replaced, in lower case. A
+/// snapshot of an older CLI has the name of the column, `Superseded`.
+const SUPERSEDED: &str = "superseded";
 
 /// The findings about one ADR state. An ADR that exists, is live and is
 /// not superseded, with no amendments, has none.
@@ -581,8 +604,8 @@ pub fn findings(state: &AdrState) -> Vec<Finding> {
                 severity: Severity::Info,
                 reason: "unknown_prefix",
                 message: format!(
-                    "{code} is not known to this deployment: no ADR board of the deployment \
-                     has the prefix {}.",
+                    "{code} is not known to this deployment: no board and no ADR of the \
+                     deployment has the prefix {}.",
                     prefix_of(code)
                 ),
             }];
@@ -609,27 +632,26 @@ pub fn findings(state: &AdrState) -> Vec<Finding> {
             message: format!("The ADR {current} is archived (since {at})."),
         });
     }
-    if !state.superseded_by.is_empty() {
-        let successors = codes_of(&state.superseded_by);
+    // KAIROS-A-0095: the state says it, not the edge. A draft that supersedes
+    // the ADR changes nothing yet.
+    if state
+        .status
+        .as_deref()
+        .is_some_and(|status| status.eq_ignore_ascii_case(SUPERSEDED))
+    {
+        let message = if state.superseded_by.is_empty() {
+            format!("The ADR {current} is superseded, and it names no successor.")
+        } else {
+            format!(
+                "The ADR {current} is superseded by {}. Cite the successor, or say why the old \
+                 decision applies.",
+                codes_of(&state.superseded_by)
+            )
+        };
         out.push(Finding {
             severity: Severity::Warn,
             reason: "superseded",
-            message: format!(
-                "The ADR {current} is superseded by {successors}. Cite the successor, or say \
-                 why the old decision applies."
-            ),
-        });
-    } else if let Some(column) = state
-        .status
-        .as_deref()
-        .filter(|column| ENDED_COLUMNS.contains(&column.to_ascii_lowercase().as_str()))
-    {
-        out.push(Finding {
-            severity: Severity::Warn,
-            reason: "ended_column",
-            message: format!(
-                "The ADR {current} is in the column {column}, and no ADR supersedes it."
-            ),
+            message,
         });
     }
     if !state.amended_by.is_empty() {
@@ -948,7 +970,7 @@ impl CheckArgs {
         let mut codes: BTreeSet<String> = citations.iter().map(|c| c.code.clone()).collect();
         let mut unknown = Vec::new();
         if let (true, Source::Deployment(client)) = (self.board_prefixes, &source) {
-            let known = adr_board_prefixes(client).await?;
+            let known = known_adr_prefixes(client).await?;
             codes.retain(|code| {
                 let keep = known.contains(prefix_of(code));
                 if !keep {
@@ -1163,9 +1185,18 @@ mod tests {
             found[0].message
         );
 
-        let mut ended = live("ACME-A-0001");
-        ended.status = Some("Rejected".into());
-        assert_eq!(reasons(&ended), vec![(Severity::Warn, "ended_column")]);
+        // KAIROS-A-0095: the state decides. With no edge there is no successor
+        // to name, and a draft that supersedes the ADR changes nothing.
+        superseded.status = Some("superseded".into());
+        superseded.superseded_by.clear();
+        assert_eq!(reasons(&superseded), vec![(Severity::Warn, "superseded")]);
+        let mut decided = live("ACME-A-0001");
+        decided.status = Some("decided".into());
+        decided.superseded_by = vec![AdrRef {
+            code: "ACME-A-0007".into(),
+            title: "A draft".into(),
+        }];
+        assert!(reasons(&decided).is_empty());
 
         let mut retired = live("OLD-A-0001");
         retired.current_code = Some("ACME-A-0004".into());

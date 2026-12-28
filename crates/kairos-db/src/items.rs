@@ -85,8 +85,8 @@ use crate::abac;
 use crate::events::{self, EventKind};
 
 use crate::models::enums::{
-    ActivityAction, BoardLevel, BucketType, Complexity, DocumentLifecycle, RelationshipType,
-    TaskType, WorkClass,
+    ActivityAction, BucketType, Complexity, DocumentLifecycle, RelationshipType, TaskType,
+    WorkClass,
 };
 use crate::models::graph::NewActivityLogEntry;
 use crate::models::items::{
@@ -143,16 +143,6 @@ pub enum ItemError {
     /// No live repository with this id (KAIROS-T-0103).
     #[error("The repository {0} does not exist.")]
     RepositoryNotFound(Uuid),
-    /// The board is not an ADR board, and an ADR goes on an ADR board only
-    /// (KAIROS-A-0094: the team of the ADR board owns the ADR). `adr_board`
-    /// is the slug of the ADR board of the team of the board, when the team
-    /// has one.
-    #[error("The board {board} is not an ADR board. An ADR goes on an ADR board.")]
-    NotAnAdrBoard {
-        board: String,
-        level: BoardLevel,
-        adr_board: Option<String>,
-    },
     /// No live team with this id: it cannot own a document (KAIROS-A-0094).
     #[error("The team {0} does not exist.")]
     TeamNotFound(Uuid),
@@ -1241,7 +1231,10 @@ pub fn set_initiative_complexity(
 /// must be live ([`ItemError::TeamNotFound`]). `FOR SHARE` on the team, to
 /// the end of the transaction: the delete of a team locks the row, so a
 /// team cannot go between this check and the write of the item.
-fn require_live_owner(conn: &mut PgConnection, team_id: Option<Uuid>) -> Result<(), ItemError> {
+pub(crate) fn require_live_owner(
+    conn: &mut PgConnection,
+    team_id: Option<Uuid>,
+) -> Result<(), ItemError> {
     let Some(team_id) = team_id else {
         return Ok(());
     };
@@ -1290,39 +1283,6 @@ fn in_transaction(conn: &mut PgConnection) -> bool {
     AnsiTransactionManager::transaction_manager_status_mut(conn)
         .transaction_depth()
         .is_ok_and(|depth| depth.is_some())
-}
-
-/// The board of a new ADR, checked: the ONE place that refuses a board of a
-/// different level ([`ItemError::NotAnAdrBoard`]). [`create_adr`] asks it, and
-/// the server asks it before the right to create, so that a caller learns the
-/// wrong board and not a team to join.
-pub fn require_adr_board(conn: &mut PgConnection, board_id: Uuid) -> Result<(), ItemError> {
-    use crate::schema::boards::dsl;
-    let (slug, level, team_id): (String, BoardLevel, Option<Uuid>) = dsl::boards
-        .filter(dsl::id.eq(board_id))
-        .filter(dsl::deleted_at.is_null())
-        .select((dsl::slug, dsl::board_level, dsl::team_id))
-        .first(conn)
-        .optional()?
-        .ok_or(ItemError::BoardNotFound(board_id))?;
-    if level == BoardLevel::Adr {
-        return Ok(());
-    }
-    let adr_board: Option<String> = match team_id {
-        Some(team_id) => dsl::boards
-            .filter(dsl::team_id.eq(team_id))
-            .filter(dsl::board_level.eq(BoardLevel::Adr))
-            .filter(dsl::deleted_at.is_null())
-            .select(dsl::slug)
-            .first(conn)
-            .optional()?,
-        None => None,
-    };
-    Err(ItemError::NotAnAdrBoard {
-        board: slug,
-        level,
-        adr_board,
-    })
 }
 
 /// What [`set_document_owner`] did (KAIROS-T-0893).
@@ -1582,43 +1542,27 @@ pub fn create_document(
     })
 }
 
-/// Input for [`create_adr`]. ADR board placement is optional (the DDL
-/// enforces `board_id`/`column_id` both NULL or both set): with
-/// `board_id: Some(_)`, `column_id` resolves like the other board items
-/// (default first column); with `board_id: None` the ADR is off-board and
-/// `column_id` is ignored.
+/// Input for [`create_adr`]. `team_id` is the owner team, and `None` is the
+/// organization (KAIROS-A-0094).
 #[derive(Debug, Clone)]
 pub struct CreateAdr<'a> {
-    pub board_id: Option<Uuid>,
-    pub column_id: Option<Uuid>,
+    pub team_id: Option<Uuid>,
     pub title: &'a str,
     pub content: &'a str,
     pub decision_maker: Option<&'a str>,
     pub decision_date: Option<NaiveDate>,
 }
 
-/// Create an ADR (see [`create_strategy`] for the shared contract and
-/// [`CreateAdr`] for placement semantics).
+/// Create an ADR (see [`create_strategy`] for the shared contract). It is a
+/// draft, also with a maker and a date: [`crate::adrs::decide`] gives the
+/// mark. The code gets the prefix of the owner ([`code_prefix_of_owner`]).
 pub fn create_adr(
     conn: &mut PgConnection,
     input: CreateAdr<'_>,
     actor: Uuid,
 ) -> Result<Adr, ItemError> {
     conn.transaction::<_, ItemError, _>(|conn| {
-        let placement = match input.board_id {
-            Some(board_id) => {
-                require_adr_board(conn, board_id)?;
-                Some((board_id, resolve_column(conn, board_id, input.column_id)?))
-            }
-            None => None,
-        };
-        // KAIROS-A-0094: the owner of an ADR is the team of the board that it
-        // is created on. A board with no team, and no board, is the
-        // organization.
-        let team_id = match placement {
-            Some((board_id, _)) => board_team(conn, board_id)?,
-            None => None,
-        };
+        let team_id = input.team_id;
         // The delete of the team waits for this create, or this create finds
         // no live team, as in `create_document`.
         require_live_owner(conn, team_id)?;
@@ -1629,8 +1573,6 @@ pub fn create_adr(
                 title: input.title.to_string(),
                 content,
                 team_id,
-                board_id: placement.map(|(board_id, _)| board_id),
-                column_id: placement.map(|(_, column_id)| column_id),
                 decision_maker: input.decision_maker.map(str::to_string),
                 decision_date: input.decision_date,
                 created_by: actor,
@@ -1641,7 +1583,7 @@ pub fn create_adr(
         if let Some(template) = &template {
             stamp_template_metadata(conn, created.id, template.id, "adr")?;
         }
-        let prefix = code_prefix_for(conn, placement.map(|(board_id, _)| board_id))?;
+        let prefix = code_prefix_of_owner(conn, team_id)?;
         created.short_code = finish_create(
             conn,
             actor,
@@ -2322,6 +2264,10 @@ fn soft_delete_planned(
         }
         // KAIROS-T-0359: an archived task has no claim.
         crate::task_claims::drop_claims(conn, &ids, actor, "archive")?;
+        // KAIROS-A-0095: an archived ADR supersedes nothing.
+        if item_type == ItemType::Adr {
+            crate::adrs::refresh_targets_of(conn, item_id, actor)?;
+        }
         // KAIROS-T-0731: an archived dictionary changes the checks of the
         // typed sections that it applied to.
         crate::section_checks::mark_dictionaries_stale(conn, &ids)?;
@@ -2465,7 +2411,7 @@ fn restore_row(
 }
 
 /// The board and the column of an item; each is `None` where the family
-/// has none (a document has none; an ADR may be off a board).
+/// has none (a document and an ADR have none).
 type Placement = (Option<Uuid>, Option<Uuid>);
 
 /// The [`Placement`] of an item, per family; `None` when the row is not
@@ -2495,13 +2441,13 @@ fn placement_of(
             .first::<(Uuid, Uuid)>(conn)
             .optional()?
             .map(|(b, c)| (Some(b), Some(c))),
-        // ADRs may be off-board.
+        // An ADR and a document are on no board (KAIROS-A-0095).
         ItemType::Adr => adrs::table
             .filter(adrs::id.eq(item_id))
-            .select((adrs::board_id, adrs::column_id))
-            .first::<(Option<Uuid>, Option<Uuid>)>(conn)
-            .optional()?,
-        // A document is never on a board (KAIROS-A-0094).
+            .select(adrs::id)
+            .first::<Uuid>(conn)
+            .optional()?
+            .map(|_| (None, None)),
         ItemType::Document => documents::table
             .filter(documents::id.eq(item_id))
             .select(documents::id)
@@ -2649,7 +2595,7 @@ pub struct RestoreOutcome {
     /// [`restore_item`] for why they are left alone, and named.
     pub still_archived_descendants: Vec<String>,
     /// The column the item is in again, `None` for a document or an ADR
-    /// off a board (KAIROS-T-0566: the server checks its WIP limit).
+    /// (KAIROS-T-0566: the server checks its WIP limit).
     pub column_id: Option<Uuid>,
 }
 
@@ -2699,6 +2645,10 @@ pub fn restore_item(
         }
 
         restore_row(conn, item_type, item_id, actor)?;
+        // KAIROS-A-0095: a restored ADR supersedes its targets again.
+        if item_type == ItemType::Adr {
+            crate::adrs::refresh_targets_of(conn, item_id, actor)?;
+        }
         // KAIROS-T-0731: a restored dictionary changes the checks of the
         // typed sections that it applies to.
         if item_type == ItemType::Document {

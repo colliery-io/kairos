@@ -239,14 +239,7 @@ async fn models_round_trip() {
         .await
         .expect("selecting board levels");
     levels.sort_by_key(|l| l.as_str());
-    assert_eq!(
-        levels,
-        [
-            BoardLevel::Adr,
-            BoardLevel::Initiative,
-            BoardLevel::Strategy
-        ]
-    );
+    assert_eq!(levels, [BoardLevel::Initiative, BoardLevel::Strategy]);
 
     let (strategy_board, strategy_columns) =
         board_with_columns(&mut conn, BoardLevel::Strategy).await;
@@ -411,8 +404,7 @@ async fn models_round_trip() {
     assert_eq!(document.template_id, Some(prd.id));
     assert_eq!(document.team_id, Some(team.id));
 
-    // adrs: on the ADR board, with a DATE column.
-    let (adr_board, adr_columns) = board_with_columns(&mut conn, BoardLevel::Adr).await;
+    // adrs: with a DATE column, and the state that a new row has.
     let decision_date = NaiveDate::from_ymd_opt(2026, 7, 9).unwrap();
     let adr: Adr = diesel::insert_into(s::adrs::table)
         .values(NewAdr {
@@ -420,8 +412,6 @@ async fn models_round_trip() {
             title: "Use diesel models".into(),
             content: "adr content".into(),
             team_id: Some(team.id),
-            board_id: Some(adr_board.id),
-            column_id: Some(adr_columns[0].id),
             decision_maker: Some("Dylan".into()),
             decision_date: Some(decision_date),
             created_by: user.id,
@@ -432,6 +422,10 @@ async fn models_round_trip() {
         .await
         .expect("inserting adr");
     assert_eq!(adr.decision_date, Some(decision_date));
+    assert_eq!(
+        (adr.state, adr.superseded_from),
+        (kairos_db::models::enums::AdrState::Draft, None)
+    );
 
     // item_relationships: RelationshipType round-trips over the shared
     // UUID space (strategy -> initiative -> task, document supports).

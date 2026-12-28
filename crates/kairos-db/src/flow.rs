@@ -498,7 +498,7 @@ pub fn load_board(
     board_id: Uuid,
     since: DateTime<Utc>,
 ) -> Result<FlowBoard, DieselError> {
-    use crate::schema::{adrs, board_columns, initiatives, strategies, tasks};
+    use crate::schema::{board_columns, initiatives, strategies, tasks};
 
     let columns: Vec<FlowColumn> = board_columns::table
         .filter(board_columns::board_id.eq(board_id))
@@ -556,22 +556,6 @@ pub fn load_board(
     board_items!(strategies);
     board_items!(initiatives);
     board_items!(tasks);
-    rows.extend(
-        adrs::table
-            .filter(adrs::board_id.eq(Some(board_id)))
-            .filter(adrs::deleted_at.is_null().or(adrs::deleted_at.ge(since)))
-            .filter(adrs::column_id.is_not_null())
-            .select((
-                adrs::id,
-                adrs::short_code,
-                adrs::title,
-                adrs::column_id.assume_not_null(),
-                adrs::created_at,
-                adrs::updated_at,
-                adrs::deleted_at,
-            ))
-            .load::<Row>(conn)?,
-    );
     let column_names: HashMap<Uuid, String> = board_columns::table
         .filter(board_columns::board_id.eq(board_id))
         .select((board_columns::id, board_columns::name))

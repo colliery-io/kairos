@@ -29,10 +29,11 @@ use crate::error::Error;
 use crate::types::{
     Adr, AppendNoteRequest, AppendNoteResponse, CascadePreviewResponse, CreateAdrRequest,
     CreateDocumentRequest, CreateInitiativeRequest, CreateStrategyRequest, CreateTaskRequest,
-    DeleteResponse, Document, ErrorEnvelope, ImpactListQuery, Initiative, ListEnvelope, ListQuery,
-    Pagination, PromoteNoteRequest, PromoteNoteResponse, RestoreResponse, SetComplexityRequest,
-    SetDocumentOwnerRequest, SetLifecycleRequest, SetTaskStateRequest, SetWorkClassRequest,
-    Strategy, Task, TransitionRequest, UpdateContentRequest,
+    DecideAdrRequest, DeleteResponse, Document, ErrorEnvelope, ImpactListQuery, Initiative,
+    ListEnvelope, ListQuery, Pagination, PromoteNoteRequest, PromoteNoteResponse, RestoreResponse,
+    SetAdrDecisionRequest, SetComplexityRequest, SetLifecycleRequest, SetOwnerRequest,
+    SetTaskStateRequest, SetWorkClassRequest, Strategy, Task, TransitionRequest,
+    UpdateContentRequest,
 };
 use crate::types_auth::{DeploymentConfig, LoginRequest, LoginResponse};
 use crate::types_meta::{
@@ -869,7 +870,6 @@ impl KairosClient {
         delete_adr,
         restore_adr
     );
-    entity_transition!("adrs", Adr, transition_adr);
 
     // -- boards + configuration + members (KAIROS-T-0019) -------------------
 
@@ -1800,9 +1800,49 @@ impl KairosClient {
     pub async fn set_document_owner(
         &self,
         short_code: &str,
-        body: &SetDocumentOwnerRequest,
+        body: &SetOwnerRequest,
     ) -> Result<Document, Error> {
         self.patch(&format!("/api/documents/{short_code}/owner"), body)
+            .await
+    }
+
+    /// `PATCH /api/adrs/{short_code}/owner` — [`Self::set_document_owner`]
+    /// for an ADR (KAIROS-T-0894).
+    pub async fn set_adr_owner(
+        &self,
+        short_code: &str,
+        body: &SetOwnerRequest,
+    ) -> Result<Adr, Error> {
+        self.patch(&format!("/api/adrs/{short_code}/owner"), body)
+            .await
+    }
+
+    /// `POST /api/adrs/{short_code}/decide` — mark an ADR as decided
+    /// (KAIROS-A-0095): who decided, when, and the commit of that time.
+    pub async fn decide_adr(
+        &self,
+        short_code: &str,
+        body: &DecideAdrRequest,
+    ) -> Result<Adr, Error> {
+        self.post_ok(&format!("/api/adrs/{short_code}/decide"), body)
+            .await
+    }
+
+    /// `POST /api/adrs/{short_code}/reopen` — take the mark back: the ADR is a
+    /// draft again (KAIROS-A-0095).
+    pub async fn reopen_adr(&self, short_code: &str) -> Result<Adr, Error> {
+        self.post_empty(&format!("/api/adrs/{short_code}/reopen"))
+            .await
+    }
+
+    /// `PATCH /api/adrs/{short_code}/decision` — set or correct who decided and
+    /// when (KAIROS-T-0894). The state does not change.
+    pub async fn set_adr_decision(
+        &self,
+        short_code: &str,
+        body: &SetAdrDecisionRequest,
+    ) -> Result<Adr, Error> {
+        self.patch(&format!("/api/adrs/{short_code}/decision"), body)
             .await
     }
 

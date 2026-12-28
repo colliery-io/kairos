@@ -588,8 +588,8 @@ fn applicable_types(filter: Option<&SearchFilter>) -> Vec<ItemType> {
     };
     if let Some(filter) = filter {
         if filter.board_id.is_some() || filter.column_id.is_some() {
-            // Documents do not live on boards.
-            types.retain(|t| *t != ItemType::Document);
+            // A document and an ADR have no board (KAIROS-A-0095).
+            types.retain(|t| !matches!(t, ItemType::Document | ItemType::Adr));
         }
         if filter.repository_id.is_some() {
             // COLLIERY-T-0269: a task links to a repository, and a
@@ -606,6 +606,10 @@ fn applicable_types(filter: Option<&SearchFilter>) -> Vec<ItemType> {
         if filter.task_type.is_some() || filter.work_class.is_some() {
             // task_type and work_class are task-level attributes.
             types.retain(|t| *t == ItemType::Task);
+        }
+        if filter.state.is_some() {
+            // KAIROS-A-0095: only an ADR has a state.
+            types.retain(|t| *t == ItemType::Adr);
         }
         if filter.is_bucket.is_some() {
             // is_bucket is an initiative-level attribute.
@@ -706,7 +710,7 @@ impl Arm {
             ItemType::Initiative => arm("initiatives", true, true, false),
             ItemType::Task => arm("tasks", true, false, false),
             ItemType::Document => arm("documents", false, false, true),
-            ItemType::Adr => arm("adrs", true, false, true),
+            ItemType::Adr => arm("adrs", false, false, true),
         }
     }
 }
@@ -783,6 +787,10 @@ impl Ranking<'_> {
                     .collect(),
             )
         }));
+        let states =
+            push_opt(filter.and_then(|f| f.state.as_ref()).map(|states| {
+                Bind::Texts(states.iter().map(|s| s.as_str().to_string()).collect())
+            }));
         let is_bucket = push_opt(filter.and_then(|f| f.is_bucket).map(Bind::Bool));
         let created_after = push_opt(filter.and_then(|f| f.created_after).map(Bind::Time));
         let created_before = push_opt(filter.and_then(|f| f.created_before).map(Bind::Time));
@@ -858,6 +866,10 @@ impl Ranking<'_> {
                         "id IN (SELECT item_id FROM item_impacts \
                          WHERE target_kind = {kind} AND target_id = {p})"
                     ));
+                }
+                if let Some(p) = &states {
+                    // Only the ADRs have an arm here.
+                    wheres.push(format!("state = ANY({p})"));
                 }
                 if arm.initiative
                     && let Some(p) = &is_bucket

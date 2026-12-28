@@ -532,7 +532,7 @@ fn impacted_by_lines(items: &[ImpactingItem]) -> Vec<String> {
             let state = item
                 .lifecycle
                 .as_deref()
-                .or(item.column.as_deref())
+                .or(item.state.as_deref())
                 .unwrap_or("-");
             format!(
                 "  {}{} [{state}] {} — {kind}",
@@ -1281,7 +1281,7 @@ mod tests {
                 entity_type: "document".into(),
                 document_type: Some("vision".into()),
                 lifecycle: Some("published".into()),
-                column: None,
+                state: None,
                 archived_at: None,
             },
             ImpactingItem {
@@ -1290,7 +1290,7 @@ mod tests {
                 entity_type: "adr".into(),
                 document_type: None,
                 lifecycle: None,
-                column: Some("Decided".into()),
+                state: Some("decided".into()),
                 archived_at: Some("2026-09-01T00:00:00Z".into()),
             },
         ]);
@@ -1298,7 +1298,7 @@ mod tests {
             lines,
             vec![
                 "  ACME-D-0004 [published] The vision of fidius — document (vision)".to_string(),
-                "  ACME-A-0002 [archived] [Decided] Plugins are dynamic libraries — adr"
+                "  ACME-A-0002 [archived] [decided] Plugins are dynamic libraries — adr"
                     .to_string(),
             ]
         );

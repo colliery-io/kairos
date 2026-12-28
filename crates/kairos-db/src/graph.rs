@@ -496,7 +496,15 @@ pub fn link_items(
             });
         }
 
+        // KAIROS-A-0095: the edge changes the state of the target.
+        let supersedes = relationship == RelationshipType::Supersedes;
+        if supersedes {
+            crate::adrs::hold_source(conn, source_id)?;
+        }
         let created = insert_edge(conn, source_id, target_id, relationship)?;
+        if supersedes {
+            crate::adrs::refresh_targets(conn, &[target_id], actor)?;
+        }
 
         log_relationship_activity(
             conn,
@@ -539,6 +547,11 @@ pub fn unlink_items(
     conn.transaction::<_, GraphError, _>(|conn| {
         use crate::schema::item_relationships::dsl;
 
+        // KAIROS-A-0095: the edge gives the state of the target.
+        let supersedes = relationship == RelationshipType::Supersedes;
+        if supersedes {
+            crate::adrs::hold_source(conn, source_id)?;
+        }
         let deleted = diesel::delete(
             dsl::item_relationships
                 .filter(dsl::source_id.eq(source_id))
@@ -552,6 +565,9 @@ pub fn unlink_items(
                 source_id,
                 target_id,
             });
+        }
+        if supersedes {
+            crate::adrs::refresh_targets(conn, &[target_id], actor)?;
         }
 
         let source = resolve_entity(conn, source_id)?;
@@ -785,7 +801,7 @@ pub struct Neighbor {
     /// hidden, for the same reason as `archived_at`: every caller that
     /// renders a `blocks` neighbour must render this too, or a reader
     /// takes a resolved blocker for an open one. `false` for a neighbour
-    /// with no column (a document, an off-board ADR).
+    /// with no column (a document, an ADR).
     pub done: bool,
     /// Whether this neighbour is a cancelled task (KAIROS-T-0567). A
     /// cancelled task sits in a done column, so `done` is true too, but a
@@ -845,8 +861,9 @@ impl NeighborRow {
 
 /// Every item that can hold a board position, as id → column_id: the
 /// join that tells [`blocks_summary`] and [`neighbors_of`] whether an item
-/// sits in a terminal column (COLLIERY-T-0214). Documents never appear (no
-/// board position); an off-board ADR appears with a NULL column.
+/// sits in a terminal column (COLLIERY-T-0214). A document and an ADR never
+/// appear: they have no board. An ADR is done when it is no draft
+/// ([`ADR_DONE_SQL`]).
 ///
 /// Unlike [`CHILD_COLUMNS_SQL`] this carries NO liveness predicate, on
 /// purpose. It answers "which column?", not "is it live?": each caller
@@ -857,8 +874,11 @@ impl NeighborRow {
 /// rather than dropped.
 pub(crate) const ITEM_COLUMNS_SQL: &str = "SELECT id, column_id FROM strategies \
      UNION ALL SELECT id, column_id FROM initiatives \
-     UNION ALL SELECT id, column_id FROM tasks \
-     UNION ALL SELECT id, column_id FROM adrs";
+     UNION ALL SELECT id, column_id FROM tasks";
+
+/// Whether the ADR `ad` is done: decided, or superseded after that. NULL when
+/// the join found no ADR.
+pub(crate) const ADR_DONE_SQL: &str = "ad.state <> 'draft'";
 
 /// Both directions of [`relationships_for`] in one statement
 /// (KAIROS-T-0626): the edges where `item_id` is the source and the edges
@@ -887,7 +907,7 @@ fn neighbors_of(conn: &mut PgConnection, item_id: Uuid) -> Result<ItemRelationsh
     let rows: Vec<DirectedNeighborRow> = sql_query(format!(
         "SELECT r.outgoing, r.relationship, d.id, d.short_code, d.entity_type, d.title, \
                 d.deleted_at, \
-                COALESCE(bc.is_done, false) AS done, \
+                COALESCE(bc.is_done, {ADR_DONE_SQL}, false) AS done, \
                 EXISTS (SELECT 1 FROM task_cancellations k WHERE k.task_id = d.id) AS cancelled \
          FROM (SELECT true AS outgoing, relationship, target_id AS other_id, created_at \
                  FROM item_relationships WHERE source_id = $1 \
@@ -897,6 +917,7 @@ fn neighbors_of(conn: &mut PgConnection, item_id: Uuid) -> Result<ItemRelationsh
          JOIN entity_directory d ON d.id = r.other_id \
          LEFT JOIN ({ITEM_COLUMNS_SQL}) p ON p.id = d.id \
          LEFT JOIN board_columns bc ON bc.id = p.column_id \
+         LEFT JOIN adrs ad ON ad.id = d.id \
          ORDER BY r.outgoing DESC, r.relationship ASC, r.created_at ASC, d.short_code ASC"
     ))
     .bind::<SqlUuid, _>(item_id)
@@ -979,7 +1000,7 @@ pub struct ChildColumnCount {
 
 /// The workflow-item id → column_id union the progress queries join
 /// children through, with `archived` (`deleted_at IS NOT NULL`):
-/// documents never appear (no board position), and off-board ADRs are
+/// documents and ADRs never appear (no board position); they are
 /// excluded. Only `parent` edges are followed, so supports/informs
 /// material never counts.
 ///
@@ -998,9 +1019,7 @@ pub struct ChildColumnCount {
 const CHILD_COLUMNS_SQL: &str = "SELECT id, column_id, deleted_at IS NOT NULL AS archived \
          FROM strategies \
      UNION ALL SELECT id, column_id, deleted_at IS NOT NULL FROM initiatives \
-     UNION ALL SELECT id, column_id, deleted_at IS NOT NULL FROM tasks \
-     UNION ALL SELECT id, column_id, deleted_at IS NOT NULL FROM adrs \
-         WHERE column_id IS NOT NULL";
+     UNION ALL SELECT id, column_id, deleted_at IS NOT NULL FROM tasks";
 
 /// The SQL of the three counts of a group of children (KAIROS-T-0571):
 /// `count` (the children that count), `cancelled` (the cancelled tasks
@@ -1104,8 +1123,7 @@ pub fn page_children_progress(
                 {CHILD_COUNTS_SQL} \
          FROM (SELECT id FROM strategies {parents} \
                UNION ALL SELECT id FROM initiatives {parents} \
-               UNION ALL SELECT id FROM tasks {parents} \
-               UNION ALL SELECT id FROM adrs {parents}) p \
+               UNION ALL SELECT id FROM tasks {parents}) p \
          JOIN item_relationships r \
            ON r.source_id = p.id AND r.relationship = 'parent' \
          JOIN ({CHILD_COLUMNS_SQL}) c ON c.id = r.target_id \
@@ -1157,7 +1175,7 @@ pub struct SubgraphNode {
     /// (`board_columns.is_done`) right now (COLLIERY-T-0233, the rule of
     /// COLLIERY-T-0214). A `blocks` edge with a done node at either end
     /// is history, not a blocker, and a renderer must draw it so. `false`
-    /// for a node with no column (a document, an off-board ADR). Same
+    /// for a node with no column (a document, an ADR). Same
     /// definition as [`Neighbor::done`]: read through
     /// [`ITEM_COLUMNS_SQL`], never stored.
     pub done: bool,
@@ -1292,13 +1310,12 @@ pub fn item_subgraph(
              SELECT t.id, bc.name FROM tasks t
                  JOIN board_columns bc ON bc.id = t.column_id
              UNION ALL
-             SELECT a.id, COALESCE(bc.name, 'off-board') FROM adrs a
-                 LEFT JOIN board_columns bc ON bc.id = a.column_id
+             SELECT a.id, a.state FROM adrs a
              UNION ALL
              SELECT d.id, d.lifecycle FROM documents d
          )
          SELECT d.id, d.short_code, d.entity_type, d.title, s.status, d.deleted_at,
-                COALESCE(bc.is_done, false) AS done,
+                COALESCE(bc.is_done, {ADR_DONE_SQL}, false) AS done,
                 (SELECT COUNT(*) FROM (
                      SELECT r.target_id AS other_id FROM item_relationships r
                          WHERE r.source_id = d.id
@@ -1311,6 +1328,7 @@ pub fn item_subgraph(
          JOIN status_of s ON s.id = d.id
          LEFT JOIN ({ITEM_COLUMNS_SQL}) p ON p.id = d.id
          LEFT JOIN board_columns bc ON bc.id = p.column_id
+         LEFT JOIN adrs ad ON ad.id = d.id
          WHERE d.id = ANY($1)"
     ))
     .bind::<Array<SqlUuid>, _>(&ids)
@@ -1417,7 +1435,7 @@ struct BlocksRow {
 /// ends inside this one grouped query, through [`ITEM_COLUMNS_SQL`]:
 /// nothing is stored, so the count returns when an item moves out of a
 /// terminal column or the board unmarks the column. The joins are LEFT
-/// joins, so an item with no column (an off-board ADR) or no column row
+/// joins, so an item with no column (an ADR) or no column row
 /// is treated as not done, and never drops out of the count for that.
 ///
 /// The edge itself stays, and [`relationships_for`] still lists it, with

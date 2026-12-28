@@ -477,8 +477,8 @@ pub struct SectionCheckViolation {
     pub fix: String,
 }
 
-/// An Architecture Decision Record, as returned by `/api/adrs`. Board
-/// placement is optional (`board_id`/`column_id` both set or both null).
+/// An Architecture Decision Record, as returned by `/api/adrs`. It has an
+/// owner and a state, and no board (KAIROS-A-0095).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Adr {
     /// Entity id (UUID).
@@ -488,21 +488,20 @@ pub struct Adr {
     pub title: String,
     /// Markdown content.
     pub content: String,
-    /// The owner team (UUID): the team of the board at the create. Null: the
-    /// organization owns the ADR (KAIROS-A-0094). A member of the owner team
-    /// can write the ADR.
+    /// The owner team (UUID). Null: the organization owns the ADR
+    /// (KAIROS-A-0094). A member of the owner team can write the ADR.
     pub team_id: Option<String>,
-    /// ADR board (UUID), if placed on one. The board gives the column, and
-    /// no right to write the ADR.
-    pub board_id: Option<String>,
-    /// Current column (UUID), if placed on a board.
-    pub column_id: Option<String>,
+    /// `draft|decided|superseded` (KAIROS-A-0095). A new ADR is a draft.
+    /// `POST /api/adrs/{short_code}/decide` marks it as decided. An ADR is
+    /// superseded while a decided ADR has a `supersedes` edge to it.
+    pub state: String,
     /// The repositories that the ADR impacts (COLLIERY-T-0269), by slug.
     /// An `impacts` link says what the ADR is about. It gives no right.
     #[serde(default)]
     pub impacts: Vec<crate::types_repositories::Impact>,
+    /// Who decided.
     pub decision_maker: Option<String>,
-    /// `YYYY-MM-DD`.
+    /// When they decided, `YYYY-MM-DD`.
     pub decision_date: Option<String>,
     /// Optimistic-concurrency version (KAIROS-A-0004).
     pub version: i32,
@@ -727,7 +726,7 @@ pub struct CreateDocumentRequest {
 /// and the server writes nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SetDocumentOwnerRequest {
+pub struct SetOwnerRequest {
     /// The new owner team (slug or UUID). Send it, or `organization: true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
@@ -742,19 +741,21 @@ pub struct SetDocumentOwnerRequest {
     pub rename: bool,
 }
 
-/// Body of `POST /api/adrs`. `board_id`/`column_id` follow the DDL rule:
-/// both set (on-board) or both omitted (off-board; creation is then
-/// org-admin-only, KAIROS-A-0006 fallback).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// Body of `POST /api/adrs`. An ADR has one owner (KAIROS-A-0094): a team, or
+/// the organization. Send exactly one of `team` and `organization: true`.
+///
+/// The code gets the prefix of the owner. A member of the team, or an
+/// organization admin, can create it. For the organization, only an admin
+/// can. The new ADR is a draft.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateAdrRequest {
-    /// ADR board — SLUG or UUID (KAIROS-T-0150); omit for an off-board ADR.
-    #[serde(default)]
-    pub board_id: Option<String>,
-    /// Column (UUID); defaults to the board's first column when `board_id`
-    /// is set.
-    #[serde(default)]
-    pub column_id: Option<String>,
+    /// The owner team (slug or UUID). Send it, or `organization: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+    /// `true`: the organization owns the ADR. Send it, or `team`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub organization: bool,
     pub title: String,
     /// The text to write after the create (KAIROS-T-0792, KAIROS-A-0087).
     /// kairos-client does not send it: a create writes the template of the
@@ -776,6 +777,48 @@ pub struct CreateAdrRequest {
     // knows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+}
+
+/// Body of `POST /api/adrs/{short_code}/decide` (KAIROS-A-0095): mark an ADR
+/// as decided. The mark needs who decided and when. A field that the body
+/// leaves out keeps the value of the ADR.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DecideAdrRequest {
+    /// Who decided: the name of a person or of a group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_maker: Option<String>,
+    /// When they decided, `YYYY-MM-DD`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_date: Option<String>,
+    /// The commit of the main branch at the decision: the metadata
+    /// `accepted_commit` (KAIROS-A-0070). The check of the ADRs reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_commit: Option<String>,
+}
+
+/// Body of `PATCH /api/adrs/{short_code}/decision`: set or correct who decided
+/// and when. The state does not change. A field that the body leaves out does
+/// not change, and `null` clears it. A decided ADR keeps the two fields.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetAdrDecisionRequest {
+    /// Who decided.
+    #[serde(
+        default,
+        deserialize_with = "crate::types_org::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub decision_maker: Option<Option<String>>,
+    /// When they decided, `YYYY-MM-DD`.
+    #[serde(
+        default,
+        deserialize_with = "crate::types_org::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub decision_date: Option<Option<String>>,
 }
 
 /// Body of `PATCH /api/{family}/{short_code}` â the KAIROS-A-0004
@@ -1112,15 +1155,11 @@ pub struct AppendNoteRequest {
 pub struct PromoteNoteRequest {
     /// `adr` or `document`.
     pub kind: String,
-    /// For an ADR only, and required there: the ADR board that gets it (slug
-    /// or UUID).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub board: Option<String>,
-    /// For a document only: the owner team (slug or UUID). Send it, or
+    /// The owner team of the new item (slug or UUID). Send it, or
     /// `organization: true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
-    /// For a document only. `true`: the organization owns the document.
+    /// `true`: the organization owns the new item. Send it, or `team`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub organization: bool,
     /// The title of the new item. Default: the first line of the note.

@@ -175,14 +175,51 @@ pub fn parse_opt_uuid(value: Option<&str>, field: &str) -> Result<Option<Uuid>, 
 pub fn board_id_by_ref(conn: &mut PgConnection, reference: &str) -> Result<Uuid, ApiError> {
     // KAIROS-T-0689: the forms of crate::references::BOARD_FORMS.
     let reference = crate::references::text(reference);
-    crate::references::board(conn, reference)?
-        .map(|board| board.id)
-        .ok_or_else(|| {
+    match crate::references::board(conn, reference)? {
+        Some(board) => Ok(board.id),
+        None => Err(no_board(conn, reference)?),
+    }
+}
+
+/// The 404 of a board reference that names no live board. An ADR board that
+/// was deleted gets its own text (KAIROS-T-0894): an old link or an old
+/// configuration names it, and the ADRs are with their owner now.
+/// `details.decisions_of` is the slug of the team, or null for the
+/// organization, and the web goes from an old link to the decisions of it.
+pub(crate) fn no_board(conn: &mut PgConnection, reference: &str) -> Result<ApiError, ApiError> {
+    use kairos_db::models::enums::BoardLevel;
+    use kairos_db::schema::{boards, teams};
+    let mut query = boards::table
+        .left_join(teams::table)
+        .filter(boards::board_level.eq(BoardLevel::Adr))
+        .order(boards::deleted_at.desc())
+        .select((boards::slug, teams::slug.nullable()))
+        .into_boxed();
+    query = match Uuid::parse_str(reference) {
+        Ok(id) => query.filter(boards::id.eq(id)),
+        Err(_) => query.filter(boards::slug.eq(reference)),
+    };
+    let gone: Option<(String, Option<String>)> =
+        query.first(conn).optional().map_err(ApiError::internal)?;
+    Ok(match gone {
+        Some((board, team)) => {
+            let whose = match &team {
+                Some(team) => format!("of the team {team}. List them with the team {team}"),
+                None => "of the organization. List them with no team".to_string(),
+            };
             ApiError::not_found(format!(
-                "No live board has the slug or the id {reference:?}."
+                "The ADR board {board} is gone: an ADR has an owner and a state, and no board. Its \
+                 ADRs are those {whose} and the type adr, in the search."
             ))
-            .with_details(json!({ "field": "board" }))
-        })
+            .with_details(json!({
+                "field": "board", "adr_board": board, "decisions_of": team
+            }))
+        }
+        None => ApiError::not_found(format!(
+            "No live board has the slug or the id {reference:?}."
+        ))
+        .with_details(json!({ "field": "board" })),
+    })
 }
 
 /// [`board_id_by_ref`] for an optional reference.
@@ -342,7 +379,7 @@ pub fn require_structure(
 /// [`ApiError::docs_write_refused`].
 ///
 /// `scope_board` is the board that the scope of an agent key is asked about:
-/// the ADR board of an ADR, or [`abac::scope_board_of_owner`] of a document.
+/// [`abac::scope_board_of_owner`].
 pub(crate) fn require_docs_write(
     conn: &mut PgConnection,
     role: OrgRole,
@@ -1449,21 +1486,6 @@ pub fn map_item_error(e: ItemError) -> ApiError {
             ApiError::validation(format!("The repository {id} does not exist."))
                 .with_details(json!({ "field": "repository" }))
         }
-        ItemError::NotAnAdrBoard {
-            board,
-            level,
-            adr_board,
-        } => {
-            let send = match &adr_board {
-                Some(slug) => format!("Send the ADR board of the team: {slug}."),
-                None => "Send the slug or the id of an ADR board.".to_string(),
-            };
-            ApiError::validation(format!(
-                "The board {board} is a board of the level {level}. An ADR goes on an ADR \
-                 board. {send}"
-            ))
-            .with_details(json!({ "field": "board", "board": board, "adr_board": adr_board }))
-        }
         ItemError::TeamNotFound(id) => {
             ApiError::validation(format!("The team {id} does not exist."))
                 .with_details(json!({ "field": "team" }))
@@ -1647,9 +1669,8 @@ pub fn map_board_error(e: BoardError) -> ApiError {
         // T-0242), and no transition or move endpoint creates a board.
         | BoardError::DeliveryBoardNeedsTeam
         | BoardError::TeamHasDeliveryBoard { .. }
-        // The create of an ADR board for a team (COLLIERY-T-3102).
-        | BoardError::TeamHasAdrBoard { .. }
-        | BoardError::TeamAdrBoardPrefix { .. }
+        // The create of a board of the level `adr` (KAIROS-A-0095).
+        | BoardError::NoAdrBoards
         // The create and the update of a board (COLLIERY-T-0255).
         | BoardError::SlugTaken { .. }
         // The create of a board (COLLIERY-T-3099).

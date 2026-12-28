@@ -211,7 +211,6 @@ fn unified_search_pipeline() {
 
     let strategy_board = board_id_by_slug(&mut conn, "strategy");
     let initiative_board = board_id_by_slug(&mut conn, "initiatives");
-    let adr_board = board_id_by_slug(&mut conn, "adrs");
     // COLLIERY-T-0216: the board decides a task's team, so the team filter is
     // exercised by giving ONE board a team rather than by stamping a team on
     // one task.
@@ -419,8 +418,7 @@ fn unified_search_pipeline() {
     let a1 = items::create_adr(
         &mut conn,
         CreateAdr {
-            board_id: Some(adr_board),
-            column_id: None,
+            team_id: None,
             title: "Unified search endpoint",
             content: "One endpoint, composable query capabilities",
             decision_maker: None,

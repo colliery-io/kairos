@@ -329,6 +329,13 @@ fn named_change(map: &HashMap<Uuid, String>, text: &str) -> String {
     }
 }
 
+/// `date:2026-12-27 maker:Robin` as `by Robin on 2026-12-27` (KAIROS-T-0894,
+/// [`crate::adrs`]).
+fn decision(details: &str) -> Option<String> {
+    let (date, maker) = details.strip_prefix("date:")?.split_once(" maker:")?;
+    Some(format!("by {maker} on {date}"))
+}
+
 /// `from -> to` as it is.
 fn change(text: &str) -> String {
     match arrow(text) {
@@ -457,6 +464,18 @@ fn describe_update(details: &str) -> Option<String> {
     if let Some(rest) = details.strip_prefix("owner:") {
         return Some(format!("owner: {}", change(rest)));
     }
+    // KAIROS-T-0894: the state of an ADR, and who decided.
+    if let Some(rest) = details.strip_prefix("adr_state:") {
+        let (states, why) = rest.split_once(' ').unwrap_or((rest, ""));
+        let why = match why.strip_prefix("by:") {
+            Some(code) => format!(", by {code}"),
+            None => decision(why).map_or_else(String::new, |text| format!(", {text}")),
+        };
+        return Some(format!("state: {}{why}", change(states)));
+    }
+    if let Some(rest) = details.strip_prefix("decision ") {
+        return decision(rest).map(|text| format!("decision: {text}"));
+    }
     if let Some(rest) = details.strip_prefix(METADATA_PREFIX) {
         let (slug, value) = rest.split_once('=').unwrap_or((rest, ""));
         return Some(if value.is_empty() {
@@ -568,6 +587,27 @@ mod tests {
                 ActivityAction::Complexity,
                 "complexity:none->l".to_string(),
                 "complexity: none -> l",
+            ),
+            (
+                ActivityAction::Update,
+                "adr_state:draft->decided date:2026-12-27 maker:Robin (KAIROS-I-1): yes"
+                    .to_string(),
+                "state: draft -> decided, by Robin (KAIROS-I-1): yes on 2026-12-27",
+            ),
+            (
+                ActivityAction::Update,
+                "adr_state:decided->superseded by:ACME-A-0002".to_string(),
+                "state: decided -> superseded, by ACME-A-0002",
+            ),
+            (
+                ActivityAction::Update,
+                "adr_state:superseded->decided".to_string(),
+                "state: superseded -> decided",
+            ),
+            (
+                ActivityAction::Update,
+                "decision date:none maker:Robin".to_string(),
+                "decision: by Robin on none",
             ),
             (
                 ActivityAction::BoardMove,

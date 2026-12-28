@@ -11,7 +11,7 @@ use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::boards::{Board, BoardColumn};
-use super::enums::{BucketType, Complexity, DocumentLifecycle, TaskType, WorkClass};
+use super::enums::{AdrState, BucketType, Complexity, DocumentLifecycle, TaskType, WorkClass};
 use super::teams::Team;
 use super::templates::Template;
 use crate::schema::{adrs, documents, initiatives, strategies, tasks};
@@ -213,20 +213,16 @@ pub struct NewDocument {
 // adrs
 // ---------------------------------------------------------------------------
 
-/// An Architecture Decision Record (`adrs`). ADRs may live on the ADR board;
-/// the DDL enforces board_id/column_id both NULL or both set.
-#[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable, Identifiable, Associations)]
+/// An Architecture Decision Record (`adrs`). It has an owner and a state, and
+/// no board (KAIROS-A-0095).
+#[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = adrs)]
-#[diesel(belongs_to(Board))]
-#[diesel(belongs_to(BoardColumn, foreign_key = column_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Adr {
     pub id: Uuid,
     pub short_code: String,
     pub title: String,
     pub content: String,
-    pub board_id: Option<Uuid>,
-    pub column_id: Option<Uuid>,
     pub decision_maker: Option<String>,
     pub decision_date: Option<NaiveDate>,
     pub version: i32,
@@ -235,9 +231,12 @@ pub struct Adr {
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    /// The owner team (KAIROS-A-0094), as [`Document::team_id`]. The board
-    /// gives the state of the ADR, not the right to write it.
+    /// The owner team (KAIROS-A-0094), as [`Document::team_id`].
     pub team_id: Option<Uuid>,
+    /// Draft, decided or superseded ([`crate::adrs`]).
+    pub state: AdrState,
+    /// The state before `superseded`; `None` in each other state.
+    pub superseded_from: Option<AdrState>,
 }
 
 /// Insert for [`Adr`].
@@ -249,8 +248,6 @@ pub struct NewAdr {
     pub content: String,
     /// The owner team; `None`: the organization.
     pub team_id: Option<Uuid>,
-    pub board_id: Option<Uuid>,
-    pub column_id: Option<Uuid>,
     pub decision_maker: Option<String>,
     pub decision_date: Option<NaiveDate>,
     pub created_by: Uuid,

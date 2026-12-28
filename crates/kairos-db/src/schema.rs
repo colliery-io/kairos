@@ -34,8 +34,6 @@ diesel::table! {
         short_code -> Text,
         title -> Text,
         content -> Text,
-        board_id -> Nullable<Uuid>,
-        column_id -> Nullable<Uuid>,
         decision_maker -> Nullable<Text>,
         decision_date -> Nullable<Date>,
         version -> Int4,
@@ -45,6 +43,8 @@ diesel::table! {
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
         team_id -> Nullable<Uuid>,
+        state -> Text,
+        superseded_from -> Nullable<Text>,
     }
 }
 
@@ -861,8 +861,6 @@ diesel::table! {
     }
 }
 
-diesel::joinable!(adrs -> board_columns (column_id));
-diesel::joinable!(adrs -> boards (board_id));
 diesel::joinable!(adrs -> teams (team_id));
 diesel::joinable!(board_columns -> boards (board_id));
 diesel::joinable!(board_member_capabilities -> boards (board_id));

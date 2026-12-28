@@ -149,7 +149,7 @@ pub fn check_capability(
 
 /// [`check_capability`] without the membership arm of strategy and
 /// initiative boards (KAIROS-T-0410, KAIROS-A-0025 decision 8): a grant, or
-/// the team implication of delivery and ADR boards. The edit rule asks it
+/// the team implication of a delivery board. The edit rule asks it
 /// for an archive and a restore ([`kairos_core::abac::EditUse::Archive`]),
 /// which stay explicit grants on strategy and initiative boards.
 pub fn check_granted_capability(
@@ -592,8 +592,8 @@ pub fn revoke_capability(
     })
 }
 
-/// The board a workflow item (strategy/initiative/task/ADR) sits on.
-/// `None` = not a workflow item, or an ADR that is not placed on a board.
+/// The board a workflow item (strategy/initiative/task) sits on. `None` =
+/// not a workflow item.
 ///
 /// **Archived items resolve too** (KAIROS-A-0020, KAIROS-T-0153). This
 /// answers "which board governs this row?", and putting the row away does
@@ -607,7 +607,7 @@ fn board_of_workflow_item(
     conn: &mut PgConnection,
     item_id: Uuid,
 ) -> Result<Option<Uuid>, DieselError> {
-    use crate::schema::{adrs, initiatives, strategies, tasks};
+    use crate::schema::{initiatives, strategies, tasks};
 
     macro_rules! try_table {
         ($table:ident) => {
@@ -625,15 +625,6 @@ fn board_of_workflow_item(
     try_table!(initiatives);
     try_table!(tasks);
 
-    // ADRs may be off-board (nullable placement).
-    if let Some(board_id) = adrs::table
-        .filter(adrs::id.eq(item_id))
-        .select(adrs::board_id)
-        .first::<Option<Uuid>>(conn)
-        .optional()?
-    {
-        return Ok(board_id);
-    }
     Ok(None)
 }
 
@@ -641,11 +632,12 @@ fn board_of_workflow_item(
 /// proposal (`approve_proposals`, KAIROS-A-0060), and the boards of the
 /// scope of an agent key.
 ///
-/// - a strategy, an initiative, a task or an ADR on a board: its own board;
-/// - a document: the live delivery board of its owner team
-///   ([`doc_scope_board`]). A document has no board (KAIROS-A-0094);
-/// - `None`: an unknown id, an ADR that is not placed on a board, a
-///   document of the organization, or a team with no live delivery board.
+/// - a strategy, an initiative or a task: its own board;
+/// - a document or an ADR: the live delivery board of its owner team
+///   ([`doc_scope_board`]). The two have no board (KAIROS-A-0094,
+///   KAIROS-A-0095);
+/// - `None`: an unknown id, a document or an ADR of the organization, or a
+///   team with no live delivery board.
 ///
 /// It does NOT say who can write a document or an ADR: that is the owner
 /// ([`creator_and_authority`]). An `impacts` link is not read here
@@ -657,19 +649,25 @@ pub fn resolve_authorization_board(
     conn: &mut PgConnection,
     item_id: Uuid,
 ) -> Result<Option<Uuid>, AbacError> {
-    use crate::schema::documents;
+    use crate::schema::{adrs, documents};
 
     if let Some(board_id) = board_of_workflow_item(conn, item_id)? {
         return Ok(Some(board_id));
     }
 
-    // Not a board item — a document? (An off-board ADR also lands here and
-    // correctly resolves to None: it is not in `documents`.)
-    let owner: Option<Option<Uuid>> = documents::table
+    // Not a board item: a document or an ADR?
+    let mut owner: Option<Option<Uuid>> = documents::table
         .filter(documents::id.eq(item_id))
         .select(documents::team_id)
         .first(conn)
         .optional()?;
+    if owner.is_none() {
+        owner = adrs::table
+            .filter(adrs::id.eq(item_id))
+            .select(adrs::team_id)
+            .first(conn)
+            .optional()?;
+    }
     match owner.flatten() {
         Some(team_id) => doc_scope_board(conn, team_id),
         None => Ok(None),
@@ -677,7 +675,7 @@ pub fn resolve_authorization_board(
 }
 
 /// The live delivery board of a team, the oldest one when old data has
-/// more. It stands for the documents of the team where a rule asks a board
+/// more. It stands for the documents and the ADRs of the team where a rule asks a board
 /// ([`resolve_authorization_board`]). A key whose scope has this board can
 /// write the documents of the team, as it could when this board owned them
 /// (KAIROS-T-0893).
@@ -771,14 +769,12 @@ pub fn creator_and_authority(
                 })
         };
     }
-    Ok(match item_type {
-        ItemType::Strategy => on_board!(strategies),
-        ItemType::Initiative => on_board!(initiatives),
-        ItemType::Task => on_board!(tasks),
-        ItemType::Document => {
-            let row: Option<(Uuid, Option<Uuid>)> = documents::table
-                .filter(documents::id.eq(item_id))
-                .select((documents::created_by, documents::team_id))
+    // A document and an ADR have an owner and no board (KAIROS-A-0094).
+    macro_rules! owned {
+        ($table:ident) => {{
+            let row: Option<(Uuid, Option<Uuid>)> = $table::table
+                .filter($table::id.eq(item_id))
+                .select(($table::created_by, $table::team_id))
                 .first(conn)
                 .optional()?;
             match row {
@@ -789,17 +785,14 @@ pub fn creator_and_authority(
                 }),
                 None => None,
             }
-        }
-        ItemType::Adr => adrs::table
-            .filter(adrs::id.eq(item_id))
-            .select((adrs::created_by, adrs::team_id, adrs::board_id))
-            .first::<(Uuid, Option<Uuid>, Option<Uuid>)>(conn)
-            .optional()?
-            .map(|(created_by, team_id, scope_board)| ItemAuthority {
-                created_by,
-                authority: Authority::of_owner(team_id),
-                scope_board,
-            }),
+        }};
+    }
+    Ok(match item_type {
+        ItemType::Strategy => on_board!(strategies),
+        ItemType::Initiative => on_board!(initiatives),
+        ItemType::Task => on_board!(tasks),
+        ItemType::Document => owned!(documents),
+        ItemType::Adr => owned!(adrs),
     })
 }
 
@@ -980,7 +973,7 @@ pub fn edit_facts_of_items(
             FROM tasks WHERE id = ANY($1)
           UNION ALL
           SELECT id, 'adr', short_code, created_by,
-                 board_id, team_id, deleted_at IS NULL
+                 NULL::uuid, team_id, deleted_at IS NULL
             FROM adrs WHERE id = ANY($1)
           UNION ALL
           SELECT id, 'document', short_code, created_by,
@@ -1003,11 +996,10 @@ pub fn edit_facts_of_items(
         };
         let manage_capability = kairos_core::abac::manage_capability(item_type);
         let (authority, scope_board) = match (item_type, row.board_id) {
-            (ItemType::Document, _) => (
+            (ItemType::Document | ItemType::Adr, _) => (
                 Authority::of_owner(row.team_id),
                 scope_board_of_owner(conn, row.team_id)?,
             ),
-            (ItemType::Adr, board_id) => (Authority::of_owner(row.team_id), board_id),
             (_, Some(board_id)) => (Authority::Board(board_id), Some(board_id)),
             // `board_id` is NOT NULL for a strategy, an initiative and a task.
             (_, None) => continue,

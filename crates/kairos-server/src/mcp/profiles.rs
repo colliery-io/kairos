@@ -37,6 +37,8 @@ pub(super) const WORK: [&str; 53] = [
     "promote_note",
     // KAIROS-T-0555: a document moves between draft, review and published.
     "set_lifecycle",
+    // KAIROS-A-0095: an ADR is marked as decided.
+    "set_adr_state",
     // KAIROS-T-0506: the live state of a task.
     "set_state",
     "set_metadata",

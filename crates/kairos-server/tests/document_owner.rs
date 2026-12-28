@@ -56,7 +56,7 @@ use common::{
 };
 use kairos_client::types::{
     Adr, CreateAdrRequest, CreateDocumentRequest, CreateInitiativeRequest, CreateStrategyRequest,
-    CreateTaskRequest, Document, ImpactListQuery, Pagination, SetDocumentOwnerRequest, Task,
+    CreateTaskRequest, Document, ImpactListQuery, Pagination, SetOwnerRequest, Task,
     UpdateContentRequest,
 };
 use kairos_client::types_meta::{ActivityQuery, CreateRelationshipRequest};
@@ -534,8 +534,8 @@ async fn task_by(client: &KairosClient, board: &str, title: &str, repo: Option<&
 }
 
 /// The body of a change of the owner.
-fn owner(name: &str) -> SetDocumentOwnerRequest {
-    SetDocumentOwnerRequest {
+fn owner(name: &str) -> SetOwnerRequest {
+    SetOwnerRequest {
         team: (name != ORG).then(|| name.to_string()),
         organization: name == ORG,
         rename: false,

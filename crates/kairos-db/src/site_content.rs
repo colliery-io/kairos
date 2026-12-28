@@ -137,13 +137,12 @@ const DOCUMENT_ITEM: &str = "SELECT d.id, d.short_code, d.title, 'document' AS k
 
 /// The SELECT of an ADR in a list.
 const ADR_ITEM: &str = "SELECT a.id, a.short_code, a.title, 'adr' AS kind, \
-     c.name AS status, a.updated_at, \
+     initcap(a.state) AS status, a.updated_at, \
      (SELECT n.short_code FROM item_relationships r JOIN adrs n ON n.id = r.source_id \
         WHERE r.relationship = 'supersedes' AND r.target_id = a.id AND n.deleted_at IS NULL \
         ORDER BY n.short_code LIMIT 1) AS superseded_by, \
      NULL::text AS supports_code, NULL::text AS supports_title \
      FROM adrs a \
-     LEFT JOIN board_columns c ON c.id = a.column_id \
      WHERE a.deleted_at IS NULL";
 
 /// The documents of the team, by code (KAIROS-A-0094).
@@ -276,14 +275,13 @@ pub fn page(conn: &mut PgConnection, code: &str) -> Result<Option<(SitePage, Pla
          LEFT JOIN teams t ON t.id = d.team_id AND t.deleted_at IS NULL \
          WHERE d.short_code = $1 AND d.deleted_at IS NULL AND d.lifecycle <> 'archived' \
          UNION ALL \
-         SELECT a.id, a.short_code, a.title, a.content, 'adr' AS kind, c.name AS status, \
+         SELECT a.id, a.short_code, a.title, a.content, 'adr' AS kind, initcap(a.state) AS status, \
            a.updated_at, COALESCE(t.name, 'Organization') AS owner_name, \
            (SELECT n.short_code FROM item_relationships r JOIN adrs n ON n.id = r.source_id \
               WHERE r.relationship = 'supersedes' AND r.target_id = a.id \
                 AND n.deleted_at IS NULL ORDER BY n.short_code LIMIT 1), \
            a.team_id IS NOT NULL, t.slug AS team_slug, t.site_enabled AS team_site \
          FROM adrs a \
-         LEFT JOIN board_columns c ON c.id = a.column_id \
          LEFT JOIN teams t ON t.id = a.team_id AND t.deleted_at IS NULL \
          WHERE a.short_code = $1 AND a.deleted_at IS NULL",
     )

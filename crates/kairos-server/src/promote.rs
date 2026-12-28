@@ -17,23 +17,18 @@
 //! note locks its row, so two promotes at the same time make one item.
 //!
 //! Who may: the edit rule of the source item (the mark is an edit), and the
-//! right to create the new item (KAIROS-A-0094): for an ADR, that of the team
-//! of the board ([`crate::api::adrs::require_adr_create`]); for a document,
-//! that of the owner ([`crate::api::documents::create`]). Each
+//! right to create the new item (KAIROS-A-0094): that of its owner
+//! ([`crate::api::adrs::create`], [`crate::api::documents::create`]). Each
 //! check runs before the first write; the caller runs this in one
 //! transaction ([`crate::api::atomically`]).
 
 use diesel::pg::PgConnection;
 use kairos_core::short_code::ItemType;
-use kairos_db::items;
-use kairos_db::models::RelationshipType;
 use uuid::Uuid;
 
-use crate::api::adrs::require_adr_create;
+use crate::api::adrs::{self, NewAdr};
 use crate::api::documents::{self, CreateWording, NewDocument, OwnerInput};
-use crate::api::{
-    board_id_by_ref, map_graph_error, map_item_error, require_edge_write, require_item_edit,
-};
+use crate::api::require_item_edit;
 use crate::error::ApiError;
 
 /// The kinds that a note can become.
@@ -48,9 +43,7 @@ pub(crate) struct PromoteInput<'a> {
     pub note_id: &'a str,
     /// `adr` or `document`.
     pub kind: &'a str,
-    /// The ADR board, by slug or UUID: for an ADR only.
-    pub board: Option<&'a str>,
-    /// The owner of a document: for a document only.
+    /// The owner of the new item.
     pub owner: OwnerInput<'a>,
     /// The title of the new item; the first line of the note when absent.
     pub title: Option<&'a str>,
@@ -92,38 +85,6 @@ pub(crate) fn promote_note(
 ) -> Result<Promoted, ApiError> {
     let (source_id, source_type, source_code) = input.source;
     let kind = parse_kind(input.kind, wording)?;
-    // KAIROS-A-0094: an ADR goes on a board, and a document has an owner.
-    let board = input.board.map(str::trim).filter(|board| !board.is_empty());
-    let names_owner =
-        input.owner.organization || input.owner.team.is_some_and(|team| !team.trim().is_empty());
-    match (kind, board, names_owner) {
-        (ItemType::Adr, None, _) => {
-            return Err(ApiError::validation(format!(
-                "The {} has no board. An ADR goes on an ADR board. Send board: the slug or \
-                 the id of the ADR board.",
-                wording.request
-            ))
-            .with_details(serde_json::json!({ "field": "board" })));
-        }
-        (ItemType::Adr, Some(_), true) => {
-            return Err(ApiError::validation(format!(
-                "The {} names an owner for an ADR. The team of the ADR board owns the ADR. \
-                 Send board, and no {} and no organization.",
-                wording.request,
-                wording.team.trim_matches('`')
-            ))
-            .with_details(serde_json::json!({ "field": "team" })));
-        }
-        (ItemType::Document, Some(_), _) => {
-            return Err(ApiError::validation(format!(
-                "The {} has a board. A document has no board. Send {}, the slug or the id of \
-                 the owner team. For the organization, send {}.",
-                wording.request, wording.team, wording.organization
-            ))
-            .with_details(serde_json::json!({ "field": "board", "did_you_mean": "team" })));
-        }
-        _ => {}
-    }
     // The mark on the note is an edit of the source item.
     require_item_edit(conn, role, user, source_id, source_type)?;
     let found = match kairos_markdown::notes::parse_note_id(input.note_id) {
@@ -181,40 +142,22 @@ pub(crate) fn promote_note(
 
     let (created_code, created_id) = match kind {
         ItemType::Adr => {
-            let board_id = board_id_by_ref(conn, board.unwrap_or_default())?;
-            require_adr_create(conn, role, user, Some(board_id))?;
-            let created = items::create_adr(
+            let created = adrs::create(
                 conn,
-                items::CreateAdr {
-                    board_id: Some(board_id),
-                    column_id: None,
+                role,
+                user,
+                NewAdr {
                     title: &title,
                     content: &new_content,
+                    owner: input.owner,
                     decision_maker: None,
                     decision_date: None,
+                    parent: supports.then_some(source_code),
+                    before_write: None,
                 },
-                user,
-            )
-            .map_err(map_item_error)?;
-            if supports {
-                require_edge_write(
-                    conn,
-                    role,
-                    user,
-                    RelationshipType::Supports.as_str(),
-                    (source_id, source_type),
-                    (created.id, ItemType::Adr),
-                )?;
-                kairos_db::graph::link_items(
-                    conn,
-                    source_id,
-                    created.id,
-                    RelationshipType::Supports,
-                    user,
-                )
-                .map_err(map_graph_error)?;
-            }
-            (created.short_code, created.id)
+                wording,
+            )?;
+            (created.adr.short_code, created.adr.id)
         }
         ItemType::Document => {
             let created = documents::create(

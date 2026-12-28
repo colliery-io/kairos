@@ -222,7 +222,6 @@ fn relationship_graph_service() {
 
     let strategy_board = board_id_by_slug(&mut conn, "strategy");
     let initiative_board = board_id_by_slug(&mut conn, "initiatives");
-    let adr_board = board_id_by_slug(&mut conn, "adrs");
     // COLLIERY-T-0230: a delivery board always has a team.
     let delivery_team = seed_board_team(&mut conn, "Delivery Team", "delivery-team");
     let delivery_board = create_board(
@@ -313,8 +312,7 @@ fn relationship_graph_service() {
         items::create_adr(
             conn,
             CreateAdr {
-                board_id: Some(adr_board),
-                column_id: None,
+                team_id: None,
                 title,
                 content: "",
                 decision_maker: None,
@@ -1893,12 +1891,11 @@ fn done_work_does_not_block_and_is_not_blocked() {
     // --- an item with no column does not break the query --------------------
     // `blocks` only runs between workflow items, so `link_items` refuses
     // this edge; the row is written directly to prove the LEFT JOINs hold
-    // for an off-board ADR. No column means not terminal.
-    let off_board = items::create_adr(
+    // for an draft ADR. No column means not terminal.
+    let draft_adr = items::create_adr(
         &mut conn,
         CreateAdr {
-            board_id: None,
-            column_id: None,
+            team_id: None,
             title: "Off-board decision",
             content: "",
             decision_maker: None,
@@ -1906,18 +1903,18 @@ fn done_work_does_not_block_and_is_not_blocked() {
         },
         alice,
     )
-    .expect("off-board ADR");
+    .expect("draft ADR");
     diesel::insert_into(schema::item_relationships::table)
         .values(NewItemRelationship {
-            source_id: off_board.id,
+            source_id: draft_adr.id,
             target_id: open_blocker.id,
             relationship: RelationshipType::Blocks,
         })
         .execute(&mut conn)
         .expect("writing the edge directly");
-    let with_adr = [off_board.id, open_blocker.id];
+    let with_adr = [draft_adr.id, open_blocker.id];
     assert_eq!(
-        counts_of(&mut conn, &with_adr, off_board.id),
+        counts_of(&mut conn, &with_adr, draft_adr.id),
         Some((0, 1)),
         "an item with no column is treated as not terminal"
     );

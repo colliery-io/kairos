@@ -370,7 +370,6 @@ fn the_only_delivery_board_of_a_team_is_not_deleted() {
     for (level, slug) in [
         (BoardLevel::Strategy, "second-strategy"),
         (BoardLevel::Initiative, "second-initiatives"),
-        (BoardLevel::Adr, "second-adrs"),
     ] {
         let board = create_board(
             conn,

@@ -1,6 +1,6 @@
 //! COLLIERY-T-0230 — a delivery board always has a team, in the database
 //! layer: `create_board` refuses a delivery board with no team, and leaves
-//! the boards of the organization (strategy, initiative, adr) as they are.
+//! the boards of the organization (strategy, initiative) as they are.
 //!
 //! `create_board` is the one function that REST, team creation, SCIM, the
 //! demo seed and tenant provisioning all call. The rule is here so that no
@@ -142,7 +142,6 @@ fn a_delivery_board_always_has_a_team() {
     for (level, slug) in [
         (BoardLevel::Strategy, "second-strategy"),
         (BoardLevel::Initiative, "second-initiatives"),
-        (BoardLevel::Adr, "second-adrs"),
     ] {
         let board = create_board(
             &mut conn,
@@ -154,9 +153,8 @@ fn a_delivery_board_always_has_a_team() {
             Some(alice),
         )
         .unwrap_or_else(|e| panic!("a {level} board with no team: {e}"));
-        // KAIROS-T-0440: a strategy or initiative board gets its own team;
-        // an ADR board with no team is the ADR board of the organization.
-        assert_eq!(board.team_id.is_some(), level != BoardLevel::Adr, "{level}");
+        // KAIROS-T-0440: a strategy or initiative board gets its own team.
+        assert!(board.team_id.is_some(), "{level}");
     }
 
     drop(conn);

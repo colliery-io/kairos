@@ -93,26 +93,13 @@ pub enum BoardError {
         board_name: String,
         board_slug: String,
     },
-    /// `create_board`: the team has a live ADR board (COLLIERY-T-3102). A
-    /// team has at most one ADR board. Carries the board that the team has.
+    /// `create_board`: an ADR has no board (KAIROS-A-0095), so no board can
+    /// have the level `adr`.
     #[error(
-        "The team has the ADR board {board_slug:?}. A team has only one ADR board. Use that \
-         board."
+        "An ADR has no board, so there is no board of the level adr. Make an ADR with its owner: \
+         a team or the organization."
     )]
-    TeamHasAdrBoard {
-        team_id: Uuid,
-        board_id: Uuid,
-        board_name: String,
-        board_slug: String,
-    },
-    /// `create_board`: the prefix of a team ADR board is not the prefix of
-    /// the delivery board of the team (COLLIERY-T-3102). The ADRs of a team
-    /// have the codes of the team: `SKADI-T-...` and `SKADI-A-...`.
-    #[error(
-        "The ADR board of the team must have the prefix of the team, {expected:?}, not \
-         {given:?}. Send {expected:?} as code_prefix."
-    )]
-    TeamAdrBoardPrefix { expected: String, given: String },
+    NoAdrBoards,
     /// `check_board_delete`: the board is the only live delivery board of
     /// a live team (COLLIERY-T-0241). The delete of the team removes the
     /// team and its board together.
@@ -564,22 +551,9 @@ fn live_delivery_boards(conn: &mut PgConnection, team_id: Uuid) -> Result<Vec<Bo
         .load(conn)
 }
 
-/// The live ADR boards of a team, oldest first. One at most, by the rule
-/// (COLLIERY-T-3102).
-fn live_adr_boards(conn: &mut PgConnection, team_id: Uuid) -> Result<Vec<Board>, DieselError> {
-    use crate::schema::boards::dsl;
-    dsl::boards
-        .filter(dsl::team_id.eq(team_id))
-        .filter(dsl::board_level.eq(BoardLevel::Adr))
-        .filter(dsl::deleted_at.is_null())
-        .order((dsl::created_at.asc(), dsl::id.asc()))
-        .select(Board::as_select())
-        .load(conn)
-}
-
 /// Each live board of a team, for the delete of the team: the delivery
-/// boards (COLLIERY-T-0250), then the ADR board (COLLIERY-T-3102). The
-/// delete of a team removes each of them, and each must be empty.
+/// boards (COLLIERY-T-0250). The delete of a team removes each of them, and
+/// each must be empty.
 ///
 /// Call it in the transaction that deletes the team. It locks the row of
 /// the team, so a create of a board for the team cannot run between the
@@ -589,9 +563,7 @@ pub fn boards_for_team_delete(
     team_id: Uuid,
 ) -> Result<Vec<Board>, DieselError> {
     lock_team(conn, team_id)?;
-    let mut boards = live_delivery_boards(conn, team_id)?;
-    boards.extend(live_adr_boards(conn, team_id)?);
-    Ok(boards)
+    live_delivery_boards(conn, team_id)
 }
 
 /// The live delivery boards of a team, for the delete of the team
@@ -760,8 +732,10 @@ pub fn level_item_types(level: BoardLevel) -> &'static [ItemType] {
     match level {
         BoardLevel::Strategy => &[ItemType::Strategy],
         BoardLevel::Initiative => &[ItemType::Initiative],
-        BoardLevel::Delivery => &[ItemType::Task, ItemType::Document],
-        BoardLevel::Adr => &[ItemType::Adr],
+        // The codes of the documents and the ADRs of a team have the prefix of
+        // its delivery board (KAIROS-A-0094).
+        BoardLevel::Delivery => &[ItemType::Task, ItemType::Document, ItemType::Adr],
+        BoardLevel::Adr => &[],
     }
 }
 
@@ -770,8 +744,8 @@ fn held_types(level: BoardLevel) -> &'static str {
     match level {
         BoardLevel::Strategy => "strategies",
         BoardLevel::Initiative => "initiatives",
-        BoardLevel::Delivery => "tasks and documents",
-        BoardLevel::Adr => "ADRs",
+        BoardLevel::Delivery => "tasks, documents and ADRs",
+        BoardLevel::Adr => "no item",
     }
 }
 
@@ -847,13 +821,12 @@ pub fn free_code_prefix(
 // ---------------------------------------------------------------------------
 
 /// Which seeded columns start with the done flag (KAIROS-T-0080): the
-/// terminal column of each workflow level, and both resting states for
-/// ADRs (a superseded decision is as finished as a decided one). Applies
+/// terminal column of each workflow level. Applies
 /// to the system defaults only — admins own the flag afterwards.
 fn seeded_done_column(level: BoardLevel, name: &str) -> bool {
     match level {
         BoardLevel::Strategy | BoardLevel::Initiative | BoardLevel::Delivery => name == "Completed",
-        BoardLevel::Adr => matches!(name, "Decided" | "Superseded"),
+        BoardLevel::Adr => false,
     }
 }
 
@@ -911,20 +884,10 @@ fn seeded_keeps_claims_column(level: BoardLevel, name: &str) -> bool {
 ///   KAIROS-A-0026): the one in the request, or its own empty team
 ///   `<level>-<slug>`, made with the board, with its charter.
 ///
-/// # A team has at most one ADR board (COLLIERY-T-3102)
+/// # No ADR board (KAIROS-A-0095)
 ///
-/// An ADR board can have a team: the board of the delivery ADRs of the
-/// team. With no team, it is an ADR board of the organization.
-///
-/// - An ADR board for a team that has a live ADR board is refused with
-///   [`BoardError::TeamHasAdrBoard`], which names that board.
-/// - The prefix of a team ADR board is the prefix of the live delivery
-///   board of the team. A different [`CodePrefix::Given`] is refused with
-///   [`BoardError::TeamAdrBoardPrefix`], and [`CodePrefix::FromSlug`] takes
-///   the prefix of the team.
-///
-/// The same lock of the row of the team makes two creates at the same time
-/// give one ADR board.
+/// A board of the level `adr` is refused with [`BoardError::NoAdrBoards`].
+/// The CHECK `boards_no_live_adr_board` is the rule for each other write.
 ///
 /// # A live board has its slug alone (COLLIERY-T-0255)
 ///
@@ -960,6 +923,9 @@ pub fn create_board(
     team_id: Option<Uuid>,
     actor: Option<Uuid>,
 ) -> Result<Board, BoardError> {
+    if level == BoardLevel::Adr {
+        return Err(BoardError::NoAdrBoards);
+    }
     if level == BoardLevel::Delivery && team_id.is_none() {
         return Err(BoardError::DeliveryBoardNeedsTeam);
     }
@@ -986,49 +952,24 @@ pub fn create_board(
             (_, team_id) => team_id,
         };
 
-        // The prefix of the team, for a team ADR board (COLLIERY-T-3102).
-        let mut team_prefix: Option<String> = None;
         if let Some(team_id) = team_id {
             lock_team(conn, team_id)?;
-            let delivery = live_delivery_boards(conn, team_id)?.into_iter().next();
-            match level {
-                BoardLevel::Adr => {
-                    if let Some(board) = live_adr_boards(conn, team_id)?.into_iter().next() {
-                        return Err(BoardError::TeamHasAdrBoard {
-                            team_id,
-                            board_id: board.id,
-                            board_name: board.name,
-                            board_slug: board.slug,
-                        });
-                    }
-                    team_prefix = delivery.map(|board| board.code_prefix);
-                }
-                BoardLevel::Strategy | BoardLevel::Initiative => {}
-                _ => {
-                    if let Some(board) = delivery {
-                        return Err(BoardError::TeamHasDeliveryBoard {
-                            team_id,
-                            board_id: board.id,
-                            board_name: board.name,
-                            board_slug: board.slug,
-                        });
-                    }
-                }
+            if level == BoardLevel::Delivery
+                && let Some(board) = live_delivery_boards(conn, team_id)?.into_iter().next()
+            {
+                return Err(BoardError::TeamHasDeliveryBoard {
+                    team_id,
+                    board_id: board.id,
+                    board_name: board.name,
+                    board_slug: board.slug,
+                });
             }
         }
 
-        // COLLIERY-T-3099: the prefix of the board. A team ADR board has the
-        // prefix of the delivery board of its team (COLLIERY-T-3102).
-        chosen_prefix = match (code_prefix, &team_prefix) {
-            (CodePrefix::Given(prefix), Some(expected)) if prefix != expected => {
-                return Err(BoardError::TeamAdrBoardPrefix {
-                    expected: expected.clone(),
-                    given: prefix.to_string(),
-                });
-            }
-            (CodePrefix::Given(prefix), _) => prefix.to_string(),
-            (CodePrefix::FromSlug, Some(expected)) => expected.clone(),
-            (CodePrefix::FromSlug, None) => free_code_prefix(conn, slug, level)?,
+        // COLLIERY-T-3099: the prefix of the board.
+        chosen_prefix = match code_prefix {
+            CodePrefix::Given(prefix) => prefix.to_string(),
+            CodePrefix::FromSlug => free_code_prefix(conn, slug, level)?,
         };
         check_code_prefix(conn, &chosen_prefix, level)?;
 
@@ -2080,107 +2021,6 @@ pub fn move_task_with(
     })
 }
 
-/// Move an ADR to another column of its board. Hand-written (not the macro)
-/// because `adrs.board_id`/`column_id` are nullable — an ADR not placed on a
-/// board cannot be transitioned ([`BoardError::ItemNotOnBoard`]).
-pub fn transition_adr(
-    conn: &mut PgConnection,
-    item_id: Uuid,
-    to_column_id: Uuid,
-    actor_id: Uuid,
-) -> Result<(), BoardError> {
-    conn.transaction::<_, BoardError, _>(|conn| {
-        use crate::schema::adrs::dsl;
-
-        // KAIROS-T-0534: the lock of the transition macro.
-        let placement: Option<(Option<Uuid>, Option<Uuid>)> = dsl::adrs
-            .filter(dsl::id.eq(item_id))
-            .filter(dsl::deleted_at.is_null())
-            .select((dsl::board_id, dsl::column_id))
-            .for_update()
-            .first(conn)
-            .optional()?;
-        let (board_id, from_column_id) = match placement.ok_or(BoardError::ItemNotFound {
-            entity_type: "adr",
-            id: item_id,
-        })? {
-            (Some(board_id), Some(column_id)) => (board_id, column_id),
-            _ => {
-                return Err(BoardError::ItemNotOnBoard {
-                    entity_type: "adr",
-                    id: item_id,
-                });
-            }
-        };
-
-        let (from_name, to_name) =
-            validate_transition(conn, "adr", board_id, from_column_id, to_column_id)?;
-
-        let updated = diesel::update(
-            dsl::adrs
-                .filter(dsl::id.eq(item_id))
-                .filter(dsl::column_id.eq(from_column_id)),
-        )
-        .set((
-            dsl::column_id.eq(to_column_id),
-            dsl::updated_by.eq(actor_id),
-            dsl::updated_at.eq(diesel::dsl::now),
-        ))
-        .execute(conn)?;
-        if updated == 0 {
-            let now: Option<Uuid> = dsl::adrs
-                .filter(dsl::id.eq(item_id))
-                .select(dsl::column_id)
-                .first(conn)?;
-            return Err(match now {
-                Some(now) => moved_meanwhile(conn, "adr", board_id, now, to_column_id),
-                None => BoardError::ItemNotOnBoard {
-                    entity_type: "adr",
-                    id: item_id,
-                },
-            });
-        }
-
-        log_activity(
-            conn,
-            actor_id,
-            ActivityAction::Transition,
-            Some(item_id),
-            "adr",
-            format!("column:{from_name}->{to_name}"),
-        )?;
-        // KAIROS-T-0381: an ADR that goes into a done column no longer
-        // blocks.
-        let is_done = crate::notifications::column_is_done(conn, to_column_id)?;
-        if !crate::notifications::column_is_done(conn, from_column_id)? && is_done {
-            crate::notifications::on_blockers_cleared(
-                conn,
-                &[item_id],
-                crate::notifications::Cleared::Done,
-                actor_id,
-            )?;
-        }
-        // KAIROS-T-0736: the watchers of the ADR.
-        let event = if is_done {
-            kairos_core::notifications::WatchEvent::Done
-        } else {
-            kairos_core::notifications::WatchEvent::Moved
-        };
-        crate::watches::on_watched(conn, item_id, event, Some(&to_name), actor_id)?;
-        // KAIROS-T-0386: the GitHub write-back of its pull requests.
-        crate::writeback::on_item_changed(conn, item_id)?;
-        // KAIROS-T-0022: thin event (new column), delivered on commit.
-        crate::events::emit_item_event_by_id(
-            conn,
-            crate::events::EventKind::ItemTransitioned,
-            "adr",
-            item_id,
-            actor_id,
-        )?;
-        Ok(())
-    })
-}
-
 // ---------------------------------------------------------------------------
 // Column management (KAIROS-A-0002 customization)
 // ---------------------------------------------------------------------------
@@ -2644,7 +2484,7 @@ fn column_board_id(conn: &mut PgConnection, column_id: Uuid) -> Result<Uuid, Boa
 /// work here? (Compare `count_live_board_items` in
 /// `kairos-server/api/org/mod.rs`, which asks it of a whole board.)
 fn count_items_in_column(conn: &mut PgConnection, column_id: Uuid) -> Result<u64, BoardError> {
-    use crate::schema::{adrs, initiatives, strategies, tasks};
+    use crate::schema::{initiatives, strategies, tasks};
 
     let strategies_count: i64 = strategies::table
         .filter(strategies::column_id.eq(column_id))
@@ -2661,13 +2501,7 @@ fn count_items_in_column(conn: &mut PgConnection, column_id: Uuid) -> Result<u64
         .filter(tasks::deleted_at.is_null())
         .count()
         .get_result(conn)?;
-    let adrs_count: i64 = adrs::table
-        .filter(adrs::column_id.eq(column_id))
-        .filter(adrs::deleted_at.is_null())
-        .count()
-        .get_result(conn)?;
-
-    Ok((strategies_count + initiatives_count + tasks_count + adrs_count) as u64)
+    Ok((strategies_count + initiatives_count + tasks_count) as u64)
 }
 
 /// The board's ENTRY column — lowest position, the one creation defaults

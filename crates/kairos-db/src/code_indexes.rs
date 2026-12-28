@@ -102,8 +102,9 @@ pub struct CitedAdr {
     /// `None` when no ADR has the code.
     #[diesel(sql_type = Nullable<Text>)]
     pub title: Option<String>,
+    /// The state of the ADR (KAIROS-A-0095).
     #[diesel(sql_type = Nullable<Text>)]
-    pub column_name: Option<String>,
+    pub state: Option<String>,
     #[diesel(sql_type = Nullable<Timestamptz>)]
     pub archived_at: Option<DateTime<Utc>>,
 }
@@ -543,11 +544,10 @@ pub fn branch_citations(
         return Ok(None);
     };
     let adrs = sql_query(
-        "SELECT c.code, c.places, c.files, a.title, col.name AS column_name, \
+        "SELECT c.code, c.places, c.files, a.title, a.state, \
                 a.deleted_at AS archived_at \
            FROM code_index_citations c \
            LEFT JOIN adrs a ON a.short_code = c.code \
-           LEFT JOIN board_columns col ON col.id = a.column_id \
           WHERE c.repository_id = $1 AND c.commit_sha = $2 \
           ORDER BY c.code",
     )

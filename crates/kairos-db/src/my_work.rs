@@ -272,8 +272,6 @@ fn open_blockers(
                  UNION ALL SELECT id, short_code, title, column_id FROM initiatives \
                    WHERE deleted_at IS NULL \
                  UNION ALL SELECT id, short_code, title, column_id FROM tasks \
-                   WHERE deleted_at IS NULL \
-                 UNION ALL SELECT id, short_code, title, column_id FROM adrs \
                    WHERE deleted_at IS NULL) p ON p.id = r.source_id \
            JOIN board_columns c ON c.id = p.column_id \
           WHERE r.relationship = 'blocks' AND r.target_id = ANY($1) AND NOT c.is_done \

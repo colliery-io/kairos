@@ -42,7 +42,6 @@ pub enum CardKind {
     Strategy,
     Initiative,
     Task,
-    Adr,
 }
 
 impl CardKind {
@@ -51,7 +50,6 @@ impl CardKind {
             0 => Some(Self::Strategy),
             1 => Some(Self::Initiative),
             2 => Some(Self::Task),
-            3 => Some(Self::Adr),
             _ => None,
         }
     }
@@ -150,9 +148,6 @@ const CARDS_SQL: &str = "\
         SELECT 2::smallint, id, short_code, column_id, created_at FROM tasks \
          WHERE board_id = $1 AND ($2 OR deleted_at IS NULL) \
            AND ($3::uuid IS NULL OR repository_id = $3) \
-        UNION ALL \
-        SELECT 3::smallint, id, short_code, column_id, created_at FROM adrs \
-         WHERE board_id = $1 AND ($2 OR deleted_at IS NULL) \
     ) card \
     JOIN board_columns c ON c.id = card.column_id \
     WHERE card.column_id = ANY($4)";
@@ -375,9 +370,6 @@ const COLUMN_COUNTS_SQL: &str = "\
             UNION ALL \
             SELECT column_id FROM tasks \
              WHERE board_id = ANY($1) AND deleted_at IS NULL \
-            UNION ALL \
-            SELECT column_id FROM adrs \
-             WHERE board_id = ANY($1) AND deleted_at IS NULL \
         ) card \
         GROUP BY card.column_id \
     ) n ON n.column_id = c.id \
@@ -554,25 +546,6 @@ pub struct TaskCardRow {
     pub work_class: crate::models::WorkClass,
     pub team_id: Option<Uuid>,
     pub repository_id: Option<Uuid>,
-    pub version: i32,
-    pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
-/// The columns of an ADR card (KAIROS-T-0602).
-#[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable)]
-#[diesel(table_name = crate::schema::adrs)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct AdrCardRow {
-    pub id: Uuid,
-    pub short_code: String,
-    pub title: String,
-    pub team_id: Option<Uuid>,
-    pub board_id: Option<Uuid>,
-    pub column_id: Option<Uuid>,
-    pub decision_maker: Option<String>,
-    pub decision_date: Option<chrono::NaiveDate>,
     pub version: i32,
     pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
     pub created_at: chrono::DateTime<chrono::Utc>,

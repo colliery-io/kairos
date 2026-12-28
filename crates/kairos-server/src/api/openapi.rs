@@ -112,7 +112,10 @@ use crate::app::AppState;
         crate::api::adrs::create_adr,
         crate::api::adrs::update_adr,
         crate::api::adrs::delete_adr,
-        crate::api::adrs::transition_adr,
+        crate::api::adrs::set_adr_owner,
+        crate::api::adrs::decide_adr,
+        crate::api::adrs::reopen_adr,
+        crate::api::adrs::set_adr_decision,
         // Pre-delete cascade preview (KAIROS-T-0051).
         crate::api::cascade::cascade_preview,
         // Unified search (KAIROS-T-0021).

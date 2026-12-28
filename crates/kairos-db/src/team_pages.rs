@@ -675,9 +675,8 @@ const TEAM_ITEMS_SQL: &str = "\
     WHERE d.team_id = $1 AND d.deleted_at IS NULL \
     UNION ALL \
     SELECT a.id, a.short_code, 'adr'::text AS entity_type, a.title, \
-        COALESCE(c.name, '') AS status \
+        a.state AS status \
     FROM adrs a \
-    LEFT JOIN board_columns c ON c.id = a.column_id \
     WHERE a.team_id = $1 AND a.deleted_at IS NULL";
 
 /// One document or ADR in the tree of a team.
@@ -692,8 +691,7 @@ pub struct TreeItem {
     pub entity_type: String,
     #[diesel(sql_type = diesel::sql_types::Text)]
     pub title: String,
-    /// The lifecycle of a document, or the column of an ADR: the board
-    /// shows where the item is; the tree shows where it lives.
+    /// The lifecycle of a document, or the state of an ADR.
     #[diesel(sql_type = diesel::sql_types::Text)]
     pub status: String,
     /// Its folder, when it is placed in a live folder; `None` is the root.

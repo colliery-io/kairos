@@ -7,6 +7,7 @@
 //! escape hatch for recursive-CTE traversals and the search pipeline.
 
 pub mod abac;
+pub mod adrs;
 pub mod agent_mark;
 pub mod api_keys;
 pub mod auth_failures;
@@ -88,7 +89,7 @@ pub use boards::{
     BoardError, CodePrefix, SeveralDeliveryBoards, add_column, add_transition,
     boards_for_team_delete, check_board_delete, check_board_team, create_board, dead_end_columns,
     delivery_boards_for_team_delete, remove_column, remove_transition, rename_column,
-    reorder_columns, teams_with_several_delivery_boards, transition_adr, transition_initiative,
+    reorder_columns, teams_with_several_delivery_boards, transition_initiative,
     transition_strategy, transition_task,
 };
 pub use graph::{

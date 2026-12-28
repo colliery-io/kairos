@@ -546,15 +546,13 @@ fn abac_capability_lifecycle() {
         Some(strategy_board)
     );
 
-    // An ADR not placed on a board has no board context; unknown ids too.
-    let off_board_adr: Uuid = diesel::insert_into(schema::adrs::table)
+    // An ADR of the organization has no board context; unknown ids too.
+    let org_adr: Uuid = diesel::insert_into(schema::adrs::table)
         .values(NewAdr {
             short_code: "A-0001".into(),
             title: "Off board".into(),
             content: "".into(),
             team_id: None,
-            board_id: None,
-            column_id: None,
             decision_maker: None,
             decision_date: None,
             created_by: org_admin,
@@ -564,7 +562,7 @@ fn abac_capability_lifecycle() {
         .get_result(&mut conn)
         .expect("inserting off-board adr");
     assert_eq!(
-        abac::resolve_authorization_board(&mut conn, off_board_adr).expect("resolve"),
+        abac::resolve_authorization_board(&mut conn, org_adr).expect("resolve"),
         None
     );
     assert_eq!(
@@ -579,7 +577,7 @@ fn abac_capability_lifecycle() {
         (ItemType::Document, document_id),
         (ItemType::Initiative, initiative_id),
         (ItemType::Strategy, strategy_id),
-        (ItemType::Adr, off_board_adr),
+        (ItemType::Adr, org_adr),
     ] {
         let creator = item_created_by(&mut conn, id).expect("created_by");
         let board = abac::resolve_authorization_board(&mut conn, id).expect("resolve");
@@ -1057,7 +1055,7 @@ fn archived_items_resolve_the_same_capabilities_as_live_ones() {
 /// membership satisfies `manage_<type>` of the board and
 /// `transition_items`. Not `configure_boards`, not `administer_members`,
 /// not archive (the edit rule for an archive reads grants only), and not on
-/// delivery or ADR boards. The revoke of the member grant removes it.
+/// delivery boards. The revoke of the member grant removes it.
 ///
 /// KAIROS-T-0541 changed this test. Until then ANY grant made a member, and
 /// the test showed `configure_boards` and `administer_members` alone give
@@ -1134,7 +1132,6 @@ fn board_membership_gives_edit_and_move_on_strategy_and_initiative_boards() {
             .expect("inserting board")
     };
     let delivery = new_board(&mut conn, "member-delivery", BoardLevel::Delivery);
-    let adr_board = new_board(&mut conn, "member-adrs", BoardLevel::Adr);
 
     let check = |conn: &mut PgConnection, board, user, required: &str| {
         abac::check_capability(conn, board, user, required).expect("check_capability")
@@ -1366,15 +1363,13 @@ fn board_membership_gives_edit_and_move_on_strategy_and_initiative_boards() {
     ));
     assert!(!check(&mut conn, strategy, member, rules::CONFIGURE_BOARDS));
 
-    // Delivery and ADR boards are unchanged: a grant is not membership
-    // there, and the member grant is not either.
-    for (board, manage) in [
-        (delivery, rules::MANAGE_TASKS),
-        (adr_board, rules::WRITE_DOCS),
-    ] {
+    // A delivery board is unchanged: a grant is not membership there, and the
+    // member grant is not either.
+    {
+        let (board, manage) = (delivery, rules::MANAGE_TASKS);
         for grant in [rules::CONFIGURE_BOARDS, rules::MEMBER] {
             abac::grant_capability(&mut conn, board, member, grant, author)
-                .expect("granting on a delivery or ADR board");
+                .expect("granting on a delivery board");
         }
         assert!(!check(&mut conn, board, member, manage));
         assert!(!check(&mut conn, board, member, rules::TRANSITION_ITEMS));

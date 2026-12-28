@@ -983,7 +983,7 @@ pub async fn create_document(
 }
 
 /// Body of `PATCH /api/documents/{short_code}/owner` (mirror of:
-/// `kairos_client::types::SetDocumentOwnerRequest`).
+/// `kairos_client::types::SetOwnerRequest`).
 #[derive(Debug, Serialize)]
 struct SetDocumentOwnerBody {
     #[serde(flatten)]

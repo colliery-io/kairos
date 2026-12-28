@@ -252,7 +252,7 @@ pub struct DocumentCard {
     pub snippet: Option<String>,
 }
 
-/// An ADR on a board or in a search (KAIROS-T-0602).
+/// An ADR in a search (KAIROS-T-0602).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct AdrCard {
     /// Entity id (UUID).
@@ -266,10 +266,8 @@ pub struct AdrCard {
     pub content: Option<String>,
     /// The owner team (UUID). Null: the organization (KAIROS-A-0094).
     pub team_id: Option<String>,
-    /// ADR board (UUID), if placed on one.
-    pub board_id: Option<String>,
-    /// Current column (UUID), if placed on a board.
-    pub column_id: Option<String>,
+    /// `draft|decided|superseded` (KAIROS-A-0095).
+    pub state: String,
     /// The repositories that the ADR impacts (COLLIERY-T-0269).
     #[serde(default)]
     pub impacts: Vec<Impact>,

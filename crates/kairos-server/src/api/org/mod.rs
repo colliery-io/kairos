@@ -239,18 +239,17 @@ pub fn load_board_by_ref(conn: &mut PgConnection, reference: &str) -> Result<Boa
     // KAIROS-T-0689: the forms of crate::references::BOARD_FORMS.
     let reference = crate::references::text(reference);
     // An id gets the refusal that names the id.
-    if let Ok(board_id) = Uuid::parse_str(reference) {
-        return load_board(conn, board_id);
+    if let Some(board) = crate::references::board(conn, reference)? {
+        return Ok(board);
     }
-    crate::references::board(conn, reference)?.ok_or_else(|| {
-        ApiError::not_found(format!(
-            "No live board has the slug or the id {reference:?}."
-        ))
-        .with_details(json!({ "field": "board" }))
-    })
+    let refusal = crate::api::no_board(conn, reference)?;
+    match Uuid::parse_str(reference) {
+        Ok(board_id) if refusal.details.get("adr_board").is_none() => load_board(conn, board_id),
+        _ => Err(refusal),
+    }
 }
 
-/// How many LIVE workflow items (strategies/initiatives/tasks/ADRs) sit on
+/// How many LIVE workflow items (strategies/initiatives/tasks) sit on
 /// `board_id`. Non-zero blocks team and board deletion (422
 /// `BOARD_NOT_EMPTY`).
 ///
@@ -270,7 +269,7 @@ pub fn load_board_by_ref(conn: &mut PgConnection, reference: &str) -> Result<Boa
 /// there still LIVE work here? (ADR-20 rule 5.) The two counts differ
 /// only in scope, a column versus a whole board.
 pub fn count_live_board_items(conn: &mut PgConnection, board_id: Uuid) -> Result<i64, ApiError> {
-    use kairos_db::schema::{adrs, initiatives, strategies, tasks};
+    use kairos_db::schema::{initiatives, strategies, tasks};
 
     let mut total: i64 = 0;
     total += strategies::table
@@ -288,12 +287,6 @@ pub fn count_live_board_items(conn: &mut PgConnection, board_id: Uuid) -> Result
     total += tasks::table
         .filter(tasks::board_id.eq(board_id))
         .filter(tasks::deleted_at.is_null())
-        .count()
-        .get_result::<i64>(conn)
-        .map_err(ApiError::internal)?;
-    total += adrs::table
-        .filter(adrs::board_id.eq(board_id))
-        .filter(adrs::deleted_at.is_null())
         .count()
         .get_result::<i64>(conn)
         .map_err(ApiError::internal)?;
@@ -322,8 +315,8 @@ pub fn check_team_owns_no_docs(
         "TEAM_OWNS_DOCS",
         format!(
             "The team {team_name:?} owns {count} live document{} or ADR{}: [{}]. Archive each \
-             one, or give a document to a different owner (PATCH \
-             /api/documents/{{code}}/owner). Then delete the team.",
+             one, or give it to a different owner (PATCH /api/documents/{{code}}/owner or \
+             /api/adrs/{{code}}/owner). Then delete the team.",
             if count == 1 { "" } else { "s" },
             if count == 1 { "" } else { "s" },
             named.join(", ")
@@ -343,7 +336,7 @@ pub fn live_board_item_codes(
     board_id: Uuid,
     limit: i64,
 ) -> Result<Vec<String>, ApiError> {
-    use kairos_db::schema::{adrs, initiatives, strategies, tasks};
+    use kairos_db::schema::{initiatives, strategies, tasks};
     let mut codes: Vec<String> = strategies::table
         .filter(strategies::board_id.eq(board_id))
         .filter(strategies::deleted_at.is_null())
@@ -366,15 +359,6 @@ pub fn live_board_item_codes(
             .filter(tasks::deleted_at.is_null())
             .order(tasks::short_code.asc())
             .select(tasks::short_code)
-            .load::<String>(conn)
-            .map_err(ApiError::internal)?,
-    );
-    codes.extend(
-        adrs::table
-            .filter(adrs::board_id.eq(board_id))
-            .filter(adrs::deleted_at.is_null())
-            .order(adrs::short_code.asc())
-            .select(adrs::short_code)
             .load::<String>(conn)
             .map_err(ApiError::internal)?,
     );
@@ -459,19 +443,9 @@ pub fn map_config_error(e: BoardError) -> ApiError {
                 "board": { "id": board_id, "name": board_name, "slug": board_slug },
             }))
         }
-        // COLLIERY-T-3102: a team has at most one ADR board. The same form
-        // as TEAM_HAS_DELIVERY_BOARD.
-        BoardError::TeamHasAdrBoard {
-            team_id,
-            board_id,
-            ref board_name,
-            ref board_slug,
-        } => ApiError::unprocessable("TEAM_HAS_ADR_BOARD", e.to_string()).with_details(json!({
-            "team_id": team_id,
-            "board": { "id": board_id, "name": board_name, "slug": board_slug },
-        })),
-        BoardError::TeamAdrBoardPrefix { ref expected, .. } => ApiError::validation(e.to_string())
-            .with_details(json!({ "field": "code_prefix", "expected": expected })),
+        // KAIROS-A-0095: an ADR has an owner and no board.
+        BoardError::NoAdrBoards => ApiError::validation(e.to_string())
+            .with_details(json!({ "field": "board_level", "allowed": kairos_db::models::enums::BoardLevel::OPEN.iter().map(|l| l.as_str()).collect::<Vec<_>>() })),
         // COLLIERY-T-0241.
         BoardError::LastDeliveryBoard {
             board_id,

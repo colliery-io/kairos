@@ -889,6 +889,7 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                     on_saved
                     terms
                     editing
+                    template=current.with_untracked(|item| editor::template_of(family, item))
                 />
                 // KAIROS-T-0630: the notes are not part of the content.
                 // KAIROS-T-0579: add a note, its anchor, promote it.

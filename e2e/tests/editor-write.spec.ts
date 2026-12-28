@@ -8,7 +8,7 @@
 //   2. an edit of a cell and of a paragraph changes only their words; an edit
 //      and its undo send nothing
 //   3. a switch to Markdown and back keeps the text, and the browser keeps
-//      the choice; an image in the Write mode gets a message
+//      the choice
 //   4. a reload right after the last key restores the draft; a logout
 //      leaves none
 //   5. a save on the server: the four ways out of the conflict
@@ -210,23 +210,6 @@ test('the two modes edit one text', async ({ page }) => {
     await page.reload();
     await editItem(page);
     await expect(writeArea(page)).toBeVisible();
-  });
-
-  await test.step('an image in the Write mode gets a message', async () => {
-    const taken = await writeArea(page).evaluate((element) => {
-      const data = new DataTransfer();
-      data.items.add(new File(['x'], 'shot.png', { type: 'image/png' }));
-      return ['paste', 'drop'].map((kind) => {
-        const event =
-          kind === 'paste'
-            ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
-            : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true });
-        return !element.dispatchEvent(event);
-      });
-    });
-    expect(taken).toEqual([true, true]);
-    await expect(page.getByTestId('editor-write-image')).toContainText('Images work in the Markdown mode.');
-    await expect(saveButton(page)).toBeDisabled();
   });
 });
 

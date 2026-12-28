@@ -20,15 +20,17 @@ export const DETAIL = { WORDS: 'words', CONTENT: 'content', BLOCK: 'block', TOP_
 /**
  * @param stored  `{ text, tree }` of the stored Markdown
  * @param edited  `{ text, tree }` of what the editor wrote
+ * @param snippets  `{ text, tree }` of each Markdown that went in as it is
  * @returns the stored text with the changes, or `null` when they collide
  */
-export function rewrite(stored, edited, detail) {
+export function rewrite(stored, edited, detail, snippets = []) {
   const job = {
     stored: stored.text,
     storedTree: stored.tree,
     edited: edited.text,
     lineEnding: lineEndingOf(stored.text),
     storedNodes: nodesByMeaning(stored.tree),
+    snippetBlocks: snippets.flatMap(({ text, tree }) => tree.children.map((node, at) => ({ text, tree, node, at }))),
     definitions: definitionsOf(stored) + definitionsOf(edited),
     leaving: new Set(),
     patches: new Patches(),
@@ -94,6 +96,11 @@ function ownText(job, node) {
     ];
     return changePrefix(raw, oldPrefix, newPrefix, job.lineEnding);
   }
+  const [snippet] = snippetsOf(job, node);
+  if (snippet) {
+    const raw = snippet.text.slice(startOf(snippet.node), endOf(snippet.node));
+    return changePrefix(raw, '', continuationPrefix(job.edited, startOf(node)), job.lineEnding);
+  }
   if (!CONTAINERS.has(node.type) || !node.children.length) return job.edited.slice(startOf(node), endOf(node));
   let text = '';
   let done = startOf(node);
@@ -102,6 +109,17 @@ function ownText(job, node) {
     done = endOf(child);
   }
   return text + job.edited.slice(done, endOf(node));
+}
+
+const snippetsOf = (job, node) => job.snippetBlocks.filter((block) => meaning(block.node) === meaning(node));
+
+/** The text between two new blocks, when a snippet has the two in that order. */
+function snippetGap(job, left, right) {
+  for (const { text, tree, node, at } of snippetsOf(job, left)) {
+    const next = tree.children[at + 1];
+    if (next && meaning(next) === meaning(right)) return changePrefix(text.slice(endOf(node), startOf(next)), '', '', job.lineEnding);
+  }
+  return null;
 }
 
 // Prefer a node that leaves its place: it is the one that moved.
@@ -172,7 +190,10 @@ function changeChildren(job, was, now) {
 function replaceAllChildren(job, was, now) {
   if (was.type !== 'root') return replaceNode(job, was, now);
   for (const child of was.children) job.leaving.add(child);
-  const text = now.children.map((child) => textOf(job, child, '')).join(job.lineEnding.repeat(2));
+  const text = now.children.reduce((all, child, at) => {
+    const gap = at ? snippetGap(job, now.children[at - 1], child) ?? job.lineEnding.repeat(2) : '';
+    return all + gap + textOf(job, child, '');
+  }, '');
   if (was.children.length) {
     job.patches.replace(startOf(was.children[0]), endOf(was.children.at(-1)), text);
   } else {
@@ -219,10 +240,22 @@ function insertChildren(job, was, now, steps, kept) {
     const text = was.type === 'list'
       ? newItem(job, was, now.children[j], j, prefix)
       : textOf(job, now.children[j], prefix);
-    const gap = gapBetween(job, was, now, j, prefix);
-    if (after) job.patches.insert(endOf(after), gap + text);
+    const isAfterNew = steps.some(([a, b]) =>
+      b === j - 1 && (a === null || meaning(was.children[a]) !== meaning(now.children[b])));
+    const known = after && was.type === 'root' && isAfterNew ? snippetGap(job, now.children[j - 1], now.children[j]) : null;
+    const gap = known ?? gapBetween(job, was, now, j, prefix);
+    if (after) job.patches.insert(endOf(after), gap + text + gapBeforeOld(job, was, after, steps, j));
     else job.patches.insert(startOf(near), text + gap);
   }
+}
+
+// A list or a table can stand on the line after a paragraph. After another
+// block it needs a blank line, or it becomes a part of that block.
+function gapBeforeOld(job, was, after, steps, j) {
+  const isLast = steps.findIndex(([, b]) => b === j) + 1;
+  const next = was.siblings[was.siblings.indexOf(after) + 1];
+  if (was.type !== 'root' || !next || steps[isLast]?.[0] === null) return '';
+  return /\n[ \t]*\r?\n/.test(job.stored.slice(endOf(after), startOf(next))) ? '' : job.lineEnding;
 }
 
 // A new item gets the marker of its list, and the same spaces after it.

@@ -82,4 +82,6 @@ web-sys = { workspace = true, features = [
     "File",
     "FileList",
     "Blob",
+    # The editor cancels the search of "@" (KAIROS-T-0905)
+    "AbortSignal",
 ] }

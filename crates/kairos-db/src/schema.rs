@@ -44,6 +44,7 @@ diesel::table! {
         deleted_at -> Nullable<Timestamptz>,
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
+        team_id -> Nullable<Uuid>,
     }
 }
 
@@ -245,7 +246,7 @@ diesel::table! {
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
         lifecycle -> Text,
-        board_id -> Uuid,
+        team_id -> Nullable<Uuid>,
     }
 }
 
@@ -862,6 +863,7 @@ diesel::table! {
 
 diesel::joinable!(adrs -> board_columns (column_id));
 diesel::joinable!(adrs -> boards (board_id));
+diesel::joinable!(adrs -> teams (team_id));
 diesel::joinable!(board_columns -> boards (board_id));
 diesel::joinable!(board_member_capabilities -> boards (board_id));
 diesel::joinable!(board_transitions -> boards (board_id));
@@ -869,7 +871,7 @@ diesel::joinable!(boards -> teams (team_id));
 diesel::joinable!(notice_mutes -> api_keys (api_key_id));
 diesel::joinable!(notices -> api_keys (agent_key_id));
 diesel::joinable!(notices -> teams (to_team_id));
-diesel::joinable!(documents -> boards (board_id));
+diesel::joinable!(documents -> teams (team_id));
 diesel::joinable!(documents -> templates (template_id));
 diesel::joinable!(forge_connections -> repositories (repository_id));
 diesel::joinable!(forge_issue_intake -> repositories (repository_id));

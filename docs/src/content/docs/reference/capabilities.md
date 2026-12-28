@@ -21,8 +21,6 @@ else is refused at grant time.
 | `manage_strategies` | Create, edit and delete strategies on the board |
 | `manage_initiatives` | Create, edit and delete initiatives on the board |
 | `manage_tasks` | Create, edit and archive tasks on the board |
-| `manage_documents` | Create, edit and delete documents that have the board as their owner |
-| `manage_adrs` | Create, edit and delete ADRs on the board |
 | `transition_items` | Move items between the board's columns, and between the Planned and Support lanes; cancel a task |
 | `configure_boards` | Add, rename, reorder and remove columns and transitions |
 | `administer_members` | Add and remove board members, and grant and revoke their capabilities |
@@ -40,17 +38,22 @@ A `manage_<type>` capability gates the create of an item on the board. For an
 edit or a delete, the capability is one of three ways in: see
 [The edit rule](#the-edit-rule).
 
+No grant on a board gives a right on a document or an ADR (KAIROS-A-0094). The
+right comes from the owner: see
+[The owner of a document or an ADR](#the-owner-of-a-document-or-an-adr). Kairos
+refuses a grant of `write_docs`, and of the old names `manage_documents` and
+`manage_adrs`. The refusal says to add the person to the team.
+
 ### The capabilities of each board level
 
-A board holds one item type and documents. Thus not each capability applies
-on each board. These capabilities apply:
+A board holds one item type. Thus not each capability applies on each board. These capabilities apply:
 
 | Board level | Capabilities that apply |
 |---|---|
-| `strategy` | `manage_strategies`, `manage_documents`, `transition_items`, `configure_boards`, `administer_members`, `member`, `approve_proposals` |
-| `initiative` | `manage_initiatives`, `manage_documents`, `transition_items`, `configure_boards`, `administer_members`, `member`, `approve_proposals` |
-| `delivery` | `manage_tasks`, `manage_documents`, `transition_items`, `configure_boards`, `administer_members`, `pages`, `purge`, `approve_proposals` |
-| `adr` | `manage_adrs`, `manage_documents`, `transition_items`, `configure_boards`, `administer_members`, `approve_proposals` |
+| `strategy` | `manage_strategies`, `transition_items`, `configure_boards`, `administer_members`, `member`, `approve_proposals` |
+| `initiative` | `manage_initiatives`, `transition_items`, `configure_boards`, `administer_members`, `member`, `approve_proposals` |
+| `delivery` | `manage_tasks`, `transition_items`, `configure_boards`, `administer_members`, `pages`, `purge`, `approve_proposals` |
+| `adr` | `transition_items`, `configure_boards`, `administer_members`, `approve_proposals` |
 
 The grants page of a person uses this table (see below). A change on that page
 can grant only a capability of the table.
@@ -114,11 +117,11 @@ are the only patterns a grant may carry.
 | Grant | Satisfies |
 |---|---|
 | `*` | Every capability |
-| `manage_*` | `manage_strategies`, `manage_initiatives`, `manage_tasks`, `manage_documents`, `manage_adrs` |
+| `manage_*` | `manage_strategies`, `manage_initiatives`, `manage_tasks` |
 | `configure_*` | `configure_boards` (its only member today) |
 | `transition_*` | `transition_items` |
 
-Each glob is a genuine family: `manage_*` gives the five work-item capabilities
+Each glob is a genuine family: `manage_*` gives the three work-item capabilities
 and nothing else.
 
 That is worth stating because it was once not true. Board administration used to
@@ -139,9 +142,9 @@ are unaffected.
 `*` matches any sequence of characters, including an empty one. Every other
 character matches itself. Matching is **case-sensitive**.
 
-The API accepts only the sixteen values in the two tables above as a stored
-grant; anything else — including a pattern such as `manage_*s` — is refused at
-grant time with `VALIDATION`. The matcher itself is general, and the rules
+The API accepts only the fourteen values in the two tables above as a stored
+grant. It refuses each other value with `VALIDATION`, and also a pattern such as
+`manage_*s`. The matcher itself is general, and the rules
 below describe it, because it is the matcher that decides authorisation and it
 is mirrored in SQL as well as in Rust.
 
@@ -173,16 +176,15 @@ check rather than by a stored row:
 - **An organization admin passes every check**, on every board, with zero
   grants.
 - **Team membership implies a set**, on that team's own board only:
-  `manage_tasks`, `manage_documents`, `transition_items`. The shape of the set
-  is what matters — a team member can do the daily work of their own delivery
-  board without anyone granting it, and cannot configure that board or touch
-  another team's. Configuration (`configure_*`) and membership
+  `manage_tasks`, `transition_items`. The shape of the set
+  is what matters. A team member can do the daily work of their own delivery
+  board with no grant. The member cannot configure that board or touch the board
+  of a different team. Configuration (`configure_*`) and membership
   (`administer_members`) are deliberately excluded.
-- **On the ADR board of a team, the set also has `manage_adrs`.** A member of
-  the team can create, edit and delete ADRs on that board with no grant. A
-  member of a different team cannot. The ADR board of the organization has no
-  team, so `manage_adrs` on it needs a grant. The MCP tools `whoami` and
-  `my_boards` show the capabilities that each team board gives.
+- **Team membership also gives the right to write the documents and the ADRs
+  of the team** (KAIROS-A-0094). This right is not on a board: see
+  [The owner of a document or an ADR](#the-owner-of-a-document-or-an-adr). The
+  MCP tool `whoami` states it.
 - **On a strategy or initiative board, the set also has `manage_strategies` or
   `manage_initiatives`.** Each such board has a team. A member of that team can
   edit and move the items of the board with no grant. A person with the
@@ -269,7 +271,7 @@ Thus a scope never gives a right to the key. It only takes rights away.
 ### The names of a scope
 
 A scope can name each capability of [the grantable vocabulary](#the-grantable-vocabulary),
-`manage_structure` and `file_backlog`. Kairos refuses each other name, and a
+`write_docs`, `manage_structure` and `file_backlog`. Kairos refuses each other name, and a
 glob such as `*`. The refusal is `VALIDATION`, with `details.field` =
 `scope.capabilities` and `details.value` = the name.
 
@@ -280,6 +282,15 @@ glob such as `*`. The refusal is `VALIDATION`, with `details.field` =
 | A list of capabilities | Only the actions of these capabilities |
 | A list of boards | Only the actions on these boards. An action with no board is refused |
 
+`write_docs` lets the key write documents, ADRs, team pages and announcements.
+It takes the place of `manage_documents` and `manage_adrs` (KAIROS-T-0893). The
+upgrade gives `write_docs` to each key that had one of the two names. Kairos
+refuses the two names in a new scope, and the refusal names `write_docs`.
+
+A document has no board. A list of boards applies to the documents of a team
+through the delivery board of that team. An ADR uses its own board. A key with a
+list of boards cannot write a document of the organization.
+
 A scope does not limit a read. Each member of the organization can read each item.
 
 ### Which capability an action needs
@@ -287,12 +298,13 @@ A scope does not limit a read. Each member of the organization can read each ite
 | Action | The scope needs |
 |---|---|
 | An action of a board capability | That capability, for example `manage_tasks` or `purge` |
-| An edit, an archive or a restore of an item | `manage_<type>` of the item. The creator and the claim of a task count only through it |
+| An edit, an archive or a restore of a strategy, an initiative or a task | `manage_<type>` of the item. The creator and the claim of a task count only through it |
+| Each write of a document or an ADR, but a move of an ADR | `write_docs` |
 | A request to another team | `file_backlog` |
 | A change of teams, boards and the grants of `manage_structure` | `manage_structure` |
 | The work of the organization admin role: accounts, keys, SCIM tokens, templates, metadata definitions, delivery streams, forge connections | `manage_structure` |
 | A claim, a hand-off or a release of the owner of an item | `member` |
-| A write to a team page or an announcement | `manage_documents` |
+| A write to a team page or an announcement | `write_docs` |
 
 The organization admin role passes each check only inside the scope. For
 example, the default key of an admin can make a task on each board. It cannot
@@ -334,17 +346,15 @@ Authorisation needs a board, and not every item carries one directly.
 | Item | Board |
 |---|---|
 | Strategy, initiative, task | Its own `board_id` |
-| ADR on a board | Its own `board_id` |
+| ADR on a board | Its own `board_id`, for a move between columns only |
 | ADR not on a board | None |
-| Document | Its owner board. Each document has an owner board. |
+| Document | None. A document has an owner and no board |
 
 **When no board resolves, the org-admin-only policy applies.** That is the
-fallback for an off-board ADR and for tenant-wide configuration. For an edit,
-the creator of the item also passes: see [The edit rule](#the-edit-rule).
+fallback for a move of an off-board ADR and for tenant-wide configuration.
 
-A `supports` edge gives a document no board. Up to and including 0.4.0, a
-document could have no owner board. Then it took the board of its earliest
-`supports` parent.
+For a write of a document or an ADR, the server reads the owner and not a
+board. See [The owner of a document or an ADR](#the-owner-of-a-document-or-an-adr).
 
 An `impacts` link is not part of this table. It gives no board and no right.
 See [Who can write an `impacts` link](#who-can-write-an-impacts-link).
@@ -361,8 +371,9 @@ A principal is a person or a service account. A principal can edit an item
 when one of these conditions is true:
 
 1. The principal created the item.
-2. The principal holds the `manage_<type>` capability on the authorization
-   board of the item.
+2. For a strategy, an initiative or a task: the principal holds the
+   `manage_<type>` capability on the authorization board of the item. For a
+   document or an ADR: the principal is a member of the owner team.
 3. The principal is an organization admin.
 4. The item is a task, and the principal has its [claim](../glossary/#claim)
    (KAIROS-T-0532). A claim through an agent key counts. This condition does
@@ -388,8 +399,8 @@ different board, its creator can continue to edit it.
 | Archive | `DELETE /api/{type}/{short_code}` | `delete_item` |
 | Restore | `POST /api/{type}/{short_code}/restore` | `restore_item` |
 
-For an archive and a restore, condition 2 needs a grant. Membership of a
-strategy or initiative board is not sufficient. See
+For an archive and a restore of a strategy or an initiative, condition 2 needs
+a grant. Membership of the board is not sufficient. See
 [Computed capabilities](#computed-capabilities).
 
 ### An archive applies the rule to each descendant
@@ -434,7 +445,7 @@ creator of the item gets no right there:
 | Move between columns | `POST /api/{type}/{short_code}/transition` | `transition_item` | `transition_items` on the board |
 | Change the lane | `POST /api/tasks/{short_code}/work-class` | — | `transition_items` on the board |
 | Move to a different board | `POST /api/tasks/{short_code}/move` | `move_item` | `manage_tasks` on the two boards |
-| Change the owner board of a document | `PATCH /api/documents/{short_code}/board` | `move_item` | `manage_documents` on the two boards |
+| Change the owner of a document | `PATCH /api/documents/{short_code}/owner` | `move_item` | None on a board: see [Who can change the owner](#who-can-change-the-owner) |
 | Cancel a task | `POST /api/tasks/{short_code}/cancel` | `cancel_item` | `transition_items` on the board |
 | Delete an archived task for good | `POST /api/tasks/{short_code}/purge` | `purge_task` | `purge` on the board |
 | Archive the tasks of the done columns | `POST /api/boards/{id}/archive-completed` | `archive_completed` | `manage_tasks` on the board |
@@ -449,7 +460,7 @@ repository or the tenant configuration.
 
 Creation does not change who can create. The create of an item needs
 `manage_<type>` on the target board, or `file_backlog` for a request. The
-create of a document needs `manage_documents` on its owner: see
+create of a document or an ADR needs the right of its owner: see
 [The create of a document](#the-create-of-a-document).
 
 ## Who can write relationships
@@ -462,7 +473,7 @@ create of a `blocks` edge needs the target: see
 
 | Relationship | Who can write it |
 |---|---|
-| `parent`, `supports`, `informs`, `supersedes`, `amends` | A principal who can edit the source **or** the target: its creator, **or** a holder of `manage_<type>` on its authorization board, **or** an organization admin |
+| `parent`, `supports`, `informs`, `supersedes`, `amends` | A principal who can edit the source **or** the target: its creator, **or** a holder of `manage_<type>` on its authorization board (for a document or an ADR, a member of the owner team), **or** an organization admin |
 | Create `blocks` | A principal who can edit the target, the blocked item. With the source only, the call makes a proposal |
 | Remove `blocks` | A principal who can edit the source **or** the target |
 
@@ -513,23 +524,21 @@ not agree.
 
 ### The `supports` edge of a document
 
-A `supports` edge does not change which board answers for a document: the
-owner board answers for it. The link rule applies to the create of a
+A `supports` edge does not change the owner of a document. The link rule applies to the create of a
 `supports` edge to a document. The remove of a `supports` edge of a document
 has a narrower rule:
 
 | Write | Who can do it |
 |---|---|
 | Create `supports` to a document | The link rule: a principal who can edit the source **or** the document |
-| Remove a `supports` edge of a document | A principal who can edit the document: its creator, **or** a holder of `manage_documents` on its owner board, **or** an organization admin |
+| Remove a `supports` edge of a document | A principal who can edit the document: its creator, **or** a member of its owner team, **or** an organization admin |
 
 A principal who can edit only the source gets `FORBIDDEN` for the remove. The
-refusal names `manage_documents`. So a principal who cannot edit the document
+refusal names `write_docs`. So a principal who cannot edit the document
 can add a parent to it, and cannot remove that parent.
 
 Each `supports` edge of a document can go, the last one too. The document
-keeps its owner board. In 0.4.0 and before, a document could have no owner
-board. Then the server kept its last `supports` edge.
+keeps its owner.
 
 ### The decision of an edge proposal
 
@@ -540,8 +549,9 @@ proposal (KAIROS-T-0659). These callers can decide:
 - a holder of `approve_proposals` on the board of the target;
 - an organization admin.
 
-The board of a document is its owner board. An ADR off a board has no
-board. For that end, only an organization admin decides.
+The board of a document is the delivery board of its owner team. A document of
+the organization and an ADR off a board have no board. For that end, only an
+organization admin decides.
 
 The type of the caller does not change the rule. The agent key of a holder
 can decide. A service account that holds the grant can decide: use it to
@@ -568,81 +578,94 @@ Before KAIROS-T-0659, a person other than the proposer decided, and not
 with an agent key (403 `PERSON_DECIDES`). The caller also had to be able to
 edit one end.
 
-## The owner of a document
+## The owner of a document or an ADR
 
-A board owns a document. A repository does not own a document. A document has
-two different links:
+A team or the organization owns a document or an ADR (KAIROS-A-0094). Each one
+has one owner. A document has no board, and a repository does not own a
+document. A document has two different links:
 
 | Link | What it says |
 |---|---|
-| Document to board | The owner. The board gives the right to edit the document. |
+| Document to team, or to the organization | The owner. The owner gives the right to write the document. |
 | Document to repository, with the relationship `impacts` | What the document is about. The link gives no right. |
 
-Each document has an owner board. The code of the document has the prefix of
-that board: see [Short codes](../short-codes/).
+The team of the board owns an ADR. An ADR on a board with no team, and an ADR
+on no board, belong to the organization.
 
-A document is not a card of its owner board. It has no column
-and no transition. The board view and `board_items` do not show it.
+### Who can write a document or an ADR
 
-### Which boards can own a document
+| Owner | Who can create, edit, archive and restore |
+|---|---|
+| A team | A member of the team, **or** an organization admin |
+| The organization | An organization admin |
 
-Each live board can own a document. The level of the board can be `strategy`,
-`initiative`, `delivery` or `adr`.
+The creator of a document or an ADR can also edit, archive and restore it. Each
+member of the organization can read each document and each ADR.
 
-An organization admin can grant `manage_documents` on a board of each level.
-Team membership implies `manage_documents` only on the board of that team.
-A board with no team has no such members, so it needs a grant.
+A move of an ADR between columns does not use this rule. It needs
+`transition_items` on the ADR board.
 
-The server refuses to delete a board that owns a live document. The refusal
-is `BOARD_OWNS_DOCUMENTS`, with status 422. Name a different board for each
-document, or archive it. The delete of a team has the same rule for each
-delivery board of the team.
+A refusal is `FORBIDDEN`, with status 403. `details.required_capability` is
+`write_docs`, `details.board_id` is null, `details.team_id` is the owner team,
+and `details.owner` names the owner. To give a person the right, add the person
+to the team.
+
+### The code of a document
+
+The delivery board of the owner team gives the prefix of the code. A document
+of the organization gets the prefix of the organization. A team with no live
+delivery board uses that prefix too. See [Short codes](../short-codes/).
 
 ### The create of a document
 
-The create of a document needs `board`. There is no default board, and a
+The create of a document names one owner. There is no default owner, and a
 parent does not give one.
 
-| The create has | The owner | The caller needs |
+| The create has | The owner | The caller |
 |---|---|---|
-| `board` | The board that the create names | `manage_documents` on that board |
-| `board` and a parent | The board that the create names | `manage_documents` on that board |
-| No `board` | — | The server refuses the create |
+| `team` | That team | A member of the team, or an organization admin |
+| `organization: true` | The organization | An organization admin |
+| No owner, or the two fields | — | The refusal is `VALIDATION`, with status 422 |
+| `board` | — | The refusal is `VALIDATION`, with status 422. It says to send `team` |
 
-An organization admin passes each check. With `board` and a parent, the
-caller creates the document. So the link rule lets the caller link it to the
-parent. The caller needs no capability on the board of the parent.
-
-A create with no `board`, or with a null or empty `board`, gets `VALIDATION`,
-with status 422. The refusal names `board` in `details.field`, on REST and
-on MCP.
+With a parent, the caller creates the document. So the link rule lets the
+caller link it to the parent. The caller needs no right on the parent.
 
 ### Who can change the owner
 
-The change of the owner board is a move and not an edit. The rule is that of
-the move of a task.
+The change of the owner is a move and not an edit. The rule applies to the
+owner now and to the new owner.
 
 | Write | Who can do it |
 |---|---|
-| Change the owner board | A holder of `manage_documents` on the board that owns the document now **and** on the new board, **or** an organization admin |
+| Give a document of a team to a different team | A member of the two teams, **or** an organization admin |
+| Give a document to the organization, or take one from it | An organization admin |
 
 The creator of the document gets no right to change its owner.
 
-A call that names the board that the document has is a success. The server
+A call that names the owner that the document has is a success. The server
 writes nothing.
+
+An ADR has no change of owner: the team of its board owns it.
 
 ### A document always has an owner
 
-Each document has an owner board, and nobody can remove it. The rule applies
-to each principal, and an organization admin is not an exception.
+Nobody can remove the owner of a document. The rule applies to each principal,
+and an organization admin is not an exception. A change of the owner with no
+owner, or with two owners, gets `VALIDATION`, with status 422.
 
-| Write | What the server does |
-|---|---|
-| Create a document with no `board` | The refusal is `VALIDATION`, with status 422. The refusal names `board`. |
-| Change the owner board with no board, or with a null or empty board | The refusal is `VALIDATION`, with status 422. The refusal names `board` (`to_board` for the MCP tool `move_item`). |
-| Remove the last `supports` edge | The server removes the edge. The owner board does not change. |
+The server refuses to delete a team that owns a live document or a live ADR. The
+refusal is `TEAM_OWNS_DOCS`, with status 422, and it names them. Give each
+document to a different owner, or archive it. Then delete the team.
 
-To give a document to a different team, change its owner board.
+The server refuses the restore of an archived document when its owner team is
+deleted. The refusal is `RESTORE_BLOCKED`.
+
+### The dictionary
+
+The organization owns the [dictionary](../glossary/#dictionary), and it has one.
+The server refuses a dictionary of a team with `DICTIONARY_OF_TEAM`. It refuses
+a second one with `DICTIONARY_EXISTS`.
 
 ### Who can write an `impacts` link
 

@@ -78,11 +78,10 @@ fn require_team(conn: &mut PgConnection, team_id: Uuid) -> Result<(), ApiError> 
 }
 
 /// KAIROS-T-0536: a team page and an announcement are documents of the
-/// team. The scope of an agent key must have `manage_documents` for a
-/// write. A team is not a board, so a scope with a list of boards refuses
+/// team. The scope of an agent key must have `write_docs` for a write. A team is not a board, so a scope with a list of boards refuses
 /// it.
 fn require_page_scope() -> Result<(), ApiError> {
-    match ApiError::outside_key_scope(kairos_core::abac::MANAGE_DOCUMENTS, None) {
+    match ApiError::outside_key_scope(kairos_core::abac::WRITE_DOCS, None) {
         Some(refusal) => Err(refusal),
         None => Ok(()),
     }

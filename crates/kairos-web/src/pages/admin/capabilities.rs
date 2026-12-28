@@ -10,9 +10,11 @@
 //!   board); when on, nothing else needs choosing and the groups collapse
 //!   to a note.
 //! - **Content** — a family switch for `manage_*` plus per-type switches
-//!   (`manage_strategies` … `manage_adrs`). Globs match by prefix
+//!   (`manage_strategies` … `manage_tasks`). Globs match by prefix
 //!   (SQL `LIKE`), so `manage_*` also covers `administer_members`; the family
-//!   switch says so and the Administration group shows "covered".
+//!   switch says so and the Administration group shows "covered". No
+//!   capability writes documents and ADRs: the owner team does
+//!   (KAIROS-A-0094).
 //! - **Workflow** — `transition_items` (the only member of `transition_*`
 //!   today; the editor emits the concrete capability, and normalizes a
 //!   stored `transition_*` grant to it on load).
@@ -43,8 +45,6 @@ const SINGLES: &[&str] = &[
     "manage_strategies",
     "manage_initiatives",
     "manage_tasks",
-    "manage_documents",
-    "manage_adrs",
     "transition_items",
     "configure_boards",
     "administer_members",
@@ -118,8 +118,6 @@ pub struct EditorState {
     pub manage_strategies: RwSignal<bool>,
     pub manage_initiatives: RwSignal<bool>,
     pub manage_tasks: RwSignal<bool>,
-    pub manage_documents: RwSignal<bool>,
-    pub manage_adrs: RwSignal<bool>,
     pub transition_items: RwSignal<bool>,
     pub configure_boards: RwSignal<bool>,
     pub administer_members: RwSignal<bool>,
@@ -150,8 +148,6 @@ impl EditorState {
             manage_strategies: single("manage_strategies"),
             manage_initiatives: single("manage_initiatives"),
             manage_tasks: single("manage_tasks"),
-            manage_documents: single("manage_documents"),
-            manage_adrs: single("manage_adrs"),
             transition_items: single("transition_items"),
             configure_boards: single("configure_boards"),
             administer_members: single("administer_members"),
@@ -165,8 +161,6 @@ impl EditorState {
             "manage_strategies" => self.manage_strategies,
             "manage_initiatives" => self.manage_initiatives,
             "manage_tasks" => self.manage_tasks,
-            "manage_documents" => self.manage_documents,
-            "manage_adrs" => self.manage_adrs,
             "transition_items" => self.transition_items,
             "configure_boards" => self.configure_boards,
             "member" => self.member,
@@ -242,8 +236,8 @@ pub fn CapabilityEditor(
                         <Switch checked=state.manage_all label="All manage capabilities"/>
                         <Code>"manage_*"</Code>
                         <Text dimmed=true size="xs">
-                            "prefix glob: every content type, plus board member \
-                             administration (administer_members)"
+                            "Each type of work on this board. The owner team writes the \
+                             documents and the ADRs."
                         </Text>
                     </Group>
                     <Show
@@ -261,10 +255,6 @@ pub fn CapabilityEditor(
                                 label="Initiatives" name="manage_initiatives"/>
                             <CapabilityRow checked=state.manage_tasks
                                 label="Tasks" name="manage_tasks"/>
-                            <CapabilityRow checked=state.manage_documents
-                                label="Documents" name="manage_documents"/>
-                            <CapabilityRow checked=state.manage_adrs
-                                label="ADRs" name="manage_adrs"/>
                         </Stack>
                     </Show>
                     <Divider/>

@@ -516,13 +516,6 @@ async fn mcp_endpoint_against_live_stack() {
         .expect("grant manage_tasks");
     abac::grant_capability(&mut conn, delivery.id, alice, "transition_items", alice)
         .expect("grant transition_items");
-    // KAIROS-T-0178: needed to create an ADR over MCP and prove
-    // `decision_date` persists. An explicit narrow grant, in keeping with the
-    // rest of this fixture — alice stays a plain member with no admin bypass,
-    // which is what makes the ABAC assertions further down mean anything.
-    let adr_board = board_id_of(&mut conn, BoardLevel::Adr);
-    abac::grant_capability(&mut conn, adr_board, alice, "manage_adrs", alice)
-        .expect("grant manage_adrs");
     sql_query("SET search_path TO public")
         .execute(&mut conn)
         .expect("resetting search_path");
@@ -1027,6 +1020,19 @@ async fn mcp_endpoint_against_live_stack() {
         text.contains("- adrs — Architecture Decisions (ADR board of the organization)"),
         "{text}"
     );
+    // KAIROS-T-0178: needed to create an ADR over MCP and prove
+    // `decision_date` persists: the team of the ADR board (KAIROS-A-0094).
+    // alice stays a plain member with no admin bypass, which is what makes
+    // the ABAC assertions further down mean anything.
+    sql_query("SET search_path TO org_acme, public")
+        .execute(&mut conn)
+        .expect("the tenant");
+    common::adr_team(&mut conn, "deciders", &[alice]);
+    sql_query("SET search_path TO public")
+        .execute(&mut conn)
+        .expect("resetting search_path");
+    let text = session.call_ok("my_boards", json!({})).await;
+    assert!(text.contains("(ADR board of the team deciders)"), "{text}");
 
     // --- create_item: initiative (board defaulted), then a child task -------
     let text = session
@@ -2182,21 +2188,21 @@ async fn mcp_endpoint_against_live_stack() {
             &bucket_code,
             &adr_code,
             "manage_initiatives",
-            "manage_adrs",
+            "write_docs",
         ),
         (
             "informs",
             &adr_code,
             &bucket_code,
-            "manage_adrs",
+            "write_docs",
             "manage_initiatives",
         ),
         (
             "supersedes",
             &adr_code,
             &adr_code,
-            "manage_adrs",
-            "manage_adrs",
+            "write_docs",
+            "write_docs",
         ),
     ] {
         let text = bob_session
@@ -2418,7 +2424,8 @@ async fn mcp_endpoint_against_live_stack() {
         "{text}"
     );
     // KAIROS-T-0505: a note becomes a draft ADR or document. alice holds
-    // manage_adrs on the ADR board and manage_tasks on the delivery board.
+    // manage_tasks on the delivery board, and is in the team of the ADR board
+    // and in the team platform.
     let text = session
         .call_ok(
             "promote_note",
@@ -2462,7 +2469,7 @@ async fn mcp_endpoint_against_live_stack() {
     let text = session
         .call_err(
             "promote_note",
-            json!({"short_code": filed, "note_id": "n-1", "kind": "document", "board": "platform-delivery"}),
+            json!({"short_code": filed, "note_id": "n-1", "kind": "document", "team": "platform"}),
         )
         .await;
     assert!(
@@ -2482,7 +2489,7 @@ async fn mcp_endpoint_against_live_stack() {
     let text = session
         .call_ok(
             "promote_note",
-            json!({"short_code": filed, "note_id": "n-2", "kind": "document", "board": "platform-delivery"}),
+            json!({"short_code": filed, "note_id": "n-2", "kind": "document", "team": "platform"}),
         )
         .await;
     let promoted_doc = extract_code(&text, "ACME-D-");
@@ -2568,7 +2575,7 @@ async fn mcp_endpoint_against_live_stack() {
         )
         .await;
     assert!(
-        text.contains("FORBIDDEN") && text.contains("manage_documents"),
+        text.contains("FORBIDDEN") && text.contains("write_docs"),
         "{text}"
     );
     let text = session
@@ -2614,7 +2621,7 @@ async fn mcp_endpoint_against_live_stack() {
         )
         .await;
     assert!(
-        text.contains("FORBIDDEN") && text.contains("manage_adrs"),
+        text.contains("FORBIDDEN") && text.contains("write_docs"),
         "{text}"
     );
     let text = bob_session

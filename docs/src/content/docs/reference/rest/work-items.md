@@ -810,11 +810,13 @@ repository. An unknown repository is a 422 `VALIDATION`.
 
 ### `POST /api/documents`
 
-Create a document. It needs `board`: the board that owns the document
-(COLLIERY-T-3109, see the module docs). The code of the document gets
-the prefix of that board.
+Create a document. It needs one owner (KAIROS-A-0094, see the module
+docs): `team`, or `organization: true`. The code of the document gets the
+prefix of the delivery board of the team. For the organization, it gets
+the prefix of the organization.
 
-The caller needs `manage_documents` on that board. With
+The caller must be a member of the owner team, or an organization admin.
+For the organization, only an admin can. With
 `parent_short_code`, the document also supports that item. With
 `template_id`, the template's content and metadata defaults are stamped
 (KAIROS-A-0003).
@@ -828,10 +830,10 @@ Request body (required): `application/json`, [`CreateDocumentRequest`](../schema
 | Response | Body | Meaning |
 |---|---|---|
 | `201` | [`Document`](../schemas/#document) | Created. With parent_short_code, the supports edge is written |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing manage_documents on the board that the document names |
-| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown board |
-| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request. DICTIONARY_EXISTS: the template is dictionary, and the board strategy owns a live dictionary already (details.existing names it) |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | No board (details.field is board), unknown parent, non-workflow parent, or unknown template. DICTIONARY_NOT_ON_STRATEGY: the template is dictionary, and the board is not the board strategy (KAIROS-A-0079) |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the owner team, or not an organization admin for a document of the organization |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown team |
+| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request. DICTIONARY_EXISTS: the template is dictionary, and the organization has a live dictionary already (details.existing names it) |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | No owner or two owners (details.field is team), a board, unknown parent, non-workflow parent, or unknown template. DICTIONARY_OF_TEAM: the template is dictionary, and the owner is a team |
 
 ### `GET /api/documents/{short_code}`
 
@@ -851,7 +853,7 @@ Get one document by short code (open tenant-wide).
 Soft-delete a document.
 
 The edit rule applies (COLLIERY-T-0228). The caller created the
-document, holds `manage_documents` on the board of the document, or is an organization admin.
+document, is a member of its owner team, or is an organization admin.
 The archive removes no `impacts` link, and the restore needs no
 repair (COLLIERY-T-0269).
 
@@ -862,7 +864,7 @@ repair (COLLIERY-T-0269).
 | Response | Body | Meaning |
 |---|---|---|
 | `200` | [`DeleteResponse`](../schemas/#deleteresponse) | Soft-deleted; notes the cascade |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the item and lacks the capability |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the document, and is not a member of its owner team |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
 
 ### `PATCH /api/documents/{short_code}`
@@ -870,8 +872,7 @@ repair (COLLIERY-T-0269).
 Update document content (KAIROS-A-0004 optimistic concurrency).
 
 The edit rule applies (COLLIERY-T-0228). The caller created the
-document, holds `manage_documents` on the board of the document, or is an organization admin.
-The board of the document is its owner board (COLLIERY-T-0269).
+document, is a member of its owner team, or is an organization admin.
 
 | Parameter | In | Required | Type | Description |
 |---|---|---|---|---|
@@ -882,47 +883,9 @@ Request body (required): `application/json`, [`UpdateContentRequest`](../schemas
 | Response | Body | Meaning |
 |---|---|---|
 | `200` | [`Document`](../schemas/#document) | Updated (new version) |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the item and lacks the capability |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the document, and is not a member of its owner team |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Stale version; details.current carries the current entity |
-
-### `PATCH /api/documents/{short_code}/board`
-
-Change the owner board of a document (COLLIERY-T-0269).
-
-This is a move and not an edit. The caller needs `manage_documents` on
-two boards: the board that owns the document now, and the new board.
-An organization admin needs no capability. The creator of the document
-gets no right to change its owner.
-
-Each document has an owner board (COLLIERY-T-3109), and you cannot
-remove it. The server refuses a null or an empty `board`: 422
-`VALIDATION`, and `details.field` is `board`.
-
-The board that the document has changes nothing: the response is 200,
-and the server writes nothing. Not a content edit: no version bump and
-no history row. The activity log gets one entry with the action
-`update`.
-
-`rename: true` (COLLIERY-T-3101) also gives the document the next code
-of the new board. Kairos retires the old code. The references to the old
-code in the text of the items change one time. The server refuses a
-rename (422 `RENAME_NOT_NEEDED`) when the board does not change. It also
-refuses it when the code has the prefix of the new board.
-
-| Parameter | In | Required | Type | Description |
-|---|---|---|---|---|
-| `short_code` | path | yes | `string` | Document short code |
-
-Request body (required): `application/json`, [`SetDocumentBoardRequest`](../schemas/#setdocumentboardrequest)
-
-| Response | Body | Meaning |
-|---|---|---|
-| `200` | [`Document`](../schemas/#document) | The document, with its owner board |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing manage_documents on the board that owns the document now, or on the new board |
-| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code, or unknown board |
-| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | DICTIONARY_EXISTS: the document is a dictionary, and the board strategy owns a live dictionary already (details.existing names it) |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | VALIDATION: the body has no board, or a null or empty board (details.field is board). RENAME_NOT_NEEDED: a rename with no change of board, or to the prefix of the code. DICTIONARY_NOT_ON_STRATEGY: the document is a dictionary, and the new board is not the board strategy (KAIROS-A-0079) |
 
 ### `PATCH /api/documents/{short_code}/lifecycle`
 
@@ -930,7 +893,7 @@ Set a document's editorial lifecycle (KAIROS-T-0078): a free-transition
 label — draft | review | published | archived.
 
 The edit rule applies (COLLIERY-T-0228). The caller created the
-document, holds `manage_documents` on the board of the document, or is an organization admin.
+document, is a member of its owner team, or is an organization admin.
 The lifecycle is a label and not a column, so this write is an edit and
 not a move. Not a
 content edit: no version bump, no history row; activity-logged and
@@ -945,9 +908,45 @@ Request body (required): `application/json`, [`SetLifecycleRequest`](../schemas/
 | Response | Body | Meaning |
 |---|---|---|
 | `200` | [`Document`](../schemas/#document) | Lifecycle updated |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the item and lacks the capability |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the document, and is not a member of its owner team |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
 | `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Bad lifecycle value |
+
+### `PATCH /api/documents/{short_code}/owner`
+
+Change the owner of a document (KAIROS-A-0094): to a team (`team`), or to
+the organization (`organization: true`). Send exactly one.
+
+This is a move and not an edit. The caller must be a member of the owner
+team now and of the new owner team. An organization admin can make each
+change. Only an admin can give a document to the organization, or take
+one from it. The creator of the document gets no right to change its
+owner.
+
+The owner that the document has changes nothing: the response is 200,
+and the server writes nothing. Not a content edit: no version bump and
+no history row. The activity log gets one entry with the action
+`update`.
+
+`rename: true` (COLLIERY-T-3101) also gives the document the next code
+of the new owner. Kairos retires the old code. The references to the old
+code in the text of the items change one time. The server refuses a
+rename (422 `RENAME_NOT_NEEDED`) when the owner does not change. It also
+refuses it when the code has the prefix of the new owner.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `short_code` | path | yes | `string` | Document short code |
+
+Request body (required): `application/json`, [`SetDocumentOwnerRequest`](../schemas/#setdocumentownerrequest)
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`Document`](../schemas/#document) | The document, with its owner |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the owner team now, or of the new owner team |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code, or unknown team |
+| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | DICTIONARY_EXISTS: the document is a dictionary, and the organization has a live dictionary already (details.existing names it) |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | VALIDATION: no owner, or two owners (details.field is team). RENAME_NOT_NEEDED: a rename with no change of owner, or to the prefix of the code. DICTIONARY_OF_TEAM: the document is a dictionary, and the new owner is a team |
 
 ## adrs
 
@@ -978,8 +977,10 @@ repository. An unknown repository is a 422 `VALIDATION`.
 
 ### `POST /api/adrs`
 
-Create an ADR. On a board: requires `manage_adrs` on that board.
-Off-board (no `board_id`): org-admin-only (A-0006 fallback).
+Create an ADR. Its owner is the team of the board (KAIROS-A-0094). A
+member of that team or an organization admin can create it. On a board
+with no team, and with no `board_id`, the organization owns it. Then only
+an admin can create it.
 
 `parent` (KAIROS-T-0591) is the short code of the item that the ADR
 supports: a strategy, an initiative or a task. The ADR and its
@@ -994,9 +995,9 @@ Request body (required): `application/json`, [`CreateAdrRequest`](../schemas/#cr
 | Response | Body | Meaning |
 |---|---|---|
 | `201` | [`Adr`](../schemas/#adr) | Created |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing capability |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the team of the board, or not an organization admin for an ADR of the organization |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown board/column/parent, a parent that is not a strategy, an initiative or a task, or bad date |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown board/column/parent, a board that is not an ADR board, a parent that is not a strategy, an initiative or a task, or bad date |
 
 ### `GET /api/adrs/{short_code}`
 
@@ -1016,8 +1017,7 @@ Get one ADR by short code (open tenant-wide).
 Soft-delete an ADR.
 
 The edit rule applies (COLLIERY-T-0228). The caller created the
-ADR, holds `manage_adrs` on its board, or is an organization admin.
-An off-board ADR has no board: its creator or an organization admin.
+ADR, is a member of its owner team, or is an organization admin.
 
 | Parameter | In | Required | Type | Description |
 |---|---|---|---|---|
@@ -1026,7 +1026,7 @@ An off-board ADR has no board: its creator or an organization admin.
 | Response | Body | Meaning |
 |---|---|---|
 | `200` | [`DeleteResponse`](../schemas/#deleteresponse) | Soft-deleted; notes the cascade |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the item and lacks the capability |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the ADR, and is not a member of its owner team |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
 
 ### `PATCH /api/adrs/{short_code}`
@@ -1034,8 +1034,7 @@ An off-board ADR has no board: its creator or an organization admin.
 Update ADR content (KAIROS-A-0004 optimistic concurrency).
 
 The edit rule applies (COLLIERY-T-0228). The caller created the
-ADR, holds `manage_adrs` on its board, or is an organization admin.
-An off-board ADR has no board: its creator or an organization admin.
+ADR, is a member of its owner team, or is an organization admin.
 
 | Parameter | In | Required | Type | Description |
 |---|---|---|---|---|
@@ -1046,7 +1045,7 @@ Request body (required): `application/json`, [`UpdateContentRequest`](../schemas
 | Response | Body | Meaning |
 |---|---|---|
 | `200` | [`Adr`](../schemas/#adr) | Updated (new version) |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the item and lacks the capability |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule: the caller did not create the ADR, and is not a member of its owner team |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Stale version; details.current carries the current entity |
 

@@ -1607,8 +1607,8 @@ mod tests {
 // ---------------------------------------------------------------------------
 
 /// `GET /api/org/dictionary` (KAIROS-T-0734, KAIROS-A-0079): the dictionary
-/// of the organization. An organization has one dictionary, on the board
-/// `strategy`; there are no team dictionaries.
+/// of the organization. An organization has one dictionary, and the
+/// organization owns it; there are no team dictionaries.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct OrganizationDictionary {
     /// The short code of the dictionary document; `null` when the

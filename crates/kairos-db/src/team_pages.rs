@@ -666,21 +666,19 @@ pub fn list_announcements(
 // ---------------------------------------------------------------------------
 
 /// The items of a team that are part of its tree: each live document and
-/// ADR whose owner board is a live board of the team. The SQL is shared by
+/// ADR that the team owns (KAIROS-A-0094). The SQL is shared by
 /// [`team_tree_items`] and the check of [`place_item`].
 const TEAM_ITEMS_SQL: &str = "\
     SELECT d.id, d.short_code, 'document'::text AS entity_type, d.title, \
         d.lifecycle::text AS status \
     FROM documents d \
-    JOIN boards b ON b.id = d.board_id AND b.deleted_at IS NULL AND b.team_id = $1 \
-    WHERE d.deleted_at IS NULL \
+    WHERE d.team_id = $1 AND d.deleted_at IS NULL \
     UNION ALL \
     SELECT a.id, a.short_code, 'adr'::text AS entity_type, a.title, \
         COALESCE(c.name, '') AS status \
     FROM adrs a \
-    JOIN boards b ON b.id = a.board_id AND b.deleted_at IS NULL AND b.team_id = $1 \
     LEFT JOIN board_columns c ON c.id = a.column_id \
-    WHERE a.deleted_at IS NULL";
+    WHERE a.team_id = $1 AND a.deleted_at IS NULL";
 
 /// One document or ADR in the tree of a team.
 #[derive(Debug, Clone, PartialEq, Eq, QueryableByName)]

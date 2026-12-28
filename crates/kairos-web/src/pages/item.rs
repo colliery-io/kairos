@@ -10,7 +10,7 @@
 //!   definitions, date inputs, strings; null clears);
 //! - board/column display (name via `GET /api/boards/{id}`, linked to the
 //!   T-0040 board view) and type-specific facts;
-//! - the owner board of a document, and the repositories that a document
+//! - the owner of a document or an ADR, and the repositories that a document
 //!   or an ADR impacts ([`owner`], COLLIERY-T-0269);
 //! - relationships summary (linked; the full explorer is T-0042's
 //!   Graph tab, KAIROS-T-0867) and the history link (T-0044's
@@ -70,6 +70,7 @@ use leptos_router::hooks::use_params_map;
 
 use super::boards;
 use super::copy_link;
+use super::doc_owner;
 use super::editor::ServerCopy;
 use super::mention;
 use super::repositories;
@@ -86,7 +87,7 @@ use external::ExternalRefsPanel;
 use item_owner::OwnerPanel;
 use metadata::MetadataPanel;
 use notes::NotesPanel;
-use owner::{ImpactsPanel, OwnerBoardPanel};
+use owner::{DocOwnerPanel, ImpactsPanel};
 use picker::{Picker, load_on_open, picker_state};
 use rail::{FactList, FactSource, RailSection};
 use state::StatePanel;
@@ -94,7 +95,6 @@ use teams::TeamsPanel;
 use watch::WatchPanel;
 // The dialog of a repository gives a document to a board with the rule of
 // the owner panel (COLLIERY-T-0269).
-pub(crate) use owner::owner_board_targets;
 
 /// The Details | Graph tab targets for a resolved short code — `None`
 /// while the route param is still empty, so no anchor is ever emitted
@@ -366,6 +366,8 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
     let title = Memo::new(move |_| current.with(|item| item.title.clone()));
     let version = Memo::new(move |_| current.with(|item| item.version));
     let board_id = Memo::new(move |_| current.with(|item| item.board_id.clone()));
+    // The owner team of a document or an ADR (KAIROS-A-0094).
+    let team_id = Memo::new(move |_| current.with(|item| item.team_id.clone()));
     let column_id = Memo::new(move |_| current.with(|item| item.column_id.clone()));
     let work_class = Memo::new(move |_| current.with(|item| item.work_class.clone()));
     let complexity = Memo::new(move |_| current.with(|item| item.complexity.clone()));
@@ -533,15 +535,28 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
     // renders it and the Restore affordance's capability mirror needs the
     // board's slug/team — a second fetch would be the same request. It
     // reads again only when the board of the item changes (a board move,
-    // KAIROS-T-0618). `Ok(None)` = the item sits on no board at all (an
-    // off-board ADR), or it is a document that names no owner board
-    // (COLLIERY-T-0269).
+    // KAIROS-T-0618). `Ok(None)` = the item sits on no board: an off-board
+    // ADR, or a document.
     let board = LocalResource::new(move || {
         auth.track_session();
         let id = board_id.get();
         async move {
             match id {
                 Some(id) => api::fetch_board(auth, id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    // The owner team of a document or an ADR, for its name. `Ok(None)` = the
+    // organization.
+    let doc_owner: owner::OwnerRead = LocalResource::new(move || {
+        auth.track_session();
+        let id = team_id
+            .get()
+            .filter(|_| matches!(family, Family::Document | Family::Adr));
+        async move {
+            match id {
+                Some(id) => api::fetch_owner_team(auth, &id).await.map(Some),
                 None => Ok(None),
             }
         }
@@ -581,7 +596,7 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
             });
         }),
     });
-    let can_restore = restore_power(family, board, created_by.clone());
+    let can_restore = restore_power(family, board, team_id.into(), created_by.clone());
     // KAIROS-T-0581, KAIROS-A-0032: the archive takes the rule of the
     // restore (no claim); Archive shows only to a person who passes it,
     // as Cancel does.
@@ -592,13 +607,26 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
     let initiative_back_to = initiative_back_power(family, board, column_id.into(), owner.into());
     // KAIROS-T-0581: the edit rule with the claim, for the editor and the
     // metadata panel. The reason names the board when the page knows it.
-    let may_edit = edit_power(family, board, created_by.clone(), claim.into());
+    let may_edit = edit_power(
+        family,
+        board,
+        team_id.into(),
+        created_by.clone(),
+        claim.into(),
+    );
     let edit = Memo::new(move |_| {
         let slug = match board.get() {
             Some(Ok(Some(board))) => Some(board.slug),
             _ => None,
         };
-        access::edit_access(archived.get(), may_edit.get(), family, slug.as_deref())
+        let of_team = team_id.with(Option::is_some);
+        access::edit_access(
+            archived.get(),
+            may_edit.get(),
+            family,
+            slug.as_deref(),
+            of_team,
+        )
     });
     let edit_read_only = Signal::derive(move || edit.with(access::EditAccess::is_read_only));
     // KAIROS-T-0580: the link rule, for the writes of the Relationships
@@ -639,6 +667,12 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                 repository: repository.get(),
                 work_class: work_class.get(),
                 owner: owner.get(),
+                doc_owner: match doc_owner.get() {
+                    _ if !matches!(family, Family::Document | Family::Adr) => None,
+                    Some(Ok(Some(team))) => Some(team.name),
+                    Some(Ok(None)) => Some(doc_owner::ORGANIZATION_LABEL.to_string()),
+                    _ => None,
+                },
                 complexity: complexity.get(),
                 lifecycle: lifecycle.get(),
             },
@@ -862,24 +896,21 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
             // person can change. A click on a fact opens its section.
             <div class="kairos-rail" data-testid="item-rail">
                 <FactList facts=item_facts/>
-                // COLLIERY-T-0269: the board of a document is its owner,
-                // and not a placement. The document has no column, no
-                // lane and no transition, so it gets a section of its own.
-                {if family == Family::Document {
-                    view! {
-                        <RailSection key="board" title="Owner board">
-                            <OwnerBoardPanel code=code.get_value() board archived on_moved/>
-                        </RailSection>
-                    }.into_any()
-                } else {
-                    view! {
-                        <RailSection key="board" title="Board">
-                            <BoardPanel family code=code.get_value() board column_id work_class
-                                repository complexity edit_read_only created_by=created_by_rail.get_value()
-                                archived on_moved/>
-                        </RailSection>
-                    }.into_any()
-                }}
+                // KAIROS-A-0094: a document has no board. A team or the
+                // organization owns it, and an ADR too.
+                {(family != Family::Document).then(|| view! {
+                    <RailSection key="board" title="Board">
+                        <BoardPanel family code=code.get_value() board column_id work_class
+                            repository complexity edit_read_only created_by=created_by_rail.get_value()
+                            archived on_moved/>
+                    </RailSection>
+                })}
+                {matches!(family, Family::Document | Family::Adr).then(|| view! {
+                    <RailSection key="doc-owner" title="Owner">
+                        <DocOwnerPanel family code=code.get_value() team_id owner=doc_owner
+                            archived on_moved/>
+                    </RailSection>
+                })}
                 // KAIROS-T-0369: the claim of a task, with Hand off and
                 // Release.
                 {(family == Family::Task).then(|| view! {
@@ -900,7 +931,7 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                 </RailSection>
                 {matches!(family, Family::Document | Family::Adr).then(|| view! {
                     <RailSection key="impacts" title="Impacts">
-                        <ImpactsPanel family code=code.get_value() impacts board
+                        <ImpactsPanel family code=code.get_value() impacts team_id
                             created_by=created_by_rail.get_value() archived on_moved/>
                     </RailSection>
                 })}
@@ -947,7 +978,7 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                 </RailSection>
                 // KAIROS-T-0508: the URIs that the item names, with a label.
                 <RailSection key="references" title="References" inline=true>
-                    <ExternalRefsPanel family code=code.get_value() board
+                    <ExternalRefsPanel family code=code.get_value() board team_id
                         created_by=created_by_rail.get_value() archived/>
                 </RailSection>
             </div>
@@ -984,28 +1015,29 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
 /// deployment ends up with someone who can archive and nobody who can
 /// restore). It is one of the three ways in of the edit rule
 /// (COLLIERY-T-0228); the creator of the item needs no capability.
+/// `write_docs` is no capability of a board: the owner of a document or an
+/// ADR gives that right (KAIROS-A-0094, [`access::may_edit`]).
 fn manage_capability(family: Family) -> &'static str {
     match family {
         Family::Strategy => "manage_strategies",
         Family::Initiative => "manage_initiatives",
         Family::Task => "manage_tasks",
-        Family::Document => "manage_documents",
-        Family::Adr => "manage_adrs",
+        Family::Document | Family::Adr => "write_docs",
     }
 }
 
 /// May the signed-in user restore THIS item? A restore is an edit, so the
-/// answer is the edit rule (COLLIERY-T-0228, [`boards::may_edit_item`]):
-/// the user created the item, or holds its `manage_<family>` capability.
+/// answer is the edit rule (COLLIERY-T-0228, [`access::may_edit`]): the user
+/// created the item, or has the right of its board or of its owner.
 /// The shared whoami mirror (KAIROS-T-0072), read against the item's own
 /// board once it has loaded.
 /// `false` until whoami and the board read have both resolved; an
 /// off-board item (`Ok(None)`) or an unreadable board falls back to the
-/// board-less mirror, because the server resolves such an item's
-/// authorization board through its parent and the client cannot.
+/// board-less mirror.
 fn restore_power(
     family: Family,
     board: LocalResource<Result<Option<api::BoardInfo>, ApiError>>,
+    team_id: Signal<Option<String>>,
     created_by: String,
 ) -> Memo<bool> {
     let whoami = use_context::<LocalResource<Result<crate::api::Whoami, ApiError>>>();
@@ -1017,26 +1049,21 @@ fn restore_power(
         else {
             return false;
         };
-        let required = manage_capability(family);
-        created_by.with_value(|created_by| match board.get() {
-            None => false,
-            Some(Ok(Some(board))) => boards::may_edit_item(
-                &me,
-                created_by,
-                Some(&board.slug),
-                board.team_id.as_deref(),
-                required,
-            ),
-            Some(Ok(None)) | Some(Err(_)) => {
-                boards::may_edit_item(&me, created_by, None, None, required)
-            }
+        let Some(board) = board.get() else {
+            return false;
+        };
+        let board = board.ok().flatten();
+        created_by.with_value(|created_by| {
+            team_id.with(|team| {
+                access::may_edit(&me, family, created_by, board.as_ref(), team.as_deref())
+            })
         })
     })
 }
 
 /// May the signed-in user EDIT this item (KAIROS-T-0581)? The edit rule
-/// of the server with its four facts: [`boards::may_edit_item`] (the
-/// creator, `manage_<family>`, an org admin), the `manage_<family>` that
+/// of the server with its four facts: [`access::may_edit`] (the creator, the
+/// right of the board or of the owner, an org admin), the `manage_<family>` that
 /// membership of the board implies ([`access::membership_implies`],
 /// KAIROS-T-0410: an edit, not an archive), or the claim of the task
 /// ([`access::holds_claim`], KAIROS-A-0032). `None` until whoami and the
@@ -1045,6 +1072,7 @@ fn restore_power(
 fn edit_power(
     family: Family,
     board: LocalResource<Result<Option<api::BoardInfo>, ApiError>>,
+    team_id: Signal<Option<String>>,
     created_by: String,
     claim: Signal<Option<api::Claim>>,
 ) -> Memo<Option<bool>> {
@@ -1054,19 +1082,16 @@ fn edit_power(
         let me = whoami
             .and_then(|resource| resource.get())
             .and_then(Result::ok)?;
-        let required = manage_capability(family);
-        let by_rule = created_by.with_value(|created_by| match board.get()? {
-            Ok(Some(board)) => Some(
-                boards::may_edit_item(
-                    &me,
-                    created_by,
-                    Some(&board.slug),
-                    board.team_id.as_deref(),
-                    required,
-                ) || access::membership_implies(&me, &board.slug, required),
-            ),
-            Ok(None) | Err(_) => Some(boards::may_edit_item(&me, created_by, None, None, required)),
-        })?;
+        let board = board.get()?.ok().flatten();
+        let implied = board.as_ref().is_some_and(|board| {
+            access::membership_implies(&me, &board.slug, manage_capability(family))
+        });
+        let by_rule = implied
+            || created_by.with_value(|created_by| {
+                team_id.with(|team| {
+                    access::may_edit(&me, family, created_by, board.as_ref(), team.as_deref())
+                })
+            });
         Some(by_rule || claim.with(|claim| access::holds_claim(&me, claim.as_ref())))
     })
 }
@@ -1459,8 +1484,7 @@ fn lifecycle_color(state: &str) -> &'static str {
 
 /// The lifecycle control (KAIROS-T-0078, documents only): a
 /// free-transition select + Set button — an editorial label, never a
-/// transition engine. Gating is server-side (`manage_documents` on the
-/// authorization board); a 403 surfaces in the error slot.
+/// transition engine. Gating is server-side (the edit rule); a 403 surfaces in the error slot.
 #[component]
 fn LifecyclePanel(
     #[prop(into)] code: String,
@@ -1631,7 +1655,7 @@ fn TypeFacts(item: ItemDetail) -> impl IntoView {
 
 /// Board/column display: ADRs may not sit on a board; the rest always
 /// do. A document never sits on a board, and this panel is not for it
-/// (COLLIERY-T-0269, [`OwnerBoardPanel`]). Board and column ids resolve to names via
+/// (COLLIERY-T-0269, [`DocOwnerPanel`]). Board and column ids resolve to names via
 /// `GET /api/boards/{id}`, linked to the T-0040 board view. On-board
 /// items also get the move control here (KAIROS-T-0075) — the
 /// keyboard-accessible transition path since cards are drag-only.
@@ -1677,8 +1701,7 @@ fn BoardPanel(
                 None => view! { <Loading label="Loading board…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
                 Some(Ok(None)) => {
-                    // A document does not come here: it has the panel of
-                    // its owner board (COLLIERY-T-0269).
+                    // A document does not come here: it has no board.
                     let message = "Off-board — no column, no transitions (org-admin writes only).";
                     view! { <Text size="sm" dimmed=true>{message}</Text> }.into_any()
                 }
@@ -3289,8 +3312,8 @@ mod tests {
         assert_eq!(manage_capability(Family::Strategy), "manage_strategies");
         assert_eq!(manage_capability(Family::Initiative), "manage_initiatives");
         assert_eq!(manage_capability(Family::Task), "manage_tasks");
-        assert_eq!(manage_capability(Family::Document), "manage_documents");
-        assert_eq!(manage_capability(Family::Adr), "manage_adrs");
+        assert_eq!(manage_capability(Family::Document), "write_docs");
+        assert_eq!(manage_capability(Family::Adr), "write_docs");
     }
 
     /// The summary reads from THIS item's side: an outgoing parent edge

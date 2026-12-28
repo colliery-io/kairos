@@ -1,42 +1,39 @@
 //! `/api/documents` (KAIROS-S-0005) — see [`super`] for the shared T-0018
 //! handler pattern. Documents do not live on boards and have no transition
-//! route. A document has an OWNER, which is a board (COLLIERY-T-0269). Each
-//! document has one (COLLIERY-T-3109), and its code has the prefix of that
-//! board (COLLIERY-T-3099).
+//! route. A document has one OWNER: a team, or the organization
+//! (KAIROS-A-0094, KAIROS-T-0893).
 //!
-//! # The owner contract (COLLIERY-T-0269, COLLIERY-T-3109)
+//! # The owner contract
 //!
-//! `POST /api/documents` needs `board`. With no board the request is
-//! refused: 422 `VALIDATION`, and `details.field` is `board`. There is no
-//! default board: Dylan decided on 2026-10-03 that the caller names it.
-//! Until COLLIERY-T-3109 a `parent_short_code` alone was sufficient, and the
-//! document then took the board of the parent as its owner and the prefix
-//! of the tenant for its code.
+//! `POST /api/documents` names the owner: `team` (slug or UUID), or
+//! `organization: true`. None, or the two, is a 422 `VALIDATION`, and
+//! `details.field` is `team`. There is no default owner: the caller names
+//! it. A `board` is an unknown field, and the refusal names `team`
+//! ([`crate::body::shape_error`]).
 //!
-//! - `board` names a live board of each level. The document names that
-//!   board as its owner, and `manage_documents` is checked against it. The
-//!   document is not a card of the board: it has no column.
+//! - The owner gives the right to write the document
+//!   ([`require_docs_write`]) and the prefix of its code
+//!   ([`items::code_prefix_of_owner`]).
 //! - `parent_short_code` (optional) names a live strategy, initiative, or
 //!   task: the `supports` edge (parent = source, document = target, S-0004
 //!   orientation) is written by the T-0013 graph service, with the link
 //!   rule (COLLIERY-T-0228). An unknown parent, or a non-workflow parent,
 //!   is 422 `VALIDATION`. The parent gives no authority over the document.
 //!
-//! That is the CREATE gate, and COLLIERY-T-0228 did not change it. Each
-//! later write to the document (content, lifecycle, archive, an `impacts`
-//! link) takes the edit rule ([`super::require_item_edit`]): its creator,
-//! or `manage_documents` on the authorization board, or an org admin.
+//! That is the CREATE gate. Each later write to the document (content,
+//! lifecycle, archive, an `impacts` link) takes the edit rule
+//! ([`super::require_item_edit`]): its creator, a member of the owner team,
+//! or an org admin.
 //!
-//! The CHANGE OF THE OWNER is not an edit ([`change_board`]). As the move
-//! of a task, it needs the capability on the two boards, and the creator
-//! of the document gets no right to it.
+//! The CHANGE OF THE OWNER is not an edit ([`change_owner`]). As the move
+//! of a task, it needs the right on the two sides, and the creator of the
+//! document gets no right to it.
 //!
 //! COLLIERY-T-0227: create + link run in ONE transaction
 //! ([`super::atomically`]). They were two, on the reasoning that the parent
 //! pre-checks made a link failure after the create unreachable. The checks
 //! cannot see a parent that is archived after them, nor a database error,
-//! and either one left a document with no parent: no board authorizes it,
-//! so only an org admin could remove it.
+//! and either one left a document without the edge that the caller asked for.
 
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
@@ -46,17 +43,17 @@ use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use kairos_client::types as dto;
 use kairos_core::short_code::ItemType;
-use kairos_db::models::boards::Board;
 use kairos_db::models::enums::{DocumentLifecycle, RelationshipType};
 use kairos_db::models::items::Document;
-use kairos_db::{graph, items, repositories};
+use kairos_db::models::teams::Team;
+use kairos_db::{abac, graph, items, repositories};
 use serde_json::json;
 use uuid::Uuid;
 
 use super::convert::{IntoDto, attach_impact, attach_impacts};
 use super::{
     Liveness, atomically, clamp_pagination, map_graph_error, map_item_error, parse_enum,
-    parse_opt_uuid, require_capability, require_edge_write, require_item_edit,
+    parse_opt_uuid, require_docs_write, require_edge_write, require_item_edit,
 };
 use crate::app::AppState;
 use crate::body::ApiJson;
@@ -64,9 +61,6 @@ use crate::error::ApiError;
 use crate::input::ApiQuery;
 use crate::middleware::auth::AuthContext;
 use crate::middleware::tenant::TenantContext;
-
-/// The A-0006 manage capability for this family.
-const MANAGE: &str = "manage_documents";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -82,8 +76,8 @@ pub fn router() -> Router<AppState> {
             axum::routing::patch(set_lifecycle),
         )
         .route(
-            "/api/documents/{short_code}/board",
-            axum::routing::patch(set_board),
+            "/api/documents/{short_code}/owner",
+            axum::routing::patch(set_owner),
         )
 }
 
@@ -97,7 +91,7 @@ fn render(conn: &mut PgConnection, document: Document) -> Result<dto::Document, 
 /// label — draft | review | published | archived.
 ///
 /// The edit rule applies (COLLIERY-T-0228). The caller created the
-/// document, holds `manage_documents` on the board of the document, or is an organization admin.
+/// document, is a member of its owner team, or is an organization admin.
 /// The lifecycle is a label and not a column, so this write is an edit and
 /// not a move. Not a
 /// content edit: no version bump, no history row; activity-logged and
@@ -110,7 +104,7 @@ fn render(conn: &mut PgConnection, document: Document) -> Result<dto::Document, 
     request_body = dto::SetLifecycleRequest,
     responses(
         (status = 200, description = "Lifecycle updated", body = dto::Document),
-        (status = 403, description = "Refused by the edit rule: the caller did not create the item and lacks the capability", body = dto::ErrorEnvelope),
+        (status = 403, description = "Refused by the edit rule: the caller did not create the document, and is not a member of its owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
         (status = 422, description = "Bad lifecycle value", body = dto::ErrorEnvelope),
     ),
@@ -152,12 +146,15 @@ pub(crate) fn change_lifecycle(
     short_code: &str,
     lifecycle: DocumentLifecycle,
 ) -> Result<(DocumentLifecycle, dto::Document), ApiError> {
-    let document = load(conn, short_code, Liveness::LiveOnly)?;
-    require_item_edit(conn, role, user, document.id, ItemType::Document)?;
-    let before = document.lifecycle;
-    let updated = items::set_document_lifecycle(conn, document.id, lifecycle, user)
-        .map_err(map_item_error)?;
-    Ok((before, render(conn, updated)?))
+    atomically(conn, |conn| {
+        let document = load(conn, short_code, Liveness::LiveOnly)?;
+        require_item_edit(conn, role, user, document.id, ItemType::Document)?;
+        // The row is locked now: the lifecycle that the answer names.
+        let before = load_by_id(conn, document.id)?.lifecycle;
+        let updated = items::set_document_lifecycle(conn, document.id, lifecycle, user)
+            .map_err(map_item_error)?;
+        Ok((before, render(conn, updated)?))
+    })
 }
 
 /// Load the live document with this short code, or 404.
@@ -339,8 +336,10 @@ pub(crate) struct CreateWording {
     /// The key of `details` that names an input in a refusal: `field`, for
     /// a body and for a tool (KAIROS-T-0561).
     pub details_key: &'static str,
-    /// The name of the board input.
-    pub board: &'static str,
+    /// The name of the input of the owner team.
+    pub team: &'static str,
+    /// How to name the organization as the owner.
+    pub organization: &'static str,
     /// The name of the parent input.
     pub parent: &'static str,
 }
@@ -349,14 +348,101 @@ pub(crate) struct CreateWording {
 pub(crate) const REST_WORDING: CreateWording = CreateWording {
     request: "request",
     details_key: "field",
-    board: "board",
+    team: "team",
+    organization: "organization: true",
     parent: "parent_short_code",
 };
 
 /// A check that [`create`] runs after its create gate and before the first
-/// write, with the id of the owner board (KAIROS-T-0730: the typed sections
-/// of an MCP create).
-pub(crate) type BeforeWrite<'a> = &'a dyn Fn(&mut PgConnection, Uuid) -> Result<(), ApiError>;
+/// write (KAIROS-T-0730: the typed sections of an MCP create).
+pub(crate) type BeforeWrite<'a> = &'a dyn Fn(&mut PgConnection) -> Result<(), ApiError>;
+
+/// The owner of a document as a request names it: `team` by slug or UUID,
+/// and `organization`. Exactly one is an owner; [`Owner::resolve`] refuses
+/// the rest, so that each surface gives the same refusal.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct OwnerInput<'a> {
+    pub team: Option<&'a str>,
+    pub organization: bool,
+}
+
+/// The owner of a document (KAIROS-A-0094): a live team, or the
+/// organization (`None`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Owner(pub Option<Team>);
+
+impl Owner {
+    /// The owner that `input` names. A caller learns from one refusal what
+    /// to send: the two forms, in the words of its surface.
+    fn resolve(
+        conn: &mut PgConnection,
+        input: OwnerInput<'_>,
+        wording: CreateWording,
+    ) -> Result<Self, ApiError> {
+        let CreateWording {
+            request,
+            team: team_field,
+            organization,
+            ..
+        } = wording;
+        let team = input.team.map(str::trim).filter(|team| !team.is_empty());
+        let refused = |fault: &str| {
+            ApiError::validation(format!(
+                "The {request} {fault}. A document has one owner: a team or the \
+                 organization. Send {team_field}, the slug or the id of the owner team. For \
+                 the organization, send {organization} (only an organization admin can)."
+            ))
+            .with_details(json!({ "field": field_name(team_field) }))
+        };
+        match (team, input.organization) {
+            (None, false) => Err(refused("names no owner")),
+            (Some(_), true) => Err(refused("names two owners")),
+            (None, true) => Ok(Owner(None)),
+            (Some(reference), false) => crate::references::team(conn, reference)?
+                .map(|team| Owner(Some(team)))
+                .ok_or_else(|| {
+                    ApiError::not_found(format!(
+                        "No live team has the slug or the id {reference:?}."
+                    ))
+                    .with_details(json!({ "field": field_name(team_field) }))
+                }),
+        }
+    }
+
+    /// The owner with this `team_id`, for a document that exists. The team
+    /// can be deleted.
+    fn of_id(conn: &mut PgConnection, team_id: Option<Uuid>) -> Result<Self, ApiError> {
+        use kairos_db::schema::teams::dsl;
+        let Some(team_id) = team_id else {
+            return Ok(Owner(None));
+        };
+        dsl::teams
+            .filter(dsl::id.eq(team_id))
+            .select(Team::as_select())
+            .first(conn)
+            .map(|team| Owner(Some(team)))
+            .map_err(ApiError::internal)
+    }
+
+    /// `documents.team_id` of this owner.
+    pub fn team_id(&self) -> Option<Uuid> {
+        self.0.as_ref().map(|team| team.id)
+    }
+
+    /// The owner for a text: `team web`, or `the organization`.
+    pub fn words(&self) -> String {
+        match &self.0 {
+            Some(team) => format!("team {}", team.slug),
+            None => "the organization".to_string(),
+        }
+    }
+}
+
+/// The name of an input without the marks of its surface, for
+/// `details.field`.
+fn field_name(field: &str) -> &str {
+    field.trim_matches('`')
+}
 
 /// The inputs of a document create, from each surface.
 #[derive(Clone, Copy)]
@@ -364,10 +450,8 @@ pub(crate) struct NewDocument<'a> {
     pub title: &'a str,
     pub content: Option<&'a str>,
     pub template_id: Option<Uuid>,
-    /// The owner board, by slug or UUID. Required (COLLIERY-T-3109): the
-    /// type is an `Option` so that [`create`] gives the refusal of each
-    /// surface.
-    pub board: Option<&'a str>,
+    /// The owner. Required: [`create`] gives the refusal of each surface.
+    pub owner: OwnerInput<'a>,
     /// The short code of the item that the document supports.
     pub parent: Option<&'a str>,
     /// A check of the surface, after the gate. `None`: no check.
@@ -377,57 +461,13 @@ pub(crate) struct NewDocument<'a> {
 /// What [`create`] made.
 pub(crate) struct CreatedDocument {
     pub document: Document,
-    /// The owner board of the document.
-    pub board: Board,
+    pub owner: Owner,
     /// The current short code of the item that the document supports, if
     /// one.
     pub parent: Option<String>,
     /// `OLD is now NEW.` when the parent came in with a retired code
     /// (KAIROS-T-0560).
     pub parent_renamed: Option<String>,
-}
-
-/// A live board by slug or UUID, or the 404 of [`super::board_id_by_ref`].
-fn board_by_ref(conn: &mut PgConnection, reference: &str) -> Result<Board, ApiError> {
-    let id = super::board_id_by_ref(conn, reference)?;
-    board_by_id(conn, id)
-}
-
-/// A board by id, deleted or not.
-fn board_by_id(conn: &mut PgConnection, id: Uuid) -> Result<Board, ApiError> {
-    use kairos_db::schema::boards::dsl;
-    dsl::boards
-        .filter(dsl::id.eq(id))
-        .select(Board::as_select())
-        .first(conn)
-        .map_err(ApiError::internal)
-}
-
-/// `manage_documents` on the board that a document names, or will name
-/// (COLLIERY-T-0269). An org admin passes. The refusal is the 403 of
-/// [`require_capability`], with the same `details`, and a text that names
-/// the board by its slug and says what the board is to the document.
-fn require_manage_on_owner(
-    conn: &mut PgConnection,
-    slug: &str,
-    user: Uuid,
-    board: &Board,
-    role: &str,
-) -> Result<(), ApiError> {
-    let refusal = match require_capability(conn, slug, Some(board.id), user, MANAGE) {
-        Ok(()) => return Ok(()),
-        Err(refusal) => refusal,
-    };
-    if refusal.code != "FORBIDDEN" {
-        return Err(refusal);
-    }
-    Err(ApiError::forbidden(format!(
-        "This action requires the capability {MANAGE:?} on the board {:?}, {role}. You do \
-         not have that capability on that board. An organization admin has each \
-         capability.",
-        board.slug
-    ))
-    .with_details(refusal.details))
 }
 
 /// Create a document as `user`: the ONE implementation of
@@ -440,29 +480,15 @@ fn require_manage_on_owner(
 /// that can refuse the request runs before the first write.
 pub(crate) fn create(
     conn: &mut PgConnection,
-    slug: &str,
     role: kairos_db::models::OrgRole,
     user: Uuid,
     input: NewDocument<'_>,
     wording: CreateWording,
 ) -> Result<CreatedDocument, ApiError> {
-    let CreateWording {
-        request,
-        details_key,
-        board: board_field,
-        parent: parent_field,
-    } = wording;
+    let parent_field = wording.parent;
     // Each surface sends `field` (KAIROS-T-0561).
-    debug_assert_eq!(details_key, "field");
-    let Some(board) = input.board.map(str::trim).filter(|board| !board.is_empty()) else {
-        return Err(ApiError::validation(format!(
-            "The {request} has no {board_field}. Each document must have an owner board. \
-             Send {board_field}: the slug or the id of the board that owns the document. \
-             The code of the document gets the prefix of that board."
-        ))
-        .with_details(json!({ "field": "board" })));
-    };
-    let board = board_by_ref(conn, board)?;
+    debug_assert_eq!(wording.details_key, "field");
+    let owner = Owner::resolve(conn, input.owner, wording)?;
     let parent = input
         .parent
         .map(|parent_code| {
@@ -484,22 +510,18 @@ pub(crate) fn create(
         })
         .transpose()?;
 
-    // THE CREATE GATE. The owner board of the document is the gate.
-    require_manage_on_owner(
-        conn,
-        slug,
-        user,
-        &board,
-        "which the document names as its owner",
-    )?;
+    // THE CREATE GATE: the right to write the documents of the owner.
+    let scope_board =
+        abac::scope_board_of_owner(conn, owner.team_id()).map_err(super::map_abac_error)?;
+    require_docs_write(conn, role, user, owner.team_id(), scope_board)?;
     if let Some(check) = input.before_write {
-        check(conn, board.id)?;
+        check(conn)?;
     }
 
     let created = items::create_document(
         conn,
         items::CreateDocument {
-            board_id: board.id,
+            team_id: owner.team_id(),
             title: input.title,
             content: input.content,
             template_id: input.template_id,
@@ -508,7 +530,7 @@ pub(crate) fn create(
     )
     .map_err(map_item_error)?;
     if let Some((_, parent_id, parent_type)) = parent {
-        // The gate above was about the board and not about the parent. WHO
+        // The gate above was about the owner and not about the parent. WHO
         // may write the edge is the link rule (COLLIERY-T-0228), as for an
         // ADR with a parent: the caller created the document, so the caller
         // can link it.
@@ -531,17 +553,19 @@ pub(crate) fn create(
     }
     Ok(CreatedDocument {
         document: created,
-        board,
+        owner,
         parent_renamed: parent.as_ref().and_then(|(p, ..)| p.renamed()),
         parent: parent.map(|(p, ..)| p.code),
     })
 }
 
-/// Create a document. It needs `board`: the board that owns the document
-/// (COLLIERY-T-3109, see the module docs). The code of the document gets
-/// the prefix of that board.
+/// Create a document. It needs one owner (KAIROS-A-0094, see the module
+/// docs): `team`, or `organization: true`. The code of the document gets the
+/// prefix of the delivery board of the team. For the organization, it gets
+/// the prefix of the organization.
 ///
-/// The caller needs `manage_documents` on that board. With
+/// The caller must be a member of the owner team, or an organization admin.
+/// For the organization, only an admin can. With
 /// `parent_short_code`, the document also supports that item. With
 /// `template_id`, the template's content and metadata defaults are stamped
 /// (KAIROS-A-0003).
@@ -553,10 +577,10 @@ pub(crate) fn create(
     request_body = dto::CreateDocumentRequest,
     responses(
         (status = 201, description = "Created. With parent_short_code, the supports edge is written", body = dto::Document),
-        (status = 403, description = "Missing manage_documents on the board that the document names", body = dto::ErrorEnvelope),
-        (status = 404, description = "Unknown board", body = dto::ErrorEnvelope),
-        (status = 409, description = "REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request. DICTIONARY_EXISTS: the template is dictionary, and the board strategy owns a live dictionary already (details.existing names it)", body = dto::ErrorEnvelope),
-        (status = 422, description = "No board (details.field is board), unknown parent, non-workflow parent, or unknown template. DICTIONARY_NOT_ON_STRATEGY: the template is dictionary, and the board is not the board strategy (KAIROS-A-0079)", body = dto::ErrorEnvelope),
+        (status = 403, description = "The caller is not a member of the owner team, or not an organization admin for a document of the organization", body = dto::ErrorEnvelope),
+        (status = 404, description = "Unknown team", body = dto::ErrorEnvelope),
+        (status = 409, description = "REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request. DICTIONARY_EXISTS: the template is dictionary, and the organization has a live dictionary already (details.existing names it)", body = dto::ErrorEnvelope),
+        (status = 422, description = "No owner or two owners (details.field is team), a board, unknown parent, non-workflow parent, or unknown template. DICTIONARY_OF_TEAM: the template is dictionary, and the owner is a team", body = dto::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn create_document(
@@ -569,7 +593,6 @@ pub(crate) async fn create_document(
     let keyed = idempotency.bind(&body)?;
     let template_id = parse_opt_uuid(body.template_id.as_deref(), "template_id")?;
     let user = auth.user_id;
-    let slug = tenant.slug.clone();
     let role = tenant.role;
     let created = state
         .blocking
@@ -587,14 +610,16 @@ pub(crate) async fn create_document(
                 let created = atomically(conn, |conn| {
                     create(
                         conn,
-                        &slug,
                         role,
                         user,
                         NewDocument {
                             title: &body.title,
                             content: body.content.as_deref(),
                             template_id,
-                            board: Some(body.board.as_str()),
+                            owner: OwnerInput {
+                                team: body.team.as_deref(),
+                                organization: body.organization,
+                            },
                             parent: body.parent_short_code.as_deref(),
                             before_write: None,
                         },
@@ -608,86 +633,69 @@ pub(crate) async fn create_document(
     Ok(created)
 }
 
-/// What [`change_board`] did.
-pub(crate) struct BoardChange {
+/// What [`change_owner`] did.
+pub(crate) struct OwnerChange {
     /// The document after the call.
     pub document: Document,
-    /// The board that the document named before the call.
-    pub from: Board,
-    /// The board that the document names after the call.
-    pub to: Board,
-    /// The call changed the document. `false` = the document named that
-    /// board already, and the call wrote nothing.
+    /// The owner before the call.
+    pub from: Owner,
+    /// The owner after the call.
+    pub to: Owner,
+    /// The call changed the document. `false` = the document had that owner
+    /// already, and the call wrote nothing.
     pub changed: bool,
     /// The rename of a call with `rename` (COLLIERY-T-3101).
     pub rename: Option<kairos_db::code_rename::CodeRename>,
 }
 
-/// The refusal of a change of the owner board with no board
-/// (COLLIERY-T-3109): each document has an owner board, so the board
-/// cannot be removed. `details_key` is `field` (KAIROS-T-0561), and
-/// `name` is the name of the input on that surface
-/// (`board`, or `to_board` for `move_item`).
-pub(crate) fn board_is_required(details_key: &str, name: &str) -> ApiError {
-    ApiError::validation(format!(
-        "Each document has an owner board, and you cannot remove it. Send {name}: the \
-         slug or the id of the new owner board."
-    ))
-    .with_details({
-        // Each caller sends `field` (KAIROS-T-0561).
-        debug_assert_eq!(details_key, "field");
-        json!({ "field": name })
-    })
-}
-
-/// THE CHANGE OF THE OWNER of a document (COLLIERY-T-0269): change the
-/// board that the document names. The ONE implementation of
-/// `PATCH /api/documents/{short_code}/board` and of the MCP tool
-/// `move_item` for a document. The board cannot be removed
-/// (COLLIERY-T-3109): the caller refuses a request with no board
-/// ([`board_is_required`]) before it calls this function.
+/// THE CHANGE OF THE OWNER of a document (KAIROS-T-0893, KAIROS-A-0094). The
+/// ONE implementation of `PATCH /api/documents/{short_code}/owner` and of
+/// the MCP tool `move_item` for a document. A document always has one owner:
+/// a request that names none is refused ([`Owner::resolve`]).
 ///
 /// WHO. The change is a MOVE and not an edit, and the rule is that of the
-/// move of a task: the principal needs `manage_documents` on the board that
-/// owns the document NOW and on the NEW board. An organization admin
-/// passes. The creator of the document gets no right here: creation does
-/// not grant movement ([`super::require_item_edit`]). The refusal is 403
-/// `FORBIDDEN`.
+/// move of a task: the principal needs the right to write the documents of
+/// the owner NOW and of the NEW owner ([`require_docs_write`]). The creator
+/// of the document gets no right here: creation does not grant movement
+/// ([`super::require_item_edit`]). The refusal is 403 `FORBIDDEN`.
 ///
-/// WHY the two. With only the board NOW, a manager of one board could give
-/// a document to a board whose team did not ask for it. With only the
-/// board AFTER, a manager of one board could take each document of the
-/// tenant.
+/// WHY the two. With only the owner NOW, a member of one team could give a
+/// document to a team that did not ask for it. With only the owner AFTER, a
+/// member of one team could take each document of the tenant.
 ///
-/// The board that the document names already is a success that writes
+/// The owner that the document has already is a success that writes
 /// nothing. The rule WHO is asked first for that call too.
 ///
 /// With `rename` (COLLIERY-T-3101), the document also gets the next code of
-/// its new board, in the same transaction
-/// ([`kairos_db::code_rename::rename_item`]). A rename needs a new board:
-/// a call with the board that the document names already is refused
-/// before anything changes.
-pub(crate) fn change_board(
+/// its new owner, in the same transaction
+/// ([`kairos_db::code_rename::rename_item`]). A rename needs a new owner: a
+/// call with the owner that the document has already is refused before
+/// anything changes.
+pub(crate) fn change_owner(
     conn: &mut PgConnection,
-    slug: &str,
+    role: kairos_db::models::OrgRole,
     user: Uuid,
     document_id: Uuid,
-    board: &str,
+    owner: OwnerInput<'_>,
     rename: bool,
-) -> Result<BoardChange, ApiError> {
+    wording: CreateWording,
+) -> Result<OwnerChange, ApiError> {
     atomically(conn, |conn| {
+        let to = Owner::resolve(conn, owner, wording)?;
+        // The lock comes before the read of the owner: a change of owner at
+        // the same time ends first, and this one is checked on its result.
+        items::lock_owned_row(conn, ItemType::Document, document_id).map_err(ApiError::internal)?;
         let document = load_by_id(conn, document_id)?;
-        let from = board_by_id(conn, document.board_id)?;
-        let to = board_by_ref(conn, board)?;
+        let from = Owner::of_id(conn, document.team_id)?;
 
-        // WHO: the board now, and the new board when it is a different one.
-        require_owner_change(conn, slug, user, &document, &from, "now")?;
-        if to.id != from.id {
-            require_owner_change(conn, slug, user, &document, &to, "after")?;
+        // WHO: the owner now, and the new owner when it is a different one.
+        require_owner_change(conn, role, user, &document, &from, "the owner now")?;
+        if to.team_id() != from.team_id() {
+            require_owner_change(conn, role, user, &document, &to, "the new owner")?;
         }
 
-        let change =
-            items::set_document_board(conn, document_id, to.id, user).map_err(map_item_error)?;
+        let change = items::set_document_owner(conn, document_id, to.team_id(), user)
+            .map_err(map_item_error)?;
         let mut document = change.document;
         let mut renamed = None;
         if rename {
@@ -695,27 +703,28 @@ pub(crate) fn change_board(
                 return Err(ApiError::unprocessable(
                     "RENAME_NOT_NEEDED",
                     format!(
-                        "The owner board of {} does not change. A rename happens only on a \
-                         move to a different board.",
+                        "The owner of {} does not change. A rename happens only on a change \
+                         to a different owner.",
                         document.short_code
                     ),
                 )
                 .with_details(json!({ "field": "rename" })));
             }
+            let prefix = items::code_prefix_of_owner(conn, to.team_id()).map_err(map_item_error)?;
             renamed = Some(
                 kairos_db::code_rename::rename_item(
                     conn,
-                    kairos_core::short_code::ItemType::Document,
+                    ItemType::Document,
                     document_id,
-                    Some(to.id),
+                    &prefix,
                     user,
-                    &format!("The document moved to the owner board {}.", to.slug),
+                    &format!("The document moved to {}.", to.words()),
                 )
                 .map_err(crate::api::map_rename_error)?,
             );
             document = load_by_id(conn, document_id)?;
         }
-        Ok(BoardChange {
+        Ok(OwnerChange {
             document,
             from,
             to,
@@ -725,18 +734,18 @@ pub(crate) fn change_board(
     })
 }
 
-/// The rule WHO of [`change_board`] for one board: `manage_documents` on
-/// it. `side` is `now` (the board that owns the document now) or `after`
-/// (the new board).
+/// The rule WHO of [`change_owner`] for one owner. `side` says which one.
 fn require_owner_change(
     conn: &mut PgConnection,
-    slug: &str,
+    role: kairos_db::models::OrgRole,
     user: Uuid,
     document: &Document,
-    board: &Board,
+    owner: &Owner,
     side: &str,
 ) -> Result<(), ApiError> {
-    let refusal = match require_capability(conn, slug, Some(board.id), user, MANAGE) {
+    let scope_board =
+        abac::scope_board_of_owner(conn, owner.team_id()).map_err(super::map_abac_error)?;
+    let refusal = match require_docs_write(conn, role, user, owner.team_id(), scope_board) {
         Ok(()) => return Ok(()),
         Err(refusal) => refusal,
     };
@@ -744,17 +753,14 @@ fn require_owner_change(
         return Err(refusal);
     }
     let code = &document.short_code;
-    let which = if side == "now" {
-        "the board that owns the document now"
-    } else {
-        "the new board"
+    let missing = match &owner.0 {
+        Some(team) => format!("You are not a member of the team {:?}, {side}.", team.slug),
+        None => format!("The organization is {side}, and only an admin writes its documents."),
     };
     Err(ApiError::forbidden(format!(
-        "To change the owner board of {code}, you need {MANAGE:?} on the board that owns \
-         it now and on the new board. You do not have it on the board {:?}, {which}. The \
-         creator of a document gets no right to change its owner. An organization admin \
-         can change it.",
-        board.slug
+        "To change the owner of {code}, you must be a member of the owner team now and of \
+         the new owner team. {missing} The creator of a document gets no right to change its \
+         owner. An organization admin can change it."
     ))
     .with_details(refusal.details))
 }
@@ -775,67 +781,65 @@ fn load_by_id(conn: &mut PgConnection, id: Uuid) -> Result<Document, ApiError> {
         })
 }
 
-/// The board of a [`dto::SetDocumentBoardRequest`], or of the argument of
-/// a tool. A null and an empty string name no board: the caller refuses
-/// them ([`board_is_required`], COLLIERY-T-3109).
-pub(crate) fn board_to_set(board: Option<&str>) -> Option<&str> {
-    board.map(str::trim).filter(|board| !board.is_empty())
-}
-
-/// Change the owner board of a document (COLLIERY-T-0269).
+/// Change the owner of a document (KAIROS-A-0094): to a team (`team`), or to
+/// the organization (`organization: true`). Send exactly one.
 ///
-/// This is a move and not an edit. The caller needs `manage_documents` on
-/// two boards: the board that owns the document now, and the new board.
-/// An organization admin needs no capability. The creator of the document
-/// gets no right to change its owner.
+/// This is a move and not an edit. The caller must be a member of the owner
+/// team now and of the new owner team. An organization admin can make each
+/// change. Only an admin can give a document to the organization, or take
+/// one from it. The creator of the document gets no right to change its
+/// owner.
 ///
-/// Each document has an owner board (COLLIERY-T-3109), and you cannot
-/// remove it. The server refuses a null or an empty `board`: 422
-/// `VALIDATION`, and `details.field` is `board`.
-///
-/// The board that the document has changes nothing: the response is 200,
+/// The owner that the document has changes nothing: the response is 200,
 /// and the server writes nothing. Not a content edit: no version bump and
 /// no history row. The activity log gets one entry with the action
 /// `update`.
 ///
 /// `rename: true` (COLLIERY-T-3101) also gives the document the next code
-/// of the new board. Kairos retires the old code. The references to the old
+/// of the new owner. Kairos retires the old code. The references to the old
 /// code in the text of the items change one time. The server refuses a
-/// rename (422 `RENAME_NOT_NEEDED`) when the board does not change. It also
-/// refuses it when the code has the prefix of the new board.
+/// rename (422 `RENAME_NOT_NEEDED`) when the owner does not change. It also
+/// refuses it when the code has the prefix of the new owner.
 #[utoipa::path(
     patch,
-    path = "/api/documents/{short_code}/board",
+    path = "/api/documents/{short_code}/owner",
     tag = "documents",
     params(("short_code" = String, Path, description = "Document short code")),
-    request_body = dto::SetDocumentBoardRequest,
+    request_body = dto::SetDocumentOwnerRequest,
     responses(
-        (status = 200, description = "The document, with its owner board", body = dto::Document),
-        (status = 403, description = "Missing manage_documents on the board that owns the document now, or on the new board", body = dto::ErrorEnvelope),
-        (status = 404, description = "Unknown short code, or unknown board", body = dto::ErrorEnvelope),
-        (status = 409, description = "DICTIONARY_EXISTS: the document is a dictionary, and the board strategy owns a live dictionary already (details.existing names it)", body = dto::ErrorEnvelope),
-        (status = 422, description = "VALIDATION: the body has no board, or a null or empty board (details.field is board). RENAME_NOT_NEEDED: a rename with no change of board, or to the prefix of the code. DICTIONARY_NOT_ON_STRATEGY: the document is a dictionary, and the new board is not the board strategy (KAIROS-A-0079)", body = dto::ErrorEnvelope),
+        (status = 200, description = "The document, with its owner", body = dto::Document),
+        (status = 403, description = "The caller is not a member of the owner team now, or of the new owner team", body = dto::ErrorEnvelope),
+        (status = 404, description = "Unknown short code, or unknown team", body = dto::ErrorEnvelope),
+        (status = 409, description = "DICTIONARY_EXISTS: the document is a dictionary, and the organization has a live dictionary already (details.existing names it)", body = dto::ErrorEnvelope),
+        (status = 422, description = "VALIDATION: no owner, or two owners (details.field is team). RENAME_NOT_NEEDED: a rename with no change of owner, or to the prefix of the code. DICTIONARY_OF_TEAM: the document is a dictionary, and the new owner is a team", body = dto::ErrorEnvelope),
     ),
 )]
-pub(crate) async fn set_board(
+pub(crate) async fn set_owner(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
     Extension(tenant): Extension<TenantContext>,
     Path(short_code): Path<String>,
-    ApiJson(body): ApiJson<dto::SetDocumentBoardRequest>,
+    ApiJson(body): ApiJson<dto::SetDocumentOwnerRequest>,
 ) -> Result<Json<dto::Document>, ApiError> {
-    // A body with no field is an input that does nothing (the rule of the
-    // update of a repository, COLLIERY-T-0267).
-    let board = board_to_set(Some(body.board.as_str()))
-        .map(str::to_string)
-        .ok_or_else(|| board_is_required("field", "board"))?;
     let user = auth.user_id;
-    let slug = tenant.slug.clone();
+    let role = tenant.role;
     let updated = state
         .blocking
         .run(&tenant.slug, move |conn| {
             let document = load(conn, &short_code, Liveness::LiveOnly)?;
-            let change = change_board(conn, &slug, user, document.id, &board, body.rename)?;
+            let owner = OwnerInput {
+                team: body.team.as_deref(),
+                organization: body.organization,
+            };
+            let change = change_owner(
+                conn,
+                role,
+                user,
+                document.id,
+                owner,
+                body.rename,
+                REST_WORDING,
+            )?;
             render(conn, change.document)
         })
         .await?;
@@ -845,8 +849,7 @@ pub(crate) async fn set_board(
 /// Update document content (KAIROS-A-0004 optimistic concurrency).
 ///
 /// The edit rule applies (COLLIERY-T-0228). The caller created the
-/// document, holds `manage_documents` on the board of the document, or is an organization admin.
-/// The board of the document is its owner board (COLLIERY-T-0269).
+/// document, is a member of its owner team, or is an organization admin.
 #[utoipa::path(
     patch,
     path = "/api/documents/{short_code}",
@@ -855,7 +858,7 @@ pub(crate) async fn set_board(
     request_body = dto::UpdateContentRequest,
     responses(
         (status = 200, description = "Updated (new version)", body = dto::Document),
-        (status = 403, description = "Refused by the edit rule: the caller did not create the item and lacks the capability", body = dto::ErrorEnvelope),
+        (status = 403, description = "Refused by the edit rule: the caller did not create the document, and is not a member of its owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
         (status = 409, description = "Stale version; details.current carries the current entity", body = dto::ErrorEnvelope),
     ),
@@ -872,44 +875,52 @@ pub(crate) async fn update_document(
     let updated = state
         .blocking
         .run(&tenant.slug, move |conn| {
-            // KAIROS-T-0635: the rights need no content.
-            let (document_id, _) = crate::api::meta::resolve_family_item(
-                conn,
-                "documents",
-                &short_code,
-                Liveness::LiveOnly,
-            )?;
-            require_item_edit(conn, role, user, document_id, ItemType::Document)?;
-            let update = items::ContentUpdate {
-                new_title: body.title.as_deref(),
-                new_content: &body.content,
-                expected_version: body.version,
-            };
-            match items::update_item_content(conn, ItemType::Document, document_id, update, user) {
-                Ok(_) => {
-                    let updated = load(conn, &short_code, Liveness::LiveOnly)?;
-                    let mut updated = render(conn, updated)?;
-                    // KAIROS-T-0731: the write wrote the check; the page
-                    // shows the new mark (or none) at once.
-                    updated.section_check = section_check(conn, document_id)?;
-                    Ok(updated)
-                }
-                Err(items::ItemError::VersionConflict {
-                    expected_version,
-                    current_version,
-                    ..
-                }) => {
-                    let current = load(conn, &short_code, Liveness::LiveOnly)?;
-                    let current = render(conn, current)?;
-                    Err(ApiError::conflict(format!(
-                        "The request has the version {expected_version}, and the current \
+            atomically(conn, |conn| {
+                // KAIROS-T-0635: the rights need no content.
+                let (document_id, _) = crate::api::meta::resolve_family_item(
+                    conn,
+                    "documents",
+                    &short_code,
+                    Liveness::LiveOnly,
+                )?;
+                require_item_edit(conn, role, user, document_id, ItemType::Document)?;
+                let update = items::ContentUpdate {
+                    new_title: body.title.as_deref(),
+                    new_content: &body.content,
+                    expected_version: body.version,
+                };
+                match items::update_item_content(
+                    conn,
+                    ItemType::Document,
+                    document_id,
+                    update,
+                    user,
+                ) {
+                    Ok(_) => {
+                        let updated = load(conn, &short_code, Liveness::LiveOnly)?;
+                        let mut updated = render(conn, updated)?;
+                        // KAIROS-T-0731: the write wrote the check; the page
+                        // shows the new mark (or none) at once.
+                        updated.section_check = section_check(conn, document_id)?;
+                        Ok(updated)
+                    }
+                    Err(items::ItemError::VersionConflict {
+                        expected_version,
+                        current_version,
+                        ..
+                    }) => {
+                        let current = load(conn, &short_code, Liveness::LiveOnly)?;
+                        let current = render(conn, current)?;
+                        Err(ApiError::conflict(format!(
+                            "The request has the version {expected_version}, and the current \
                          version is {current_version}. Get the item again, and make the \
                          edit on the current version."
-                    ))
-                    .with_details(json!({ "current": current })))
+                        ))
+                        .with_details(json!({ "current": current })))
+                    }
+                    Err(e) => Err(map_item_error(e)),
                 }
-                Err(e) => Err(map_item_error(e)),
-            }
+            })
         })
         .await?;
     Ok(Json(updated))
@@ -918,7 +929,7 @@ pub(crate) async fn update_document(
 /// Soft-delete a document.
 ///
 /// The edit rule applies (COLLIERY-T-0228). The caller created the
-/// document, holds `manage_documents` on the board of the document, or is an organization admin.
+/// document, is a member of its owner team, or is an organization admin.
 /// The archive removes no `impacts` link, and the restore needs no
 /// repair (COLLIERY-T-0269).
 #[utoipa::path(
@@ -928,7 +939,7 @@ pub(crate) async fn update_document(
     params(("short_code" = String, Path, description = "Document short code")),
     responses(
         (status = 200, description = "Soft-deleted; notes the cascade", body = dto::DeleteResponse),
-        (status = 403, description = "Refused by the edit rule: the caller did not create the item and lacks the capability", body = dto::ErrorEnvelope),
+        (status = 403, description = "Refused by the edit rule: the caller did not create the document, and is not a member of its owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
     ),
 )]

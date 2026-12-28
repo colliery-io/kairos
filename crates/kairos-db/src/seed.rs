@@ -577,9 +577,9 @@ pub fn seed_demo(conn: &mut PgConnection, force: bool) -> Result<SeedDemoReport,
         let prd = create_document(
             conn,
             CreateDocument {
-                // COLLIERY-T-3109: the owner board is required. The board
-                // of the initiative that the PRD supports.
-                board_id: initiative_board,
+                // KAIROS-A-0094: the team that wrote it, not the board of the
+                // initiative that it supports.
+                team_id: Some(web.id),
                 title: "PRD: Portal sign-up flow",
                 content: None, // copy the template skeleton
                 template_id: Some(prd_template),
@@ -1004,11 +1004,12 @@ pub fn seed_demo(conn: &mut PgConnection, force: bool) -> Result<SeedDemoReport,
             })
             .execute(conn)?;
 
+        // The team of the task that the runbook supports.
+        let runbook_team = crate::items::board_team(conn, plan[1].board)?;
         let runbook = create_document(
             conn,
             CreateDocument {
-                // The board of the task that the runbook supports.
-                board_id: plan[1].board,
+                team_id: runbook_team,
                 title: "Runbook: password-less auth rollout",
                 content: Some(
                     "## Purpose\n\nOperating notes for the password-less email auth \

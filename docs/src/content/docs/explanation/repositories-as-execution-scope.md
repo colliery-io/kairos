@@ -140,7 +140,7 @@ four codebases is not missing a field; being above the execution scope is what
 it is for. Documents and ADRs have a different relation to a repository,
 described next.
 
-## A document is about a repository; a board owns it
+## A document is about a repository; a team owns it
 
 A repository has things written about it that belong to no single piece of
 work: why it exists, how it is built, what was decided about it. The vision of
@@ -151,18 +151,17 @@ the organisation.
 Until COLLIERY-T-0269 such a document had nowhere honest to live. A document
 took its authority from the work item it supported, so a team hung the vision
 of its product off some strategy in order to give it an owner. The product
-owner decided the model on 2026-09-29, and it separates two questions that one
-edge used to answer.
+owner decided on 2026-09-29 to separate two questions that one edge used to
+answer. Since KAIROS-A-0094 the owner is a team or the organisation, and not a
+board.
 
 | Link | What it says | Example: the vision of the repository fidius |
 |---|---|---|
-| Document to board | The owner. The board gives the right to edit. | `colliery-io-delivery` |
+| Document to team, or to the organisation | The owner. Its members have the right to edit. | the team `platform` |
 | Document to repository, with the relationship `impacts` | What the document is about. It gives no right. | `fidius` |
 
-**A board owns a document, and a repository does not.** This is the same
-argument as the one for tasks. Access in Kairos is asked of a board, because a
-board is where a team and its capabilities meet. A repository has an owner
-team, but that ownership is a responsibility for review, release and
+**A team owns a document, and a repository does not.** A repository has an owner
+team too, but that ownership is a responsibility for review, release and
 standards. It was never a list of who may write what. Making the repository
 the owner of a document would have created a second place to grant access,
 and the link would have started to do two jobs again, which is the defect the
@@ -175,15 +174,13 @@ repository, of any team, and needs no right on that repository to say so. A
 statement about what a text is about is cheap, several teams write about one
 codebase, and none of that should change who answers for the text.
 
-**A document that names a board is not a card.** It has no column, no lane and
-no transition, and the board view does not show it. The board is its owner,
-not its position. A document keeps its editorial lifecycle, as before.
+**A document is not a card.** It has no board, no column, no lane and no
+transition. A document keeps its editorial lifecycle.
 
 A document still may support a work item: a PRD supports its initiative. But
-the item gives no owner. Since COLLIERY-T-3109 each document names its owner
-board, and the create of a document needs it. What cannot exist is a document
-with no owner board, so the owner board of a document cannot be removed, and
-each `supports` edge of a document can go.
+the item gives no owner. The create of a document names its owner. What cannot
+exist is a document with no owner, so the owner of a document cannot be removed,
+and each `supports` edge of a document can go.
 
 ADRs impact repositories too. An ADR already has a board of its own, so only
 the second link is new for it.
@@ -214,10 +211,10 @@ without an owner, and never quietly loses a statement.
 - A deleted repository keeps the links that point at it. The delete does not
   count them, because the repository owns nothing. The document shows the
   link with a mark, and an editor of the document can remove it.
-- A board that owns a live document cannot be deleted. The documents name a
-  different board first, or go to the archive.
-- The restore of a document whose owner board is deleted is refused, and the
-  refusal names the board. This is the rule that a card already had.
+- A team that owns a live document or a live ADR cannot be deleted. The documents
+  get a different owner first, or go to the archive.
+- The restore of a document whose owner team is deleted is refused, and the
+  refusal names the team. This is the rule that a card already had.
 
 ## What ownership means
 

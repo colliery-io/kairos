@@ -280,7 +280,7 @@ fn old_data(conn: &mut PgConnection) -> OldData {
         let created = create_document(
             conn,
             CreateDocument {
-                board_id: initiative_board,
+                team_id: None,
                 title,
                 content: Some("the text of the document"),
                 template_id: None,

@@ -1,7 +1,7 @@
 //! ABAC orchestration (KAIROS-T-0011, contract per KAIROS-A-0006, layering
 //! per KAIROS-A-0009): the single-query capability check, org-admin bypass,
-//! grant/revoke with `activity_log` rows, and the resolution of the board
-//! of a document (its owner board). The pure matching semantics live in
+//! grant/revoke with `activity_log` rows, and the owner of a document or an
+//! ADR, which gives the right to write it (KAIROS-A-0094). The pure matching semantics live in
 //! [`kairos_core::abac`];
 //! this module is the SQL side of the same contract.
 //!
@@ -36,6 +36,7 @@ use diesel::prelude::*;
 use diesel::result::{DatabaseErrorKind, Error as DieselError};
 use diesel::sql_query;
 use diesel::sql_types::{Array, Bool, Nullable, Text, Uuid as SqlUuid};
+use kairos_core::abac::Authority;
 use kairos_core::short_code::ItemType;
 use uuid::Uuid;
 
@@ -117,21 +118,20 @@ struct BoolRow {
 /// `boards.team_id` → `team_members` in the same query. Nothing is stored:
 /// leaving the team is the revocation.
 ///
-/// On an ADR board that a team owns, the implied set is wider
-/// ([`kairos_core::abac::team_implies_on_adr_board`], bound as `$5`, tested
-/// against `boards.board_level`): it adds `manage_adrs` (COLLIERY-T-3108).
-/// The organization ADR board has no team, so the arm never matches there.
 /// On a strategy or initiative board, the team (KAIROS-T-0440) gives what
-/// board membership gives there (`$6`, `$7` below), with the same exception
+/// board membership gives there (`$5`, `$6` below), with the same exception
 /// for an archive and a restore.
+///
+/// No board gives the right to write a document or an ADR: that right
+/// comes from the owner of the item ([`may_write_docs`], KAIROS-A-0094).
 ///
 /// Third arm (KAIROS-T-0410, KAIROS-A-0025 decision 1): on a board of the
 /// level `strategy` or `initiative`, a principal who holds the member grant
-/// ([`kairos_core::abac::MEMBER`] bound as `$8`, matched as each grant: so
+/// ([`kairos_core::abac::MEMBER`] bound as `$7`, matched as each grant: so
 /// `member` or `*`) is a member of it, and membership implies
 /// `manage_<type>` of the board and `transition_items`
-/// ([`kairos_core::abac::member_implies_on_strategy_board`] bound as `$6`,
-/// [`kairos_core::abac::member_implies_on_initiative_board`] as `$7`).
+/// ([`kairos_core::abac::member_implies_on_strategy_board`] bound as `$5`,
+/// [`kairos_core::abac::member_implies_on_initiative_board`] as `$6`).
 /// Since KAIROS-T-0541 no other grant makes a member: until then any grant
 /// did, so `transition_items` or `configure_boards` alone also edited.
 /// Nothing is stored: the revoke of the member grant is the revocation.
@@ -189,21 +189,20 @@ fn check_capability_with(
                 JOIN team_members tm ON tm.team_id = b.team_id
                 WHERE b.id = $1
                   AND tm.user_id = $2
-                  AND ($4 OR ($5 AND b.board_level = 'adr')
-                       OR ($6 AND b.board_level = 'strategy')
-                       OR ($7 AND b.board_level = 'initiative'))
+                  AND ($4 OR ($5 AND b.board_level = 'strategy')
+                       OR ($6 AND b.board_level = 'initiative'))
             )
             OR EXISTS (
                 SELECT 1
                 FROM boards b
                 WHERE b.id = $1
-                  AND (($6 AND b.board_level = 'strategy')
-                       OR ($7 AND b.board_level = 'initiative'))
+                  AND (($5 AND b.board_level = 'strategy')
+                       OR ($6 AND b.board_level = 'initiative'))
                   AND EXISTS (
                       SELECT 1 FROM board_member_capabilities
                       WHERE board_id = $1
                         AND user_id = $2
-                        AND ($8 LIKE replace(replace(replace(replace(
+                        AND ($7 LIKE replace(replace(replace(replace(
                                  capability, '\', '\\'), '%', '\%'), '_', '\_'), '*', '%')
                              OR capability = '*')
                   )
@@ -214,7 +213,6 @@ fn check_capability_with(
     .bind::<SqlUuid, _>(user_id)
     .bind::<Text, _>(required)
     .bind::<Bool, _>(kairos_core::abac::team_implies(required))
-    .bind::<Bool, _>(kairos_core::abac::team_implies_on_adr_board(required))
     .bind::<Bool, _>(membership && kairos_core::abac::member_implies_on_strategy_board(required))
     .bind::<Bool, _>(membership && kairos_core::abac::member_implies_on_initiative_board(required))
     .bind::<Text, _>(kairos_core::abac::MEMBER)
@@ -639,23 +637,19 @@ fn board_of_workflow_item(
     Ok(None)
 }
 
-/// Which board authorizes writes to `item_id` (KAIROS-A-0006 access-check
-/// flow):
+/// The board that a BOARD rule about `item_id` asks: who decides an edge
+/// proposal (`approve_proposals`, KAIROS-A-0060), and the boards of the
+/// scope of an agent key.
 ///
-/// - board items (strategies/initiatives/tasks/ADRs-on-a-board) authorize
-///   against their OWN `board_id`;
-/// - a document authorizes against its OWNER board (`documents.board_id`,
-///   COLLIERY-T-0269). Each document has one (COLLIERY-T-3109). What the
-///   document supports does not change that. Until COLLIERY-T-3109 a
-///   document could name no board, and then took the board of its earliest
-///   `supports` parent;
-/// - `None` = no board context exists (unknown id, or an ADR not placed on
-///   a board). Callers
-///   fall back to the org-admin-only policy for tenant-wide resources
-///   ([`kairos_core::abac::TenantConfigResource`]).
+/// - a strategy, an initiative, a task or an ADR on a board: its own board;
+/// - a document: the live delivery board of its owner team
+///   ([`doc_scope_board`]). A document has no board (KAIROS-A-0094);
+/// - `None`: an unknown id, an ADR that is not placed on a board, a
+///   document of the organization, or a team with no live delivery board.
 ///
-/// An `impacts` link is not read here (COLLIERY-T-0269). It says what a
-/// document is about, and it gives no right.
+/// It does NOT say who can write a document or an ADR: that is the owner
+/// ([`creator_and_authority`]). An `impacts` link is not read here
+/// (COLLIERY-T-0269).
 ///
 /// Archived items resolve exactly as they did while live — see
 /// [`board_of_workflow_item`] for why that is load bearing.
@@ -671,59 +665,167 @@ pub fn resolve_authorization_board(
 
     // Not a board item — a document? (An off-board ADR also lands here and
     // correctly resolves to None: it is not in `documents`.)
-    Ok(documents::table
+    let owner: Option<Option<Uuid>> = documents::table
         .filter(documents::id.eq(item_id))
-        .select(documents::board_id)
-        .first::<Uuid>(conn)
+        .select(documents::team_id)
+        .first(conn)
+        .optional()?;
+    match owner.flatten() {
+        Some(team_id) => doc_scope_board(conn, team_id),
+        None => Ok(None),
+    }
+}
+
+/// The live delivery board of a team, the oldest one when old data has
+/// more. It stands for the documents of the team where a rule asks a board
+/// ([`resolve_authorization_board`]). A key whose scope has this board can
+/// write the documents of the team, as it could when this board owned them
+/// (KAIROS-T-0893).
+pub fn doc_scope_board(conn: &mut PgConnection, team_id: Uuid) -> Result<Option<Uuid>, AbacError> {
+    use crate::models::enums::BoardLevel;
+    use crate::schema::boards::dsl;
+    Ok(dsl::boards
+        .filter(dsl::team_id.eq(team_id))
+        .filter(dsl::board_level.eq(BoardLevel::Delivery))
+        .filter(dsl::deleted_at.is_null())
+        .order((dsl::created_at.asc(), dsl::id.asc()))
+        .select(dsl::id)
+        .first(conn)
         .optional()?)
 }
 
-/// The creator and the authorization board of one item, in ONE query on
-/// the table of `item_type` (KAIROS-T-0625). The caller knows the type: it
-/// loaded the item. An id that is not in that table gives `None`.
+/// Whether `user_id` is a member of the team.
+pub fn is_team_member(
+    conn: &mut PgConnection,
+    team_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, AbacError> {
+    use crate::schema::team_members::dsl;
+    Ok(diesel::select(diesel::dsl::exists(
+        dsl::team_members
+            .filter(dsl::team_id.eq(team_id))
+            .filter(dsl::user_id.eq(user_id)),
+    ))
+    .get_result(conn)?)
+}
+
+/// THE RIGHT TO WRITE THE DOCS OF AN OWNER (KAIROS-A-0094): a member of
+/// the owner team, or an organization admin. `team_id` `None` is the
+/// organization: an admin only. A board grant does not count, `*` too.
 ///
-/// The board is that of [`resolve_authorization_board`]: the board of a
-/// strategy, an initiative or a task, the board of an ADR (`None` for an ADR
-/// that is not placed on a board), the owner board of a document. Archived
-/// rows answer too, as there (KAIROS-A-0020).
-pub fn creator_and_board(
+/// It is the gate of a create and of a change of owner. An edit also lets
+/// the creator of the item through ([`edit_facts`]). The scope of an agent
+/// key is the check of the caller.
+pub fn may_write_docs(
+    conn: &mut PgConnection,
+    is_org_admin: bool,
+    user_id: Uuid,
+    team_id: Option<Uuid>,
+) -> Result<bool, AbacError> {
+    if is_org_admin {
+        return Ok(true);
+    }
+    match team_id {
+        Some(team_id) => is_team_member(conn, team_id, user_id),
+        None => Ok(false),
+    }
+}
+
+/// What gives the right to write one item: a row of
+/// [`creator_and_authority`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemAuthority {
+    /// The creator of the item.
+    pub created_by: Uuid,
+    /// The board or the owner that gives the right.
+    pub authority: Authority,
+    /// The board that the scope of an agent key is asked about: the board
+    /// of the item, or for a document [`doc_scope_board`].
+    pub scope_board: Option<Uuid>,
+}
+
+/// The creator and the authority of one item, from the table of `item_type`
+/// (KAIROS-T-0625, KAIROS-T-0893). The caller knows the type: it loaded the
+/// item. An id that is not in that table gives `None`.
+///
+/// Archived rows answer too (KAIROS-A-0020). One query for each type but a
+/// document: when the agent key of the request has a list of boards, a
+/// second one finds the board that stands for the document.
+pub fn creator_and_authority(
     conn: &mut PgConnection,
     item_type: ItemType,
     item_id: Uuid,
-) -> Result<Option<(Uuid, Option<Uuid>)>, AbacError> {
+) -> Result<Option<ItemAuthority>, AbacError> {
     use crate::schema::{adrs, documents, initiatives, strategies, tasks};
-    macro_rules! read {
+    macro_rules! on_board {
         ($table:ident) => {
             $table::table
                 .filter($table::id.eq(item_id))
-                .select(($table::created_by, $table::board_id.nullable()))
-                .first::<(Uuid, Option<Uuid>)>(conn)
+                .select(($table::created_by, $table::board_id))
+                .first::<(Uuid, Uuid)>(conn)
                 .optional()?
+                .map(|(created_by, board_id)| ItemAuthority {
+                    created_by,
+                    authority: Authority::Board(board_id),
+                    scope_board: Some(board_id),
+                })
         };
     }
     Ok(match item_type {
-        ItemType::Strategy => read!(strategies),
-        ItemType::Initiative => read!(initiatives),
-        ItemType::Task => read!(tasks),
-        ItemType::Document => read!(documents),
+        ItemType::Strategy => on_board!(strategies),
+        ItemType::Initiative => on_board!(initiatives),
+        ItemType::Task => on_board!(tasks),
+        ItemType::Document => {
+            let row: Option<(Uuid, Option<Uuid>)> = documents::table
+                .filter(documents::id.eq(item_id))
+                .select((documents::created_by, documents::team_id))
+                .first(conn)
+                .optional()?;
+            match row {
+                Some((created_by, team_id)) => Some(ItemAuthority {
+                    created_by,
+                    authority: Authority::of_owner(team_id),
+                    scope_board: scope_board_of_owner(conn, team_id)?,
+                }),
+                None => None,
+            }
+        }
         ItemType::Adr => adrs::table
             .filter(adrs::id.eq(item_id))
-            .select((adrs::created_by, adrs::board_id))
-            .first::<(Uuid, Option<Uuid>)>(conn)
-            .optional()?,
+            .select((adrs::created_by, adrs::team_id, adrs::board_id))
+            .first::<(Uuid, Option<Uuid>, Option<Uuid>)>(conn)
+            .optional()?
+            .map(|(created_by, team_id, scope_board)| ItemAuthority {
+                created_by,
+                authority: Authority::of_owner(team_id),
+                scope_board,
+            }),
     })
 }
 
+/// [`doc_scope_board`] of an owner, read only when the scope of the agent
+/// key on this thread has a list of boards: nothing else asks for it.
+pub fn scope_board_of_owner(
+    conn: &mut PgConnection,
+    team_id: Option<Uuid>,
+) -> Result<Option<Uuid>, AbacError> {
+    let limited = crate::key_scope::current().is_some_and(|(_, scope)| scope.boards.is_some());
+    match team_id {
+        Some(team_id) if limited => doc_scope_board(conn, team_id),
+        _ => Ok(None),
+    }
+}
+
 /// The facts of the edit rule for one principal and one item
-/// (COLLIERY-T-0228), and the authorization board that was asked. The
+/// (COLLIERY-T-0228), and the authority that was asked. The
 /// decision is [`kairos_core::abac::may_edit_item`]; this function only
 /// loads what it needs.
 ///
-/// The capability is the `manage_<type>` capability of `item_type`
-/// ([`kairos_core::abac::manage_capability`]). The creator and the board
-/// are [`creator_and_board`]: one query on the table of `item_type`
-/// (KAIROS-T-0625). With no board, `holds_manage` is `false`: only the
-/// creator and an admin can edit such an item.
+/// The right is that of the authority of the item
+/// ([`creator_and_authority`], KAIROS-A-0094): `manage_<type>` on the board
+/// of a strategy, an initiative or a task, and membership of the owner team
+/// of a document or an ADR. For an item of the organization,
+/// `holds_manage` is `false`: only the creator and an admin can edit it.
 ///
 /// `is_org_admin` is the role of the principal in the organization, which
 /// the caller has from the request (the tenant layer reads it, KAIROS-T-0625).
@@ -738,7 +840,8 @@ pub fn creator_and_board(
 /// return, so a caller that refuses can say which capability is missing,
 /// on which board. One edit is two queries: the row, and the capability.
 ///
-/// `edit_use` (KAIROS-T-0410): for [`kairos_core::abac::EditUse::Edit`],
+/// `edit_use` (KAIROS-T-0410) counts for an item on a board only. For
+/// [`kairos_core::abac::EditUse::Edit`],
 /// `holds_manage` is [`check_capability`], so membership of a strategy or
 /// initiative board counts. For an archive or a restore it is
 /// [`check_granted_capability`]: only a grant counts.
@@ -749,24 +852,26 @@ pub fn edit_facts(
     item_type: ItemType,
     item_id: Uuid,
     edit_use: kairos_core::abac::EditUse,
-) -> Result<(kairos_core::abac::EditFacts, Option<Uuid>), AbacError> {
+) -> Result<(kairos_core::abac::EditFacts, Option<ItemAuthority>), AbacError> {
     let manage_capability = kairos_core::abac::manage_capability(item_type);
-    let (creator, board) = creator_and_board(conn, item_type, item_id)?.unzip();
-    let board = board.flatten();
+    let found = creator_and_authority(conn, item_type, item_id)?;
+    let board = found.and_then(|item| item.scope_board);
     // KAIROS-T-0536: outside the scope of the agent key of the request, no
     // fact counts: not the creator, not the admin role, not the claim.
     if !crate::key_scope::allows(user_id, manage_capability, board) {
-        return Ok((kairos_core::abac::EditFacts::default(), board));
+        return Ok((kairos_core::abac::EditFacts::default(), found));
     }
-    let created_item = creator == Some(user_id);
-    let holds_manage = match (board, edit_use) {
-        (Some(board_id), kairos_core::abac::EditUse::Edit) => {
-            check_capability(conn, board_id, user_id, manage_capability)?
-        }
-        (Some(board_id), kairos_core::abac::EditUse::Archive) => {
-            check_granted_capability(conn, board_id, user_id, manage_capability)?
-        }
-        (None, _) => false,
+    let created_item = found.is_some_and(|item| item.created_by == user_id);
+    let holds_manage = match found.map(|item| item.authority) {
+        Some(Authority::Board(board_id)) => check_capability_with(
+            conn,
+            board_id,
+            user_id,
+            manage_capability,
+            edit_use == kairos_core::abac::EditUse::Edit,
+        )?,
+        Some(Authority::Team(team_id)) => is_team_member(conn, team_id, user_id)?,
+        Some(Authority::Organization) | None => false,
     };
     // KAIROS-T-0532: the claim of a task counts for an edit, not for an
     // archive. Read only when the other facts refuse: one query less on
@@ -783,7 +888,7 @@ pub fn edit_facts(
             is_org_admin,
             holds_claim,
         },
-        board,
+        found,
     ))
 }
 
@@ -799,10 +904,11 @@ pub struct ItemEditFacts {
     pub live: bool,
     /// The three facts. The decision is [`kairos_core::abac::may_edit_item`].
     pub facts: kairos_core::abac::EditFacts,
-    /// The `manage_<type>` capability that `facts.holds_manage` is about.
+    /// The capability that `facts.holds_manage` is about
+    /// ([`kairos_core::abac::manage_capability`]).
     pub manage_capability: &'static str,
-    /// The authorization board that was asked, if the item has one.
-    pub board_id: Option<Uuid>,
+    /// The board or the owner that was asked.
+    pub authority: Authority,
 }
 
 #[derive(QueryableByName)]
@@ -817,6 +923,8 @@ struct ItemFactRow {
     created_by: Uuid,
     #[diesel(sql_type = Nullable<SqlUuid>)]
     board_id: Option<Uuid>,
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    team_id: Option<Uuid>,
     #[diesel(sql_type = Bool)]
     live: bool,
 }
@@ -837,9 +945,9 @@ struct ItemFactRow {
 ///   or a team. The cascade is an archive, so membership of a strategy or
 ///   initiative board does not count here (KAIROS-T-0410).
 ///
-/// A document has its owner board in its row (COLLIERY-T-0269, required
-/// since COLLIERY-T-3109). No `parent` edge has a document at an end
-/// (`kairos_core::graph::check_link`), so the cascade sends none.
+/// A document and an ADR have their owner team in the row (KAIROS-A-0094).
+/// No `parent` edge has one at an end (`kairos_core::graph::check_link`),
+/// so the cascade sends none.
 ///
 /// As [`edit_facts`] does, this function loads each fact with no early
 /// return, so the caller can say which capability is missing, on which
@@ -860,30 +968,30 @@ pub fn edit_facts_of_items(
 
     let rows: Vec<ItemFactRow> = sql_query(
         r"SELECT id, 'strategy' AS entity_type, short_code, created_by,
-                 board_id, deleted_at IS NULL AS live
+                 board_id, NULL::uuid AS team_id, deleted_at IS NULL AS live
             FROM strategies WHERE id = ANY($1)
           UNION ALL
           SELECT id, 'initiative', short_code, created_by,
-                 board_id, deleted_at IS NULL
+                 board_id, NULL::uuid, deleted_at IS NULL
             FROM initiatives WHERE id = ANY($1)
           UNION ALL
           SELECT id, 'task', short_code, created_by,
-                 board_id, deleted_at IS NULL
+                 board_id, NULL::uuid, deleted_at IS NULL
             FROM tasks WHERE id = ANY($1)
           UNION ALL
           SELECT id, 'adr', short_code, created_by,
-                 board_id, deleted_at IS NULL
+                 board_id, team_id, deleted_at IS NULL
             FROM adrs WHERE id = ANY($1)
           UNION ALL
           SELECT id, 'document', short_code, created_by,
-                 board_id, deleted_at IS NULL
+                 NULL::uuid, team_id, deleted_at IS NULL
             FROM documents WHERE id = ANY($1)",
     )
     .bind::<Array<SqlUuid>, _>(item_ids)
     .load(conn)?;
 
     let is_org_admin = is_org_admin(conn, org_slug, user_id)?;
-    let mut held: HashMap<(Uuid, &'static str), bool> = HashMap::new();
+    let mut held: HashMap<(Authority, &'static str), bool> = HashMap::new();
 
     for row in rows {
         let Some(item_type) = ItemType::ALL
@@ -894,9 +1002,18 @@ pub fn edit_facts_of_items(
             continue;
         };
         let manage_capability = kairos_core::abac::manage_capability(item_type);
-        let board_id = row.board_id;
+        let (authority, scope_board) = match (item_type, row.board_id) {
+            (ItemType::Document, _) => (
+                Authority::of_owner(row.team_id),
+                scope_board_of_owner(conn, row.team_id)?,
+            ),
+            (ItemType::Adr, board_id) => (Authority::of_owner(row.team_id), board_id),
+            (_, Some(board_id)) => (Authority::Board(board_id), Some(board_id)),
+            // `board_id` is NOT NULL for a strategy, an initiative and a task.
+            (_, None) => continue,
+        };
         // KAIROS-T-0536: outside the scope of the agent key, no fact counts.
-        if !crate::key_scope::allows(user_id, manage_capability, board_id) {
+        if !crate::key_scope::allows(user_id, manage_capability, scope_board) {
             facts_of.insert(
                 row.id,
                 ItemEditFacts {
@@ -905,22 +1022,24 @@ pub fn edit_facts_of_items(
                     live: row.live,
                     facts: kairos_core::abac::EditFacts::default(),
                     manage_capability,
-                    board_id,
+                    authority,
                 },
             );
             continue;
         }
-        let holds_manage = match board_id {
-            Some(board_id) => match held.get(&(board_id, manage_capability)) {
-                Some(answer) => *answer,
-                None => {
-                    let answer =
-                        check_granted_capability(conn, board_id, user_id, manage_capability)?;
-                    held.insert((board_id, manage_capability), answer);
-                    answer
-                }
-            },
-            None => false,
+        let holds_manage = match held.get(&(authority, manage_capability)) {
+            Some(answer) => *answer,
+            None => {
+                let answer = match authority {
+                    Authority::Board(board_id) => {
+                        check_granted_capability(conn, board_id, user_id, manage_capability)?
+                    }
+                    Authority::Team(team_id) => is_team_member(conn, team_id, user_id)?,
+                    Authority::Organization => false,
+                };
+                held.insert((authority, manage_capability), answer);
+                answer
+            }
         };
         facts_of.insert(
             row.id,
@@ -936,7 +1055,7 @@ pub fn edit_facts_of_items(
                     holds_claim: false,
                 },
                 manage_capability,
-                board_id,
+                authority,
             },
         );
     }

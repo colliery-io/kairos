@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::get_json;
 use crate::auth::Auth;
+use crate::pages::doc_owner::OwnerFields;
 
 // ---------------------------------------------------------------------------
 // Entity families (the five S-0005 endpoint families)
@@ -117,12 +118,13 @@ pub struct ItemDetail {
     pub content: String,
     /// KAIROS-A-0004 optimistic-concurrency version; PATCH carries it back.
     pub version: i32,
-    /// Board placement (optional for ADRs). For a document it is the
-    /// OWNER board (COLLIERY-T-0269): the board that the document names,
-    /// which gives the right to edit it. It is not a placement: a
-    /// document has no column.
+    /// Board placement (optional for ADRs). A document has none.
     #[serde(default)]
     pub board_id: Option<String>,
+    /// The team (UUID): for a document and an ADR, the owner team, and `None`
+    /// is the organization (KAIROS-A-0094). A task has the team of its board.
+    #[serde(default)]
+    pub team_id: Option<String>,
     #[serde(default)]
     pub column_id: Option<String>,
     /// The repositories that a document or an ADR impacts
@@ -961,22 +963,21 @@ pub async fn update_metadata(
 
 /// Body of `POST /api/documents` (mirror of:
 /// `kairos_client::types::CreateDocumentRequest`, partial — the
-/// template-create flow's fields). A document has an owner
-/// (COLLIERY-T-0269): the body has `board`, or `parent_short_code`, or
-/// the two. A field with no value is not in the body.
+/// template-create flow's fields). A document has one owner: `team`, or
+/// `organization: true` (KAIROS-A-0094). A field with no value is not in the
+/// body.
 #[derive(Debug, Serialize)]
 pub struct CreateDocumentBody {
     pub title: String,
     pub template_id: String,
-    /// The owner board, by slug. Required (COLLIERY-T-3109).
-    pub board: String,
+    #[serde(flatten)]
+    pub owner: OwnerFields,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_short_code: Option<String>,
 }
 
 /// `POST /api/documents` — create-from-template. The document names its
-/// owner board (COLLIERY-T-0269, required since COLLIERY-T-3109), and can
-/// support a workflow parent.
+/// owner, and can support a workflow parent.
 pub async fn create_document(
     auth: Auth,
     body: &CreateDocumentBody,
@@ -984,37 +985,50 @@ pub async fn create_document(
     crate::api::post_json(auth, "/api/documents", body).await
 }
 
-/// Body of `PATCH /api/documents/{short_code}/board` (mirror of:
-/// `kairos_client::types::SetDocumentBoardRequest`). `board` is required:
-/// the owner board cannot be removed (COLLIERY-T-3109).
+/// Body of `PATCH /api/documents/{short_code}/owner` (mirror of:
+/// `kairos_client::types::SetDocumentOwnerRequest`).
 #[derive(Debug, Serialize)]
-struct SetDocumentBoardBody<'a> {
-    board: &'a str,
+struct SetDocumentOwnerBody {
+    #[serde(flatten)]
+    owner: OwnerFields,
     /// COLLIERY-T-3101: the document also gets the next code of the new
-    /// board. On the wire only when it is set (COLLIERY-T-3104).
+    /// owner. On the wire only when it is set (COLLIERY-T-3104).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     rename: bool,
 }
 
-/// `PATCH /api/documents/{short_code}/board` — change the owner board of a
-/// document (COLLIERY-T-0269). With `rename`, the document gets the next
-/// code of the new board, and the old code is retired (COLLIERY-T-3101).
-/// Refusals the panel shows inline: 403 without `manage_documents` on the
-/// two boards, 422 `RENAME_NOT_NEEDED` for a new board with the same
-/// prefix, 404 for an unknown board.
-pub async fn set_document_board(
+/// `PATCH /api/documents/{short_code}/owner` — change the owner of a
+/// document (KAIROS-T-0893). With `rename`, the document gets the next code
+/// of the new owner, and the old code is retired (COLLIERY-T-3101).
+/// Refusals the panel shows inline: 403 for a person who does not write for
+/// the two owners, 422 `RENAME_NOT_NEEDED` for a new owner with the same
+/// prefix, 404 for an unknown team.
+pub async fn set_document_owner(
     auth: Auth,
     code: &str,
-    board: &str,
+    owner: OwnerFields,
     rename: bool,
 ) -> Result<ItemDetail, ApiError> {
     send_json(
         auth,
         Verb::Patch,
-        &format!("/api/documents/{code}/board"),
-        Some(&SetDocumentBoardBody { board, rename }),
+        &format!("/api/documents/{code}/owner"),
+        Some(&SetDocumentOwnerBody { owner, rename }),
     )
     .await
+}
+
+/// mirror of: `kairos_client::types_org::Team` (partial): the owner team.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct OwnerTeam {
+    pub name: String,
+    pub slug: String,
+}
+
+/// `GET /api/teams/{id}` — the name of the owner team of a document or an
+/// ADR.
+pub async fn fetch_owner_team(auth: Auth, team_id: &str) -> Result<OwnerTeam, ApiError> {
+    get_json(auth, &format!("/api/teams/{team_id}")).await
 }
 
 /// Body of `POST /api/{family}/{short_code}/impacts` (mirror of:
@@ -1960,24 +1974,21 @@ mod tests {
         assert!(envelope.error.details.current.is_none());
     }
 
-    /// COLLIERY-T-3104: the owner-board body has `rename` only when it is
-    /// set, and `board` always (COLLIERY-T-3109: it cannot be removed).
+    /// COLLIERY-T-3104: the owner body has `rename` only when it is set, and
+    /// one owner always (KAIROS-A-0094).
     #[test]
-    fn the_owner_board_body_has_rename_only_when_it_is_set() {
-        let body = serde_json::to_value(SetDocumentBoardBody {
-            board: "web-delivery",
-            rename: false,
-        })
-        .expect("serializes");
-        assert_eq!(body, serde_json::json!({"board": "web-delivery"}));
-        let body = serde_json::to_value(SetDocumentBoardBody {
-            board: "web-delivery",
-            rename: true,
-        })
-        .expect("serializes");
+    fn the_owner_body_has_rename_only_when_it_is_set() {
+        let body = |rename| {
+            serde_json::to_value(SetDocumentOwnerBody {
+                owner: OwnerFields::of("web"),
+                rename,
+            })
+            .expect("serializes")
+        };
+        assert_eq!(body(false), serde_json::json!({"team": "web"}));
         assert_eq!(
-            body,
-            serde_json::json!({"board": "web-delivery", "rename": true})
+            body(true),
+            serde_json::json!({"team": "web", "rename": true})
         );
     }
 

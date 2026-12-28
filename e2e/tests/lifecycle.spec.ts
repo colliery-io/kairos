@@ -2,7 +2,7 @@
 // against the seed plus one lifecycle write:
 //
 //   1. REAL PKCE login (alice)
-//   2. reach the seeded PRD (DEMO-D-0001) in-app: initiatives board →
+//   2. reach the seeded PRD (WEB-D-0001) in-app: initiatives board →
 //      Portal sign-up flow → Supporting material link
 //   3. the document page renders the LIFECYCLE badge (draft — new docs
 //      are born draft; the legacy 'Document status' metadata is gone) and
@@ -33,7 +33,7 @@ test('document lifecycle: badge, free transitions, scoped picker', async ({
   });
 
   // 2. Navigate to the seeded PRD --------------------------------------------
-  await test.step('reach DEMO-D-0001 via the initiative detail', async () => {
+  await test.step('reach WEB-D-0001 via the initiative detail', async () => {
     await page.locator('.kairos-board-tile', { hasText: 'Initiatives' }).click();
     await page.waitForURL(/\/boards\/initiatives/);
     await page
@@ -45,9 +45,9 @@ test('document lifecycle: badge, free transitions, scoped picker', async ({
       has: page.locator('.cl-panel__title', { hasText: 'Relationships' }),
     });
     await relationships
-      .getByRole('link', { name: /DEMO-D-0001/ })
+      .getByRole('link', { name: /WEB-D-0001/ })
       .click();
-    await page.waitForURL(/\/items\/DEMO-D-0001/);
+    await page.waitForURL(/\/items\/WEB-D-0001/);
   });
 
   // 3. Lifecycle badge + panel, distinct from metadata -----------------------

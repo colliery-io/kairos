@@ -1,10 +1,10 @@
 //! `/api/adrs` (KAIROS-S-0005) — see [`super`] for the shared T-0018
 //! handler pattern. ADR board placement is optional (both `board_id` and
-//! `column_id`, or neither): on-board ADRs authorize against their board;
-//! off-board ADRs have no board context, so the create falls back to the
-//! org-admin-only policy (KAIROS-A-0006) and transitions are 422
-//! `ITEM_NOT_ON_BOARD` (T-0010's typed error). An edit of an off-board ADR
-//! is for its creator or an org admin (the edit rule, COLLIERY-T-0228).
+//! `column_id`, or neither). The board gives the column of an ADR and the
+//! right to move it. The right to write it comes from its owner
+//! (KAIROS-A-0094): the team of the board that it is created on, or the
+//! organization for a board with no team and for no board. A transition of
+//! an off-board ADR is 422 `ITEM_NOT_ON_BOARD` (T-0010's typed error).
 
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
@@ -24,8 +24,8 @@ use super::convert::{IntoDto, attach_impact, attach_impacts};
 use super::documents::{clamp_impact_list, impacting_ids};
 use super::{
     Liveness, atomically, map_board_error, map_graph_error, map_item_error, opt_board_id_by_ref,
-    parse_opt_uuid, parse_uuid, require_capability, require_edge_write, require_item_edit,
-    resolve_live_ref,
+    parse_opt_uuid, parse_uuid, require_capability, require_docs_write, require_edge_write,
+    require_item_edit, resolve_live_ref,
 };
 use crate::app::AppState;
 use crate::body::ApiJson;
@@ -33,9 +33,6 @@ use crate::error::ApiError;
 use crate::input::ApiQuery;
 use crate::middleware::auth::AuthContext;
 use crate::middleware::tenant::TenantContext;
-
-/// The A-0006 manage capability for this family.
-const MANAGE: &str = "manage_adrs";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -165,8 +162,10 @@ pub(crate) async fn get_adr(
     Ok(Json(adr))
 }
 
-/// Create an ADR. On a board: requires `manage_adrs` on that board.
-/// Off-board (no `board_id`): org-admin-only (A-0006 fallback).
+/// Create an ADR. Its owner is the team of the board (KAIROS-A-0094). A
+/// member of that team or an organization admin can create it. On a board
+/// with no team, and with no `board_id`, the organization owns it. Then only
+/// an admin can create it.
 ///
 /// `parent` (KAIROS-T-0591) is the short code of the item that the ADR
 /// supports: a strategy, an initiative or a task. The ADR and its
@@ -179,9 +178,9 @@ pub(crate) async fn get_adr(
     request_body = dto::CreateAdrRequest,
     responses(
         (status = 201, description = "Created", body = dto::Adr),
-        (status = 403, description = "Missing capability", body = dto::ErrorEnvelope),
+        (status = 403, description = "The caller is not a member of the team of the board, or not an organization admin for an ADR of the organization", body = dto::ErrorEnvelope),
         (status = 409, description = "REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request", body = dto::ErrorEnvelope),
-        (status = 422, description = "Unknown board/column/parent, a parent that is not a strategy, an initiative or a task, or bad date", body = dto::ErrorEnvelope),
+        (status = 422, description = "Unknown board/column/parent, a board that is not an ADR board, a parent that is not a strategy, an initiative or a task, or bad date", body = dto::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn create_adr(
@@ -209,13 +208,12 @@ pub(crate) async fn create_adr(
         .transpose()?;
     let user = auth.user_id;
     let role = tenant.role;
-    let slug = tenant.slug.clone();
     let created = state
         .blocking
         .run(&tenant.slug, move |conn| {
             crate::api::idempotency::run(conn, keyed, StatusCode::CREATED, |conn| {
                 let board_id = opt_board_id_by_ref(conn, body.board_id.as_deref())?;
-                require_capability(conn, &slug, board_id, user, MANAGE)?;
+                require_adr_create(conn, role, user, board_id)?;
                 // KAIROS-T-0591: the parent is checked before the first write.
                 let parent = body
                     .parent
@@ -271,6 +269,27 @@ pub(crate) async fn create_adr(
     Ok(created)
 }
 
+/// The gate of the create of an ADR, for REST, MCP `create_item` and
+/// `promote_note`: the right to write the docs of the team of the board
+/// (KAIROS-A-0094). The scope of an agent key is asked about the board. A
+/// board that is not an ADR board is refused first
+/// ([`items::require_adr_board`], which `items::create_adr` asks too).
+pub(crate) fn require_adr_create(
+    conn: &mut PgConnection,
+    role: kairos_db::models::OrgRole,
+    user: uuid::Uuid,
+    board_id: Option<uuid::Uuid>,
+) -> Result<(), ApiError> {
+    let team_id = match board_id {
+        Some(board_id) => {
+            items::require_adr_board(conn, board_id).map_err(map_item_error)?;
+            items::board_team(conn, board_id).map_err(map_item_error)?
+        }
+        None => None,
+    };
+    require_docs_write(conn, role, user, team_id, board_id)
+}
+
 /// The `parent` of an ADR create (KAIROS-T-0591): a live strategy,
 /// initiative or task, the source of the `supports` edge. A retired code
 /// finds its item. Each refusal is a 422 `VALIDATION` with
@@ -290,8 +309,7 @@ fn supported_item(conn: &mut PgConnection, code: &str) -> Result<super::LiveRef,
 /// Update ADR content (KAIROS-A-0004 optimistic concurrency).
 ///
 /// The edit rule applies (COLLIERY-T-0228). The caller created the
-/// ADR, holds `manage_adrs` on its board, or is an organization admin.
-/// An off-board ADR has no board: its creator or an organization admin.
+/// ADR, is a member of its owner team, or is an organization admin.
 #[utoipa::path(
     patch,
     path = "/api/adrs/{short_code}",
@@ -300,7 +318,7 @@ fn supported_item(conn: &mut PgConnection, code: &str) -> Result<super::LiveRef,
     request_body = dto::UpdateContentRequest,
     responses(
         (status = 200, description = "Updated (new version)", body = dto::Adr),
-        (status = 403, description = "Refused by the edit rule: the caller did not create the item and lacks the capability", body = dto::ErrorEnvelope),
+        (status = 403, description = "Refused by the edit rule: the caller did not create the ADR, and is not a member of its owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
         (status = 409, description = "Stale version; details.current carries the current entity", body = dto::ErrorEnvelope),
     ),
@@ -317,40 +335,42 @@ pub(crate) async fn update_adr(
     let updated = state
         .blocking
         .run(&tenant.slug, move |conn| {
-            // KAIROS-T-0635: the rights need no content.
-            let (adr_id, _) = crate::api::meta::resolve_family_item(
-                conn,
-                "adrs",
-                &short_code,
-                Liveness::LiveOnly,
-            )?;
-            require_item_edit(conn, role, user, adr_id, ItemType::Adr)?;
-            let update = items::ContentUpdate {
-                new_title: body.title.as_deref(),
-                new_content: &body.content,
-                expected_version: body.version,
-            };
-            match items::update_item_content(conn, ItemType::Adr, adr_id, update, user) {
-                Ok(_) => {
-                    let updated = load(conn, &short_code, Liveness::LiveOnly)?;
-                    render(conn, updated)
-                }
-                Err(items::ItemError::VersionConflict {
-                    expected_version,
-                    current_version,
-                    ..
-                }) => {
-                    let current = load(conn, &short_code, Liveness::LiveOnly)?;
-                    let current = render(conn, current)?;
-                    Err(ApiError::conflict(format!(
-                        "The request has the version {expected_version}, and the current \
+            atomically(conn, |conn| {
+                // KAIROS-T-0635: the rights need no content.
+                let (adr_id, _) = crate::api::meta::resolve_family_item(
+                    conn,
+                    "adrs",
+                    &short_code,
+                    Liveness::LiveOnly,
+                )?;
+                require_item_edit(conn, role, user, adr_id, ItemType::Adr)?;
+                let update = items::ContentUpdate {
+                    new_title: body.title.as_deref(),
+                    new_content: &body.content,
+                    expected_version: body.version,
+                };
+                match items::update_item_content(conn, ItemType::Adr, adr_id, update, user) {
+                    Ok(_) => {
+                        let updated = load(conn, &short_code, Liveness::LiveOnly)?;
+                        render(conn, updated)
+                    }
+                    Err(items::ItemError::VersionConflict {
+                        expected_version,
+                        current_version,
+                        ..
+                    }) => {
+                        let current = load(conn, &short_code, Liveness::LiveOnly)?;
+                        let current = render(conn, current)?;
+                        Err(ApiError::conflict(format!(
+                            "The request has the version {expected_version}, and the current \
                          version is {current_version}. Get the item again, and make the \
                          edit on the current version."
-                    ))
-                    .with_details(json!({ "current": current })))
+                        ))
+                        .with_details(json!({ "current": current })))
+                    }
+                    Err(e) => Err(map_item_error(e)),
                 }
-                Err(e) => Err(map_item_error(e)),
-            }
+            })
         })
         .await?;
     Ok(Json(updated))
@@ -359,8 +379,7 @@ pub(crate) async fn update_adr(
 /// Soft-delete an ADR.
 ///
 /// The edit rule applies (COLLIERY-T-0228). The caller created the
-/// ADR, holds `manage_adrs` on its board, or is an organization admin.
-/// An off-board ADR has no board: its creator or an organization admin.
+/// ADR, is a member of its owner team, or is an organization admin.
 #[utoipa::path(
     delete,
     path = "/api/adrs/{short_code}",
@@ -368,7 +387,7 @@ pub(crate) async fn update_adr(
     params(("short_code" = String, Path, description = "ADR short code")),
     responses(
         (status = 200, description = "Soft-deleted; notes the cascade", body = dto::DeleteResponse),
-        (status = 403, description = "Refused by the edit rule: the caller did not create the item and lacks the capability", body = dto::ErrorEnvelope),
+        (status = 403, description = "Refused by the edit rule: the caller did not create the ADR, and is not a member of its owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
     ),
 )]

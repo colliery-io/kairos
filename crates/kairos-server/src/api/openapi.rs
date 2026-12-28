@@ -104,8 +104,8 @@ use crate::app::AppState;
         crate::api::documents::create_document,
         crate::api::documents::update_document,
         crate::api::documents::set_lifecycle,
-        // The owner board of a document (COLLIERY-T-0269).
-        crate::api::documents::set_board,
+        // The owner of a document (KAIROS-T-0893).
+        crate::api::documents::set_owner,
         crate::api::documents::delete_document,
         crate::api::adrs::list_adrs,
         crate::api::adrs::get_adr,

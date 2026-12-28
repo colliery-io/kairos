@@ -27,7 +27,8 @@
 //! - `svc`   — org admin: passes each capability gate, so that a refusal
 //!   here is a refusal of the RELATIONSHIP and not of the caller,
 //! - `alice` — org member: the capability path of an ADR with a parent
-//!   (`manage_adrs` on the ADR board alone, COLLIERY-T-0228).
+//!   (a member of the team of the ADR board, COLLIERY-T-0228,
+//!   KAIROS-A-0094).
 
 mod common;
 
@@ -192,12 +193,11 @@ struct CountRow {
     n: i64,
 }
 
-/// The arguments of `create_item`, with the owner board for a document: a
-/// document must have `board` (COLLIERY-T-3109), and this test is about
-/// the parent.
-fn with_board(item_type: &str, mut arguments: Value) -> Value {
+/// The arguments of `create_item`, with the owner for a document: a document
+/// must have one (KAIROS-A-0094), and this test is about the parent.
+fn with_owner(item_type: &str, mut arguments: Value) -> Value {
     if item_type == "document" {
-        arguments["board"] = json!("initiatives");
+        arguments["organization"] = json!(true);
     }
     arguments
 }
@@ -396,7 +396,6 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     )
     .expect("creating the delivery board");
     let initiative_board = board_id_of(&mut conn, BoardLevel::Initiative);
-    let adr_board = board_id_of(&mut conn, BoardLevel::Adr);
     sql_query("SET search_path TO public")
         .execute(&mut conn)
         .expect("resetting search_path");
@@ -432,7 +431,7 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     let document = mcp
         .create(
             json!({"item_type": "document", "title": "Seed document", "parent": initiative,
-                   "board": "initiatives"}),
+                   "organization": true}),
             "ACME-D-",
         )
         .await;
@@ -481,7 +480,7 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
         let (is_error, text) = mcp
             .call(
                 "create_item",
-                with_board(
+                with_owner(
                     item_type,
                     json!({
                         "item_type": item_type,
@@ -516,7 +515,7 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
             let (is_error, text) = mcp
                 .call(
                     "create_item",
-                    with_board(
+                    with_owner(
                         item_type,
                         json!({"item_type": item_type, "title": title, "parent": parent}),
                     ),
@@ -539,7 +538,8 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     let before = footprint(&mut conn);
     let err = match svc
         .create_document(&CreateDocumentRequest {
-            board: initiative_board.to_string(),
+            team: None,
+            organization: true,
             title: "Quixlo document over REST".into(),
             content: Some("This content must not be stored.".into()),
             template_id: None,
@@ -589,7 +589,7 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
         let (is_error, text) = mcp
             .call(
                 "create_item",
-                with_board(
+                with_owner(
                     item_type,
                     json!({
                         "item_type": item_type,
@@ -614,7 +614,8 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     let before = footprint(&mut conn);
     let result = svc
         .create_document(&CreateDocumentRequest {
-            board: initiative_board.to_string(),
+            team: None,
+            organization: true,
             title: "Vextrum document over REST".into(),
             content: Some("This content must not be stored.".into()),
             template_id: None,
@@ -661,13 +662,12 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     let _ = drain_events(&mut listener).await;
 
     // A member. COLLIERY-T-0228: the gate of an ADR with a parent is
-    // `manage_adrs` on the ADR board, and no more. She creates the ADR, so
-    // the link rule lets her link it to a parent that she cannot edit.
-    // Until then the parent asked for `manage_documents` on its board, as a
-    // stand-in for a link rule that did not exist.
+    // the right to write the ADRs of the team of the board (KAIROS-A-0094),
+    // and no more. She creates the ADR, so the link rule lets her link it to
+    // a parent that she cannot edit.
     //
-    // The refusal that leaves nothing is kept, one step earlier: with no
-    // `manage_adrs` she cannot create the ADR, and the parent changes
+    // The refusal that leaves nothing is kept, one step earlier: in no team
+    // of the board she cannot create the ADR, and the parent changes
     // nothing about that.
     let mut alice_mcp = McpSession::open(&server.base_url, &alice_token).await;
     let before = footprint(&mut conn);
@@ -679,10 +679,10 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
         .await;
     assert!(
         is_error,
-        "a member with no capability on the ADR board: {text}"
+        "a member who is not in the team of the ADR board: {text}"
     );
     assert!(text.starts_with("FORBIDDEN"), "{text}");
-    assert!(text.contains("manage_adrs"), "{text}");
+    assert!(text.contains("write_docs"), "{text}");
     assert_nothing_written(
         &mut conn,
         &mut listener,
@@ -690,15 +690,14 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
         &svc,
         "Grommet decision",
         before,
-        "ADR from a member with no capability on the ADR board",
+        "ADR from a member who is not in the team of the ADR board",
     )
     .await;
 
     sql_query("SET search_path TO org_acme, public")
         .execute(&mut conn)
         .expect("pinning search_path");
-    abac::grant_capability(&mut conn, adr_board, alice_id, "manage_adrs", svc_id)
-        .expect("grant manage_adrs");
+    common::adr_team(&mut conn, "deciders", &[alice_id]);
     // She holds nothing on the board of the parent, and did not create it.
     assert!(
         !abac::authorize(
@@ -706,7 +705,7 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
             "acme",
             initiative_board,
             alice_id,
-            "manage_documents"
+            "manage_initiatives"
         )
         .expect("authorize"),
         "the fixture gives her no capability on the board of the parent"
@@ -722,7 +721,7 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
         .await;
     assert!(
         !is_error,
-        "a member with `manage_adrs` and nothing on the parent: {text}"
+        "a member of the team of the board, with nothing on the parent: {text}"
     );
     assert!(
         text.contains(&format!("parent: {initiative} (supports edge created).")),

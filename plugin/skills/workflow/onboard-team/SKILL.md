@@ -74,7 +74,7 @@ Ask the person which lines to work on, in which order.
 
 - **No team:** `create_team {name, slug, code_prefix}`. It makes the team and its delivery board (`{slug}-delivery`); an ADR board is a question of step 3. The prefix does not change later, so agree it with the person first.
 - **A different name or type:** `update_team`.
-- **Members:** `add_team_member {team, user}` for each person. Membership gives `manage_tasks`, `manage_documents` and `transition_items` on the boards of the team, and the right to edit the team page. `remove_team_member` takes a person off.
+- **Members:** `add_team_member {team, user}` for each person. Membership gives `manage_tasks` and `transition_items` on the boards of the team. It also gives the right to write the documents, the ADRs and the pages of the team. `remove_team_member` takes a person off.
 - **An agent of the team** (a service account or the agent key of a person) must also be a member to edit the team page. A board capability does not give that right.
 - **Extra rights:** `grant_capability` or `set_board_capabilities`, for example `configure_boards` for the person who looks after the board.
 

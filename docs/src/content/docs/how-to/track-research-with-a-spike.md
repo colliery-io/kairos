@@ -118,7 +118,7 @@ that waited.
   Findings document with the spike as its parent, then link it:
 
   ```sh
-  kairos documents create --board delivery --template research_findings \
+  kairos documents create --team web --template research_findings \
     --parent ACME-T-0042 --title "Findings: index time of a large repository"
   kairos link ACME-D-0009 informs ACME-I-0007
   ```

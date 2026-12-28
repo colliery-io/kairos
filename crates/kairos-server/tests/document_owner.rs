@@ -1,27 +1,28 @@
-//! Integration test for COLLIERY-T-0269: a document names its board, and
-//! impacts a repository. COLLIERY-T-3109: each document has an owner board.
+//! Integration test for KAIROS-T-0893 (KAIROS-A-0094): a team or the
+//! organization owns a document, and the document impacts a repository. Until
+//! then the owner was a board (COLLIERY-T-0269, COLLIERY-T-3109).
 //!
-//! THE MODEL (the owner decided it on 2026-09-29).
+//! THE MODEL.
 //!
 //! | Link | What it says |
 //! |---|---|
-//! | document -> board | The OWNER. The board gives the right to edit. |
+//! | document -> team, or the organization | The OWNER. It gives the right to write. |
 //! | document -> repository, `impacts` | What the document is ABOUT. It gives NO right. |
 //!
 //! THE RULES.
-//! 1. A document has an owner board at its create: `board` is required
-//!    (COLLIERY-T-3109). A create with no board is refused, and the refusal
-//!    names `board`. A parent does not give an owner board.
-//! 2. The authorization board of a document is its owner board.
-//! 3. The edit rule does not change: the creator, `manage_documents` on
-//!    the authorization board, an organization admin.
-//! 4. The last `supports` edge of a document can go. The owner board of a
-//!    document cannot be removed (422 `VALIDATION` that names `board`).
-//! 5. The change of the owner is a move: `manage_documents` on the board
-//!    that owns the document now AND on the new board.
+//! 1. A create names one owner: `team`, or `organization: true`. None, or
+//!    the two, is refused, and the refusal says what to send. A `board` is
+//!    refused, and the refusal names `team`. A parent gives no owner.
+//! 2. A member of the owner team writes. An organization admin writes all,
+//!    and only an admin writes the documents of the organization.
+//! 3. The creator can edit. A grant on a board gives no right.
+//! 4. The last `supports` edge of a document can go. A document always has
+//!    one owner.
+//! 5. The change of the owner needs the right on the owner now AND on the
+//!    new owner.
 //! 6. An `impacts` link needs the right to edit the document or the ADR,
 //!    and no right on the repository. The link gives no right.
-//! 7. A document that names a board is not a card of that board.
+//! 7. A document is not on a board.
 //!
 //! This is a security boundary, so the negative cases are the contract.
 //! Each refusal is checked where the data is stored.
@@ -34,7 +35,7 @@
 //!
 //! Cast:
 //! - `svc`   — org admin: sets the world up,
-//! - `alice` — member of team `web`; NO grant on the board of `platform`,
+//! - `alice` — member of team `web`,
 //! - `bob`   — member of team `platform`,
 //! - `carol` — org member in no team.
 
@@ -55,7 +56,8 @@ use common::{
 };
 use kairos_client::types::{
     Adr, CreateAdrRequest, CreateDocumentRequest, CreateInitiativeRequest, CreateStrategyRequest,
-    CreateTaskRequest, Document, ImpactListQuery, Pagination, Task, UpdateContentRequest,
+    CreateTaskRequest, Document, ImpactListQuery, Pagination, SetDocumentOwnerRequest, Task,
+    UpdateContentRequest,
 };
 use kairos_client::types_meta::{ActivityQuery, CreateRelationshipRequest};
 use kairos_client::types_org::{AddBoardMemberRequest, AddTeamMemberRequest, CreateTeamRequest};
@@ -70,23 +72,27 @@ use kairos_server::middleware::auth::Authenticator;
 
 const SCRATCH_DB: &str = "kairos_document_owner_t0269_test";
 
-/// The text of the refusal of a document create with no board
-/// (COLLIERY-T-3109). `request` is `request` (REST) or `call` (MCP), and
-/// `board` is the name of the input.
-fn no_board_text(request: &str, board: &str) -> String {
+/// The owner "the organization" of the helpers below; each other text is a
+/// team.
+const ORG: &str = "@organization";
+
+/// The text of the refusal of an owner that is not one. `request` is
+/// `request` (REST) or `call` (MCP), `fault` is what is wrong, and `team` and
+/// `organization` are the names of the inputs.
+fn owner_text(request: &str, fault: &str, team: &str, organization: &str) -> String {
     format!(
-        "The {request} has no {board}. Each document must have an owner board. Send {board}: \
-         the slug or the id of the board that owns the document. The code of the document \
-         gets the prefix of that board."
+        "The {request} {fault}. A document has one owner: a team or the organization. Send \
+         {team}, the slug or the id of the owner team. For the organization, send \
+         {organization} (only an organization admin can)."
     )
 }
 
-/// The text of the refusal of a change of the owner board with no board.
-fn board_stays_text(name: &str) -> String {
-    format!(
-        "Each document has an owner board, and you cannot remove it. Send {name}: the \
-         slug or the id of the new owner board."
-    )
+fn rest_owner_text(fault: &str) -> String {
+    owner_text("request", fault, "team", "organization: true")
+}
+
+fn mcp_owner_text(fault: &str) -> String {
+    owner_text("call", fault, "`team`", "`organization: true`")
 }
 
 fn user_id(conn: &mut PgConnection, email: &str) -> Uuid {
@@ -186,18 +192,23 @@ fn impacts_between(conn: &mut PgConnection, item: &str, slug: &str) -> i64 {
     .count
 }
 
-/// `documents.board_id` of the document, read from the table.
-fn stored_board(conn: &mut PgConnection, document: &str) -> Option<String> {
+/// The owner of the document, read from the table: the slug of the team, or
+/// [`ORG`].
+fn stored_owner(conn: &mut PgConnection, document: &str) -> String {
     #[derive(QueryableByName)]
     struct Row {
         #[diesel(sql_type = Nullable<Text>)]
-        board_id: Option<String>,
+        slug: Option<String>,
     }
-    diesel::sql_query("SELECT board_id::text AS board_id FROM documents WHERE short_code = $1")
-        .bind::<Text, _>(document)
-        .get_result::<Row>(conn)
-        .unwrap_or_else(|e| panic!("no document {document}: {e}"))
-        .board_id
+    diesel::sql_query(
+        "SELECT t.slug FROM documents d LEFT JOIN teams t ON t.id = d.team_id \
+          WHERE d.short_code = $1",
+    )
+    .bind::<Text, _>(document)
+    .get_result::<Row>(conn)
+    .unwrap_or_else(|e| panic!("no document {document}: {e}"))
+    .slug
+    .unwrap_or_else(|| ORG.to_string())
 }
 
 /// `updated_at` of the document as text, read from the table.
@@ -522,12 +533,22 @@ async fn task_by(client: &KairosClient, board: &str, title: &str, repo: Option<&
         .unwrap_or_else(|e| panic!("creating task {title:?}: {e}"))
 }
 
-/// The body of a document create. `board: None` sends an empty board, which
-/// the server refuses (COLLIERY-T-3109).
-fn document(board: Option<&str>, parent: Option<&str>, title: &str) -> CreateDocumentRequest {
+/// The body of a change of the owner.
+fn owner(name: &str) -> SetDocumentOwnerRequest {
+    SetDocumentOwnerRequest {
+        team: (name != ORG).then(|| name.to_string()),
+        organization: name == ORG,
+        rename: false,
+    }
+}
+
+/// The body of a document create. `None` names no owner, which the server
+/// refuses.
+fn document(owner: Option<&str>, parent: Option<&str>, title: &str) -> CreateDocumentRequest {
     CreateDocumentRequest {
         title: title.into(),
-        board: board.unwrap_or_default().to_string(),
+        team: owner.filter(|name| *name != ORG).map(str::to_string),
+        organization: owner == Some(ORG),
         content: Some("original content".into()),
         template_id: None,
         parent_short_code: parent.map(str::to_string),
@@ -538,12 +559,12 @@ fn document(board: Option<&str>, parent: Option<&str>, title: &str) -> CreateDoc
 /// if the server refuses it.
 async fn document_by(
     client: &KairosClient,
-    board: Option<&str>,
+    owner: Option<&str>,
     parent: Option<&str>,
     title: &str,
 ) -> Document {
     client
-        .create_document(&document(board, parent, title))
+        .create_document(&document(owner, parent, title))
         .await
         .unwrap_or_else(|e| panic!("creating document {title:?}: {e}"))
 }
@@ -658,7 +679,7 @@ fn sorted(mut codes: Vec<String>) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack() {
+async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack() {
     let mut admin_conn = recreate_scratch_db(SCRATCH_DB);
     let scratch_url = with_database(&common::admin_database_url(), SCRATCH_DB);
     let mut conn = PgConnection::establish(&scratch_url).expect("connecting to scratch database");
@@ -716,8 +737,10 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     }
     let platform_board = teams[0].delivery_board_id.clone().expect("platform board");
     let web_board = teams[1].delivery_board_id.clone().expect("web board");
-    const PLATFORM: &str = "platform-delivery";
-    const WEB: &str = "web-delivery";
+    const PLATFORM: &str = "platform";
+    const WEB: &str = "web";
+    const PLATFORM_BOARD: &str = "platform-delivery";
+    let (platform_id, web_id) = (teams[0].id.clone(), teams[1].id.clone());
     for (team, member) in [(&teams[0], bob_id), (&teams[1], alice_id)] {
         svc.add_team_member(
             &team.id,
@@ -756,20 +779,25 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     // A. The create
     // =======================================================================
     let created = checks.allowed(
-        "A1 REST: a document with a board and no parent",
-        bob.create_document(&document(Some(&platform_board), None, "A1: board only"))
+        "A1 REST: a document of a team, by the id, and no parent",
+        bob.create_document(&document(Some(&platform_id), None, "A1: owner only"))
             .await,
     );
     let a1 = created.expect("A1 is the base of later cases");
     checks.same(
-        "A1: the response has the owner board",
-        a1.board_id.clone(),
-        platform_board.clone(),
+        "A1: the response has the owner team",
+        a1.team_id.clone(),
+        Some(platform_id.clone()),
     );
     checks.same(
-        "A1: the row has the owner board",
-        stored_board(&mut conn, &a1.short_code),
-        Some(platform_board.clone()),
+        "A1: the row has the owner team",
+        stored_owner(&mut conn, &a1.short_code),
+        PLATFORM.to_string(),
+    );
+    checks.check(
+        "A1: the code has the prefix of the delivery board of the team",
+        a1.short_code.starts_with("PLATFORM-D-"),
+        &a1.short_code,
     );
     checks.same(
         "A1: the document supports nothing",
@@ -782,10 +810,10 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         format!("{:?}", a1.impacts),
     );
 
-    // A parent does not give a document an owner board (COLLIERY-T-3109).
+    // A parent gives a document no owner.
     let before = document_count(&mut conn);
     let refusal = checks.refused_with(
-        "A2 REST: a document with a parent and no board is refused",
+        "A2 REST: a document with a parent and no owner is refused",
         422,
         "VALIDATION",
         bob.create_document(&document(None, Some(&of_bob.short_code), "A2: parent only"))
@@ -793,40 +821,64 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     );
     if let Some((message, details)) = refusal {
         checks.same(
-            "A2: the refusal names board",
+            "A2: the refusal says what to send",
             (message, details["field"].as_str().map(str::to_string)),
-            (no_board_text("request", "board"), Some("board".to_string())),
+            (rest_owner_text("names no owner"), Some("team".to_string())),
         );
     }
+    for (what, body, fault) in [
+        (
+            "a null team",
+            json!({"title": "A2", "team": null}),
+            "names no owner",
+        ),
+        (
+            "an empty team",
+            json!({"title": "A2", "team": " "}),
+            "names no owner",
+        ),
+        (
+            "organization: false",
+            json!({"title": "A2", "organization": false}),
+            "names no owner",
+        ),
+        (
+            "a team and the organization",
+            json!({"title": "A2", "team": PLATFORM, "organization": true}),
+            "names two owners",
+        ),
+    ] {
+        let (status, reply) = svc
+            .raw_request(Method::POST, "/api/documents", Some(&body))
+            .await
+            .expect("POST with no one owner");
+        checks.check(
+            &format!("A2 REST: {what} is refused, and the refusal says what to send"),
+            status == 422
+                && reply["error"]["code"] == "VALIDATION"
+                && reply["error"]["details"]["field"] == "team"
+                && reply["error"]["message"] == rest_owner_text(fault).as_str(),
+            format!("{status} {reply}"),
+        );
+    }
+    // A client of before sends a board: one refusal says what to send.
     let (status, body) = bob
         .raw_request(
             Method::POST,
             "/api/documents",
-            Some(&json!({"title": "A2: null board", "board": null,
-                         "parent_short_code": of_bob.short_code})),
+            Some(&json!({"title": "A2: a board", "board": PLATFORM_BOARD})),
         )
         .await
-        .expect("POST with a null board");
+        .expect("POST with a board");
     checks.check(
-        "A2 REST: a null board is refused, and named",
+        "A2 REST: a board is an unknown field, and the refusal names team",
         status == 422
             && body["error"]["code"] == "VALIDATION"
-            && body["error"]["details"]["field"] == "board",
-        format!("{status} {body}"),
-    );
-    let (status, body) = bob
-        .raw_request(
-            Method::POST,
-            "/api/documents",
-            Some(&json!({"title": "A2: absent board", "parent_short_code": of_bob.short_code})),
-        )
-        .await
-        .expect("POST with no board");
-    checks.check(
-        "A2 REST: an absent board is refused, and named",
-        status == 422
-            && body["error"]["code"] == "VALIDATION"
-            && body["error"]["details"]["field"] == "board",
+            && body["error"]["details"]["field"] == "board"
+            && body["error"]["details"]["did_you_mean"] == "team"
+            && body["error"]["message"].as_str().is_some_and(|message| {
+                message.contains("Send team:") && message.contains("organization: true")
+            }),
         format!("{status} {body}"),
     );
     checks.same(
@@ -835,23 +887,23 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         before,
     );
 
-    // The board of bob, and a parent that bob cannot edit: the creator of
+    // The team of bob, and a parent that bob cannot edit: the creator of
     // the document can link it (the link rule).
     let a3 = checks
         .allowed(
-            "A3 REST: a document with a board and a parent",
+            "A3 REST: a document with an owner and a parent",
             bob.create_document(&document(
                 Some(PLATFORM),
                 Some(&of_alice.short_code),
-                "A3: board and parent",
+                "A3: owner and parent",
             ))
             .await,
         )
         .expect("A3 is the base of later cases");
     checks.same(
-        "A3: the board is accepted by its slug, and it is the owner",
-        a3.board_id.clone(),
-        platform_board.clone(),
+        "A3: the team is accepted by its slug, and it is the owner",
+        a3.team_id.clone(),
+        Some(platform_id.clone()),
     );
     checks.same(
         "A3: the document has one parent",
@@ -861,7 +913,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
 
     let before = document_count(&mut conn);
     let refusal = checks.refused_with(
-        "A4 REST: a document with no board and no parent",
+        "A4 REST: a document with no owner and no parent",
         422,
         "VALIDATION",
         bob.create_document(&document(None, None, "A4: no owner"))
@@ -869,9 +921,9 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     );
     if let Some((message, _)) = refusal {
         checks.same(
-            "A4: the refusal says to send board",
+            "A4: the refusal says what to send",
             message.clone(),
-            no_board_text("request", "board"),
+            rest_owner_text("names no owner"),
         );
         checks.check(
             "A4: the sentences are short",
@@ -880,14 +932,14 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         );
     }
     checks.refused_with(
-        "A5 REST: a board that does not exist",
+        "A5 REST: a team that does not exist",
         404,
         "NOT_FOUND",
-        bob.create_document(&document(Some("no-such-board"), None, "A5: no board"))
+        bob.create_document(&document(Some("no-such-team"), None, "A5: no team"))
             .await,
     );
     let refusal = checks.refused(
-        "A6 REST: alice has no manage_documents on the board of platform",
+        "A6 REST: alice is not a member of the team platform",
         alice
             .create_document(&document(Some(PLATFORM), None, "A6: by alice"))
             .await,
@@ -896,22 +948,28 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         checks.same(
             "A6: the refusal says why",
             message.as_str(),
-            "This action requires the capability \"manage_documents\" on the board \
-             \"platform-delivery\", which the document names as its owner. You do not have \
-             that capability on that board. An organization admin has each capability.",
+            "Only a member of the team \"platform\" or an organization admin can write the \
+             documents and the ADRs of the team.",
         );
         checks.same(
-            "A6: the details name the capability and the board",
+            "A6: the details name the owner",
             (
                 details["required_capability"].as_str(),
-                details["board_id"].as_str(),
+                details["team_id"].as_str(),
+                details["owner"].as_str(),
+                details["board_id"].is_null(),
             ),
-            (Some("manage_documents"), Some(platform_board.as_str())),
+            (
+                Some("write_docs"),
+                Some(platform_id.as_str()),
+                Some("platform"),
+                true,
+            ),
         );
     }
-    // The parent of alice does not give her the board of bob.
+    // The parent of alice does not give her the team of bob.
     checks.refused(
-        "A6 REST: a parent that alice can edit does not open the board",
+        "A6 REST: a parent that alice can edit gives no right on the owner",
         alice
             .create_document(&document(
                 Some(PLATFORM),
@@ -930,7 +988,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     let reply = bob_mcp
         .call(
             "create_item",
-            json!({"item_type": "document", "title": "A7: MCP, board only", "board": PLATFORM}),
+            json!({"item_type": "document", "title": "A7: MCP, owner only", "team": PLATFORM}),
         )
         .await;
     let a7 = reply
@@ -940,30 +998,27 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         .map(|code| code.trim_end_matches(':').to_string());
     let a7 = a7.expect("the short code of A7");
     checks.mcp_text(
-        "A7 MCP: a document with a board",
+        "A7 MCP: a document of a team",
         &reply,
-        &format!(
-            "Created document {a7}: A7: MCP, board only (version 1), owner board \
-             platform-delivery."
-        ),
+        &format!("Created document {a7}: A7: MCP, owner only (version 1), owner team platform."),
     );
     checks.same(
-        "A7 MCP: the row has the owner board",
-        stored_board(&mut conn, &a7),
-        Some(platform_board.clone()),
+        "A7 MCP: the row has the owner team",
+        stored_owner(&mut conn, &a7),
+        PLATFORM.to_string(),
     );
     let reply = bob_mcp
         .call(
             "create_item",
-            json!({"item_type": "document", "title": "A7: MCP, the two", "board": PLATFORM,
+            json!({"item_type": "document", "title": "A7: MCP, the two", "team": PLATFORM,
                    "parent": of_alice.short_code}),
         )
         .await;
     checks.check(
-        "A7 MCP: a document with a board and a parent",
+        "A7 MCP: a document with an owner and a parent",
         !reply.0
             && reply.1.ends_with(&format!(
-                "(version 1), owner board platform-delivery, supports {}.",
+                "(version 1), owner team platform, supports {}.",
                 of_alice.short_code
             )),
         &reply.1,
@@ -977,52 +1032,77 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         )
         .await;
     checks.same(
-        "A7 MCP: a document with a parent and no board is refused, and the refusal names board",
+        "A7 MCP: a document with a parent and no owner is refused",
         reply.clone(),
         (
             true,
             format!(
-                "VALIDATION: {}\ndetails: {{\"field\":\"board\"}}",
-                no_board_text("call", "`board`")
+                "VALIDATION: {}\ndetails: {{\"field\":\"team\"}}",
+                mcp_owner_text("names no owner")
             ),
         ),
     );
-    let reply = bob_mcp
+    let reply = svc_mcp
         .call(
             "create_item",
-            json!({"item_type": "document", "title": "A7: MCP, no owner"}),
+            json!({"item_type": "document", "title": "A7: MCP, two owners", "team": PLATFORM,
+                   "organization": true}),
         )
         .await;
     checks.check(
-        "A7 MCP: a document with no board and no parent",
+        "A7 MCP: a document with two owners",
         reply.0
-            && reply
-                .1
-                .starts_with(&format!("VALIDATION: {}", no_board_text("call", "`board`"))),
+            && reply.1.starts_with(&format!(
+                "VALIDATION: {}",
+                mcp_owner_text("names two owners")
+            )),
         &reply.1,
     );
     let reply = bob_mcp
         .call(
             "create_item",
-            json!({"item_type": "document", "title": "A7: MCP", "board": "no-such-board"}),
+            json!({"item_type": "document", "title": "A7: MCP", "board": PLATFORM_BOARD}),
         )
         .await;
-    checks.mcp_refused("A7 MCP: a board that does not exist", "NOT_FOUND", &reply);
-    let reply = alice_mcp
+    checks.check(
+        "A7 MCP: a board is refused, and the refusal says what to send",
+        reply.0
+            && reply.1.starts_with("VALIDATION: ")
+            && reply.1.contains("Send `team`")
+            && reply.1.contains("`organization: true`")
+            && reply.1.contains("\"field\":\"board\""),
+        &reply.1,
+    );
+    // The arguments of the owner are for a document only.
+    let reply = bob_mcp
         .call(
             "create_item",
-            json!({"item_type": "document", "title": "A7: MCP, by alice", "board": PLATFORM}),
+            json!({"item_type": "task", "title": "A7: a task", "team": PLATFORM}),
         )
         .await;
-    checks.mcp_refused(
-        "A7 MCP: alice on the board of platform",
-        "FORBIDDEN",
-        &reply,
+    checks.check(
+        "A7 MCP: `team` is refused for a task, and the refusal names board",
+        reply.0 && reply.1.contains("applies to documents") && reply.1.contains("Send `board`"),
+        &reply.1,
     );
     let reply = bob_mcp
         .call(
             "create_item",
-            json!({"item_type": "document", "title": "A7: MCP", "board": PLATFORM,
+            json!({"item_type": "document", "title": "A7: MCP", "team": "no-such-team"}),
+        )
+        .await;
+    checks.mcp_refused("A7 MCP: a team that does not exist", "NOT_FOUND", &reply);
+    let reply = alice_mcp
+        .call(
+            "create_item",
+            json!({"item_type": "document", "title": "A7: MCP, by alice", "team": PLATFORM}),
+        )
+        .await;
+    checks.mcp_refused("A7 MCP: alice for the team platform", "FORBIDDEN", &reply);
+    let reply = bob_mcp
+        .call(
+            "create_item",
+            json!({"item_type": "document", "title": "A7: MCP", "team": PLATFORM,
                    "repository": "fidius"}),
         )
         .await;
@@ -1037,44 +1117,97 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         before,
     );
 
-    // A8. A board of each level can own a document.
-    for (level, board) in [
-        ("strategy", &strategy_board),
-        ("initiative", &initiative_board),
-        ("adr", &adr_board),
-        ("delivery", &web_board),
-    ] {
-        let created = checks.allowed(
-            &format!("A8: a {level} board owns a document"),
-            svc.create_document(&document(Some(board), None, &format!("A8: {level}")))
+    // A8. Only an organization admin writes for the organization.
+    for (who, client) in [("bob", &bob), ("carol", &carol)] {
+        let refusal = checks.refused(
+            &format!("A8: {who} is no organization admin"),
+            client
+                .create_document(&document(Some(ORG), None, "A8: by a member"))
                 .await,
         );
-        if let Some(created) = created {
+        if let Some((message, details)) = refusal {
             checks.same(
-                &format!("A8: the owner is the {level} board"),
-                created.board_id,
-                board.to_string(),
+                "A8: the refusal says who can",
+                (message.as_str(), details["owner"].as_str()),
+                (
+                    "Only an organization admin can write the documents and the ADRs of the \
+                     organization.",
+                    Some("organization"),
+                ),
             );
         }
     }
-    // A member with a grant on a board of the organization.
+    let of_org = checks
+        .allowed(
+            "A8: an admin creates a document of the organization",
+            svc.create_document(&document(Some(ORG), None, "A8: the organization"))
+                .await,
+        )
+        .expect("a document of the organization");
+    checks.same(
+        "A8: it has no team, and the prefix of the organization",
+        (
+            of_org.team_id.clone(),
+            of_org.short_code.starts_with("ACME-D-"),
+        ),
+        (None, true),
+    );
     checks.refused(
-        "A8: carol has no grant on the initiative board",
+        "A8: a member does not edit a document of the organization",
+        edit(&bob, &of_org.short_code, "taken by bob").await,
+    );
+    // A grant on a board gives no right on the documents of its team, and
+    // the two old capabilities cannot be granted.
+    grant(&svc, &platform_board, carol_id, "*").await;
+    checks.refused(
+        "A8: carol holds each capability of the board, and is in no team",
         carol
-            .create_document(&document(Some(&initiative_board), None, "A8: by carol"))
+            .create_document(&document(Some(PLATFORM), None, "A8: by carol"))
             .await,
     );
-    grant(&svc, &initiative_board, carol_id, "manage_documents").await;
+    for gone in ["manage_documents", "manage_adrs", "write_docs"] {
+        let refusal = checks.refused_with(
+            &format!("A8: {gone} cannot be granted"),
+            422,
+            "VALIDATION",
+            svc.add_board_member(
+                &platform_board,
+                &AddBoardMemberRequest {
+                    user_id: carol_id.to_string(),
+                    capabilities: vec![gone.into()],
+                },
+            )
+            .await,
+        );
+        if let Some((message, _)) = refusal {
+            checks.check(
+                "A8: the refusal says to use the team",
+                message.contains("add the person to the team"),
+                &message,
+            );
+        }
+    }
+    svc.remove_board_member(&platform_board, &carol_id.to_string())
+        .await
+        .expect("removing the grant of carol");
+    svc.add_team_member(
+        &web_id,
+        &AddTeamMemberRequest {
+            user_id: carol_id.to_string(),
+        },
+    )
+    .await
+    .expect("carol in the team web");
     let of_carol = checks
         .allowed(
-            "A8: carol has manage_documents on the initiative board",
+            "A8: carol is a member of the team web now",
             carol
-                .create_document(&document(Some(&initiative_board), None, "A8: by carol"))
+                .create_document(&document(Some(WEB), None, "A8: by carol"))
                 .await,
         )
         .expect("the document of carol");
 
-    // A9. A document that names a board is not a card of that board.
+    // A9. A document is not a card of the board of its team.
     let items = svc
         .board_items_all(&platform_board, &Default::default())
         .await;
@@ -1098,7 +1231,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         (vec![of_bob.short_code.clone()], 1),
     );
     let reply = svc_mcp
-        .call("board_items", json!({"board": PLATFORM}))
+        .call("board_items", json!({"board": PLATFORM_BOARD}))
         .await;
     checks.check(
         "A9 MCP: board_items has the task and no document",
@@ -1119,15 +1252,32 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         found,
         vec![of_bob.short_code.clone()],
     );
+    let found = search_codes(
+        &svc,
+        SearchFilter {
+            team: Some(WEB.into()),
+            ..SearchFilter::default()
+        },
+    )
+    .await
+    .expect("search by team");
+    checks.same(
+        "A9: the search filter team gives the tasks and the documents of the team",
+        found,
+        sorted(vec![
+            of_alice.short_code.clone(),
+            of_carol.short_code.clone(),
+        ]),
+    );
 
     // =======================================================================
-    // B. Who can edit a document that names a board
+    // B. Who can edit a document of a team
     // =======================================================================
-    // `owned` names the board of platform and supports nothing. The admin
+    // The team platform owns `owned`, which supports nothing. The admin
     // created it, so bob edits it as a member of platform only.
-    let owned = document_by(&svc, Some(&platform_board), None, "B: owned by platform").await;
+    let owned = document_by(&svc, Some(PLATFORM), None, "B: owned by platform").await;
     checks.allowed(
-        "B1: a manager of the owner board can edit",
+        "B1: a member of the owner team can edit",
         edit(&bob, &owned.short_code, "edited by bob").await,
     );
     checks.allowed(
@@ -1135,54 +1285,54 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         edit(&svc, &owned.short_code, "edited by svc").await,
     );
     let refusal = checks.refused(
-        "B3: a member with no grant on the owner board cannot edit",
+        "B3: a member of a different team cannot edit",
         edit(&alice, &owned.short_code, "taken by alice").await,
     );
     if let Some((_, details)) = refusal {
         checks.same(
-            "B3: the refusal names the owner board",
+            "B3: the refusal names the owner team",
             (
                 details["required_capability"].as_str(),
-                details["board_id"].as_str(),
+                details["team_id"].as_str(),
             ),
-            (Some("manage_documents"), Some(platform_board.as_str())),
+            (Some("write_docs"), Some(platform_id.as_str())),
         );
     }
     checks.refused(
-        "B3: a member of no team cannot edit",
+        "B3: carol, of the team web, cannot edit",
         edit(&carol, &owned.short_code, "taken by carol").await,
     );
-    // The creator. carol loses her grant, and creation alone is left.
-    svc.remove_board_member(&initiative_board, &carol_id.to_string())
+    // The creator. carol leaves the team, and creation alone is left.
+    svc.remove_team_member(&web_id, &carol_id.to_string())
         .await
-        .expect("removing the grant of carol");
+        .expect("carol leaves the team");
     checks.allowed(
-        "B4: the creator can edit, with no capability",
+        "B4: the creator can edit, and is in no team",
         edit(&carol, &of_carol.short_code, "edited by its creator").await,
     );
     checks.refused(
-        "B4: carol creates no more document on that board",
+        "B4: carol creates no more document of that team",
         carol
-            .create_document(&document(Some(&initiative_board), None, "B4: by carol"))
+            .create_document(&document(Some(WEB), None, "B4: by carol"))
             .await,
     );
 
-    // The board that the document NAMES is the owner, and not the board of
-    // its parent. `two` names the board of platform and supports the task
-    // of alice, which is on the board of web.
+    // The team that the document NAMES is the owner, and not the team of its
+    // parent. `two` belongs to platform and supports the task of alice, which
+    // is on the board of web.
     let two = document_by(
         &svc,
-        Some(&platform_board),
+        Some(PLATFORM),
         Some(&of_alice.short_code),
-        "B: names platform, supports web",
+        "B: of platform, supports web",
     )
     .await;
     checks.refused(
-        "B5: a manager of the board of the PARENT cannot edit",
+        "B5: a member of the team of the PARENT cannot edit",
         edit(&alice, &two.short_code, "taken by alice").await,
     );
     checks.allowed(
-        "B5: a manager of the board that the document names can edit",
+        "B5: a member of the owner team can edit",
         edit(&bob, &two.short_code, "edited by bob").await,
     );
     checks.same(
@@ -1194,7 +1344,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         "edited by bob".to_string(),
     );
     // =======================================================================
-    // C. The last parent, and the owner board that stays
+    // C. The last parent, and the owner that stays
     // =======================================================================
     // The last supports edge can go. alice can edit the parent and not the
     // document: the remove is for an editor of the document.
@@ -1205,8 +1355,8 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     );
     if let Some((message, _)) = refusal {
         checks.check(
-            "C2: the refusal names the owner board of the document",
-            message.contains("You need \"manage_documents\" on the owner board of the document."),
+            "C2: the refusal names the owner team of the document",
+            message.contains("You need membership of the team that owns the document."),
             &message,
         );
     }
@@ -1218,16 +1368,16 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         "C2: the document supports nothing, and it has its owner",
         (
             parents_of(&mut conn, &two.short_code),
-            stored_board(&mut conn, &two.short_code),
+            stored_owner(&mut conn, &two.short_code),
         ),
-        (0, Some(platform_board.clone())),
+        (0, PLATFORM.to_string()),
     );
     checks.refused(
         "C2: the owner does not change with the remove",
         edit(&alice, &two.short_code, "taken by alice").await,
     );
     checks.allowed(
-        "C2: the manager of the owner board can edit as before",
+        "C2: a member of the owner team can edit as before",
         edit(&bob, &two.short_code, "edited again by bob").await,
     );
     // The same by MCP, on the document of case A7 that has the two.
@@ -1235,7 +1385,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         &bob,
         Some(PLATFORM),
         Some(&of_bob.short_code),
-        "C2: MCP, board and parent",
+        "C2: MCP, owner and parent",
     )
     .await;
     let reply = bob_mcp
@@ -1255,188 +1405,191 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         ),
     );
 
-    // The owner board of a document stays (COLLIERY-T-3109). The rule is
-    // for each principal, the admin too, with a parent or with none.
+    // A document always has one owner. The rule is for each principal, the
+    // admin too, with a parent or with none.
     let with_parent = document_by(
         &svc,
-        Some(&platform_board),
+        Some(PLATFORM),
         Some(&of_alice.short_code),
-        "C3: board and parent",
+        "C3: owner and parent",
     )
     .await;
     let before = activity_count(&mut conn);
-    for document in [&two, &with_parent] {
-        let refusal = checks.refused_with(
-            "C3 REST: the owner board of a document stays",
-            422,
-            "VALIDATION",
-            svc.set_document_board(&document.short_code, "").await,
-        );
-        if let Some((message, details)) = refusal {
-            checks.same(
-                "C3: the refusal names board",
-                (message, details["field"].as_str().map(str::to_string)),
-                (board_stays_text("board"), Some("board".to_string())),
+    for (body, fault) in [
+        (json!({}), "names no owner"),
+        (json!({"team": null}), "names no owner"),
+        (
+            json!({"team": "web", "organization": true}),
+            "names two owners",
+        ),
+    ] {
+        for document in [&two, &with_parent] {
+            let (status, reply) = svc
+                .raw_request(
+                    Method::PATCH,
+                    &format!("/api/documents/{}/owner", document.short_code),
+                    Some(&body),
+                )
+                .await
+                .expect("PATCH with no one owner");
+            checks.check(
+                "C3 REST: a document keeps one owner, and the refusal says what to send",
+                status == 422
+                    && reply["error"]["message"] == rest_owner_text(fault).as_str()
+                    && reply["error"]["details"]["field"] == "team",
+                format!("{status} {reply}"),
             );
         }
     }
-    let (status, body) = svc
+    let (status, reply) = svc
+        .raw_request(
+            Method::PATCH,
+            &format!("/api/documents/{}/owner", two.short_code),
+            Some(&json!({"board": "web-delivery"})),
+        )
+        .await
+        .expect("PATCH with a board");
+    checks.check(
+        "C3 REST: a board is refused, and the refusal names team",
+        status == 422 && reply["error"]["details"]["did_you_mean"] == "team",
+        format!("{status} {reply}"),
+    );
+    let (status, reply) = svc
         .raw_request(
             Method::PATCH,
             &format!("/api/documents/{}/board", two.short_code),
-            Some(&json!({"board": null})),
+            Some(&json!({"board": "web-delivery"})),
         )
         .await
-        .expect("PATCH with a null board");
+        .expect("PATCH of the old route");
     checks.check(
-        "C3 REST: a null board is refused, and named",
-        status == 422
-            && body["error"]["code"] == "VALIDATION"
-            && body["error"]["details"]["field"] == "board",
-        format!("{status} {body}"),
+        "C3 REST: the route of the owner board is gone",
+        status == 404,
+        format!("{status} {reply}"),
     );
+    let mcp_move_text =
+        |fault: &str| owner_text("call", fault, "`to_team`", "`to_organization: true`");
     let reply = svc_mcp
         .call("move_item", json!({"short_code": two.short_code}))
         .await;
     checks.same(
-        "C3 MCP: move_item with no to_board is refused, and the refusal names to_board",
+        "C3 MCP: move_item with no owner is refused, and the refusal says what to send",
         reply,
         (
             true,
             format!(
-                "VALIDATION: {}\ndetails: {{\"field\":\"to_board\"}}",
-                board_stays_text("to_board")
+                "VALIDATION: {}\ndetails: {{\"field\":\"to_team\"}}",
+                mcp_move_text("names no owner")
             ),
         ),
     );
     let reply = svc_mcp
         .call(
             "move_item",
-            json!({"short_code": two.short_code, "to_board": ""}),
+            json!({"short_code": two.short_code, "to_board": "web-delivery"}),
         )
         .await;
-    checks.mcp_refused(
-        "C3 MCP: an empty to_board is refused too",
-        "VALIDATION",
-        &reply,
+    checks.check(
+        "C3 MCP: to_board is refused for a document, and the refusal names to_team",
+        reply.0 && reply.1.starts_with("VALIDATION: ") && reply.1.contains("Send `to_team`"),
+        &reply.1,
     );
     checks.same(
         "C3: the refusals wrote nothing",
         (
-            stored_board(&mut conn, &two.short_code),
-            stored_board(&mut conn, &with_parent.short_code),
+            stored_owner(&mut conn, &two.short_code),
+            stored_owner(&mut conn, &with_parent.short_code),
             activity_count(&mut conn),
         ),
-        (
-            Some(platform_board.clone()),
-            Some(platform_board.clone()),
-            before,
-        ),
+        (PLATFORM.to_string(), PLATFORM.to_string(), before),
     );
 
     // =======================================================================
     // D. The change of the owner
     // =======================================================================
-    let moves = document_by(&svc, Some(&platform_board), None, "D: it moves").await;
+    let moves = document_by(&svc, Some(PLATFORM), None, "D: it moves").await;
     let before = (
         stored_updated_at(&mut conn, &moves.short_code),
         activity_count(&mut conn),
     );
     let refusal = checks.refused(
-        "D1 REST: bob has the board of now, and not the new board",
-        bob.set_document_board(&moves.short_code, WEB).await,
+        "D1 REST: bob is in the owner team, and not in the new one",
+        bob.set_document_owner(&moves.short_code, &owner(WEB)).await,
     );
     if let Some((message, details)) = refusal {
         checks.same(
-            "D1: the refusal names the board that bob does not have",
+            "D1: the refusal names the team that bob is not in",
             message.as_str(),
             &*format!(
-                "To change the owner board of {}, you need \"manage_documents\" on the board \
-                 that owns it now and on the new board. You do not have it on the board \
-                 \"web-delivery\", the new board. The creator of a document gets no right to \
-                 change its owner. An organization admin can change it.",
+                "To change the owner of {}, you must be a member of the owner team now and of \
+                 the new owner team. You are not a member of the team \"web\", the new owner. \
+                 The creator of a document gets no right to change its owner. An organization \
+                 admin can change it.",
                 moves.short_code
             ),
         );
         checks.same(
-            "D1: the details name the new board",
-            details["board_id"].as_str(),
-            Some(web_board.as_str()),
+            "D1: the details name the new team",
+            details["team_id"].as_str(),
+            Some(web_id.as_str()),
         );
     }
     let refusal = checks.refused(
-        "D2 REST: alice has the new board, and not the board of now",
-        alice.set_document_board(&moves.short_code, WEB).await,
+        "D2 REST: alice is in the new team, and not in the owner team",
+        alice
+            .set_document_owner(&moves.short_code, &owner(WEB))
+            .await,
     );
     if let Some((message, details)) = refusal {
         checks.check(
-            "D2: the refusal names the board of now",
-            message.contains(
-                "You do not have it on the board \"platform-delivery\", the board that owns \
-                 the document now.",
-            ),
+            "D2: the refusal names the owner now",
+            message.contains("You are not a member of the team \"platform\", the owner now."),
             &message,
         );
         checks.same(
-            "D2: the details name the board of now",
-            details["board_id"].as_str(),
-            Some(platform_board.as_str()),
+            "D2: the details name the owner now",
+            details["team_id"].as_str(),
+            Some(platform_id.as_str()),
         );
     }
     let reply = bob_mcp
         .call(
             "move_item",
-            json!({"short_code": moves.short_code, "to_board": WEB}),
+            json!({"short_code": moves.short_code, "to_team": WEB}),
         )
         .await;
-    checks.mcp_refused("D1 MCP: bob has not the new board", "FORBIDDEN", &reply);
-    // The creator gets no right to move. `of_carol` is on the initiative
-    // board, where carol has no grant now.
+    checks.mcp_refused("D1 MCP: bob is not in the new team", "FORBIDDEN", &reply);
+    // The organization: a member neither gives a document to it nor takes one.
+    for (what, document, name) in [
+        ("give a document to the organization", &moves, ORG),
+        ("take a document of the organization", &of_org, PLATFORM),
+    ] {
+        checks.refused(
+            &format!("D3: a member does not {what}"),
+            bob.set_document_owner(&document.short_code, &owner(name))
+                .await,
+        );
+    }
+    // The creator gets no right to move. `of_carol` is of the team web, and
+    // carol is in no team now.
     checks.refused(
         "D3: the creator of a document cannot change its owner",
         carol
-            .set_document_board(&of_carol.short_code, &adr_board)
+            .set_document_owner(&of_carol.short_code, &owner(PLATFORM))
             .await,
     );
     checks.refused_with(
-        "D3: the creator of a document cannot remove its board",
-        422,
-        "VALIDATION",
-        carol.set_document_board(&of_carol.short_code, "").await,
-    );
-    checks.refused_with(
-        "D4: a board that does not exist",
+        "D4: a team that does not exist",
         404,
         "NOT_FOUND",
-        svc.set_document_board(&moves.short_code, "no-such-board")
+        svc.set_document_owner(&moves.short_code, &owner("no-such-team"))
             .await,
     );
     let (status, body) = svc
         .raw_request(
             Method::PATCH,
-            &format!("/api/documents/{}/board", moves.short_code),
-            Some(&json!({})),
-        )
-        .await
-        .expect("PATCH with no field");
-    checks.same(
-        "D4: a body with no field is refused",
-        (
-            status,
-            body["error"]["code"].as_str(),
-            body["error"]["message"].as_str(),
-        ),
-        (
-            422,
-            Some("VALIDATION"),
-            Some(board_stays_text("board").as_str()),
-        ),
-    );
-    let (status, body) = svc
-        .raw_request(
-            Method::PATCH,
-            &format!("/api/documents/{}/board", moves.short_code),
-            Some(&json!({"board": WEB, "column": "Todo"})),
+            &format!("/api/documents/{}/owner", moves.short_code),
+            Some(&json!({"team": WEB, "column": "Todo"})),
         )
         .await
         .expect("PATCH with an unknown field");
@@ -1450,73 +1603,77 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     checks.same(
         "D1-D4: the refusals wrote nothing",
         (
-            stored_board(&mut conn, &moves.short_code),
+            stored_owner(&mut conn, &moves.short_code),
             stored_updated_at(&mut conn, &moves.short_code),
             activity_count(&mut conn),
         ),
-        (Some(platform_board.clone()), before.0.clone(), before.1),
+        (PLATFORM.to_string(), before.0.clone(), before.1),
     );
 
-    // With the capability on the two boards, bob moves the document.
-    grant(&svc, &web_board, bob_id, "manage_documents").await;
+    // As a member of the two teams, bob moves the document.
+    svc.add_team_member(
+        &web_id,
+        &AddTeamMemberRequest {
+            user_id: bob_id.to_string(),
+        },
+    )
+    .await
+    .expect("bob in the team web");
     checks.refused(
         "D5: before the move, alice cannot edit",
         edit(&alice, &moves.short_code, "taken by alice").await,
     );
     let moved = checks.allowed(
-        "D5 REST: bob has manage_documents on the two boards",
-        bob.set_document_board(&moves.short_code, WEB).await,
+        "D5 REST: bob is a member of the two teams",
+        bob.set_document_owner(&moves.short_code, &owner(WEB)).await,
     );
     if let Some(moved) = moved {
         checks.same(
-            "D5: the response has the new board",
-            moved.board_id,
-            web_board.clone(),
+            "D5: the response has the new team",
+            moved.team_id,
+            Some(web_id.clone()),
         );
         checks.same(
-            "D5: the change of the owner is no new version",
-            moved.version,
-            moves.version,
+            "D5: the change of the owner is no new version, and the code stays",
+            (moved.version, moved.short_code.as_str()),
+            (moves.version, moves.short_code.as_str()),
         );
     }
     checks.same(
-        "D5: the row has the new board",
-        stored_board(&mut conn, &moves.short_code),
-        Some(web_board.clone()),
+        "D5: the row has the new team",
+        stored_owner(&mut conn, &moves.short_code),
+        WEB.to_string(),
     );
     checks.allowed(
-        "D5: after the move, a manager of the new board can edit",
+        "D5: after the move, a member of the new team can edit",
         edit(&alice, &moves.short_code, "edited by alice").await,
     );
     let log = activity_of(&svc, &moves.id).await;
     checks.check(
         "D5: the activity log has an entry with the action update",
-        log.contains(&(
-            "update".to_string(),
-            "owner_board:platform-delivery->web-delivery".to_string(),
-        )),
+        log.contains(&("update".to_string(), "owner:platform->web".to_string())),
         format!("{log:?}"),
     );
-    // The board that the document has: a success that writes nothing.
+    // The owner that the document has: a success that writes nothing.
     let before = (
         stored_updated_at(&mut conn, &moves.short_code),
         activity_count(&mut conn),
     );
     checks.allowed(
-        "D6 REST: the board that the document has is a success",
-        bob.set_document_board(&moves.short_code, WEB).await,
+        "D6 REST: the owner that the document has is a success",
+        bob.set_document_owner(&moves.short_code, &owner(WEB)).await,
     );
     let reply = bob_mcp
         .call(
             "move_item",
-            json!({"short_code": moves.short_code, "to_board": WEB}),
+            json!({"short_code": moves.short_code, "to_team": WEB}),
         )
         .await;
     checks.mcp_text(
-        "D6 MCP: the board that the document has",
+        "D6 MCP: the owner that the document has",
         &reply,
         &format!(
-            "No change to {}: its owner board is web-delivery already.",
+            "No change to {}: its owner is team web already.",
             moves.short_code
         ),
     );
@@ -1531,16 +1688,43 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     let reply = bob_mcp
         .call(
             "move_item",
-            json!({"short_code": moves.short_code, "to_board": PLATFORM}),
+            json!({"short_code": moves.short_code, "to_team": PLATFORM}),
         )
         .await;
     checks.mcp_text(
         "D7 MCP: bob moves the document back",
         &reply,
         &format!(
-            "Moved {}: owner board web-delivery -> platform-delivery.",
+            "Moved {}: owner team web -> team platform.",
             moves.short_code
         ),
+    );
+    svc.remove_team_member(&web_id, &bob_id.to_string())
+        .await
+        .expect("bob leaves the team web");
+    // An admin gives a document to the organization, and back.
+    let reply = svc_mcp
+        .call(
+            "move_item",
+            json!({"short_code": moves.short_code, "to_organization": true}),
+        )
+        .await;
+    checks.mcp_text(
+        "D8 MCP: an admin gives the document to the organization",
+        &reply,
+        &format!(
+            "Moved {}: owner team platform -> the organization.",
+            moves.short_code
+        ),
+    );
+    checks.refused(
+        "D8: a member of the team of before cannot edit now",
+        edit(&bob, &moves.short_code, "taken by bob").await,
+    );
+    checks.allowed(
+        "D8 REST: an admin gives it back",
+        svc.set_document_owner(&moves.short_code, &owner(PLATFORM))
+            .await,
     );
     // A task needs `to_board`, and an initiative does not move.
     let reply = bob_mcp
@@ -1554,11 +1738,22 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
                 .starts_with("VALIDATION: The call has no `to_board`."),
         &reply.1,
     );
+    let reply = bob_mcp
+        .call(
+            "move_item",
+            json!({"short_code": of_bob.short_code, "to_team": WEB}),
+        )
+        .await;
+    checks.check(
+        "D9 MCP: a task takes no to_team, and the refusal names to_board",
+        reply.0 && reply.1.starts_with("VALIDATION: ") && reply.1.contains("Send `to_board`"),
+        &reply.1,
+    );
 
     // =======================================================================
     // E. The relationship `impacts`
     // =======================================================================
-    let vision = document_by(&svc, Some(&platform_board), None, "E: the vision of fidius").await;
+    let vision = document_by(&svc, Some(PLATFORM), None, "E: the vision of fidius").await;
     let before = (impact_count(&mut conn), activity_count(&mut conn));
     let refusal = checks.refused(
         "E1 REST: alice cannot edit the document, so she writes no link",
@@ -1572,19 +1767,18 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
             message.as_str(),
             &*format!(
                 "To change an impacts link of {code}, you must be able to edit {code}. You \
-                 need \"manage_documents\" on the board of {code}. The creator of {code} and \
-                 an organization admin can also change it. You need no right on the \
-                 repository.",
+                 need membership of the team that owns {code}. The creator of {code} and an \
+                 organization admin can also change it. You need no right on the repository.",
                 code = vision.short_code
             ),
         );
         checks.same(
-            "E1: the details name the capability and the board",
+            "E1: the details name the right and the owner team",
             (
                 details["required_capability"].as_str(),
-                details["board_id"].as_str(),
+                details["team_id"].as_str(),
             ),
-            (Some("manage_documents"), Some(platform_board.as_str())),
+            (Some("write_docs"), Some(platform_id.as_str())),
         );
     }
     let reply = alice_mcp
@@ -1924,7 +2118,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         "E10: the archived repository does not stop an edit of the document",
         edit(&bob, &vision.short_code, "the vision, edited").await,
     );
-    let other = document_by(&svc, Some(&platform_board), None, "E10: a different one").await;
+    let other = document_by(&svc, Some(PLATFORM), None, "E10: a different one").await;
     checks.refused_with(
         "E10 REST: a new link to an archived repository",
         422,
@@ -1998,7 +2192,8 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     let from_template = svc
         .create_document(&CreateDocumentRequest {
             title: "F: the vision of hlin".into(),
-            board: WEB.into(),
+            team: Some(WEB.into()),
+            organization: false,
             content: None,
             template_id: template,
             parent_short_code: None,
@@ -2028,7 +2223,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         .await
         .expect("publishing");
     // An archived document that impacts `hlin`.
-    let put_away = document_by(&svc, Some(&web_board), None, "F: put away").await;
+    let put_away = document_by(&svc, Some(WEB), None, "F: put away").await;
     svc.add_impact(EntityKind::Document, &put_away.short_code, "hlin")
         .await
         .expect("impacts");
@@ -2135,9 +2330,9 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         .call("get_item", json!({"short_code": from_template.short_code}))
         .await;
     checks.check(
-        "F4 MCP: get_item shows the owner board and the impacts",
+        "F4 MCP: get_item shows the owner and the impacts",
         !reply.0
-            && reply.1.contains("\n- owner board: web-delivery\n")
+            && reply.1.contains("\n- owner: team web\n")
             && reply
                 .1
                 .contains("\n- impacts: repository hlin (github acme/hlin)\n")
@@ -2181,12 +2376,12 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         (vec![from_template.short_code.clone()], 1),
     );
     checks.same(
-        "F5 REST: a document of a list has its board and its impacts",
+        "F5 REST: a document of a list has its owner and its impacts",
         listed
             .items
             .first()
-            .map(|document| (document.board_id.clone(), document.impacts.len())),
-        Some((web_board.clone(), 1)),
+            .map(|document| (document.team_id.clone(), document.impacts.len())),
+        Some((Some(web_id.clone()), 1)),
     );
     let listed = alice
         .list_documents(ImpactListQuery {
@@ -2352,37 +2547,37 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         .expect("restore");
     let restored = svc.get_document(&put_away.short_code).await.expect("read");
     checks.same(
-        "F7: the restored document has its board and its link",
+        "F7: the restored document has its owner and its link",
         (
             restored.archived_at,
-            restored.board_id,
+            restored.team_id,
             restored
                 .impacts
                 .iter()
                 .map(|impact| impact.repository.slug.clone())
                 .collect::<Vec<_>>(),
         ),
-        (None, web_board.clone(), vec!["hlin".to_string()]),
+        (None, Some(web_id.clone()), vec!["hlin".to_string()]),
     );
 
     // =======================================================================
-    // G. The archive of a work item, and the delete of a board
+    // G. The archive of a work item, and the delete of a team
     // =======================================================================
     // The cascade of an archive follows `parent` edges, and a document
     // has none. So the archive of an item takes no document.
     let doomed = task_by(&bob, &platform_board, "G: it goes to the archive", None).await;
     let with_board = document_by(
         &bob,
-        Some(&platform_board),
+        Some(PLATFORM),
         Some(&doomed.short_code),
-        "G: names a board",
+        "G: of the team of the item",
     )
     .await;
     let on_web = document_by(
         &svc,
-        Some(&web_board),
+        Some(WEB),
         Some(&doomed.short_code),
-        "G: names the board of web",
+        "G: of the team web",
     )
     .await;
     let preview = bob
@@ -2401,8 +2596,8 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         0,
     );
     for (document, what, editor) in [
-        (&with_board, "names the board of the item", &bob),
-        (&on_web, "names a different board", &alice),
+        (&with_board, "has the team of the item", &bob),
+        (&on_web, "has a different team", &alice),
     ] {
         let read = svc.get_document(&document.short_code).await.expect("read");
         checks.same(
@@ -2414,39 +2609,69 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
             (None, 1),
         );
         checks.allowed(
-            &format!("G1: a manager of its owner board can edit the document that {what}"),
+            &format!("G1: a member of its owner team can edit the document that {what}"),
             edit(editor, &document.short_code, "edited after the archive").await,
         );
     }
 
-    // A board that is the owner of a live document is not deleted. The
-    // initiative board has the documents of A8, and no card but one.
+    // A team that owns a live document or ADR is not deleted. The team
+    // `papers` has no card on its boards.
+    let papers = svc
+        .create_team(&CreateTeamRequest {
+            name: "Papers".into(),
+            slug: "papers".into(),
+            code_prefix: "PAPERS".into(),
+            team_type: None,
+        })
+        .await
+        .expect("team");
+    let kept = document_by(&svc, Some("papers"), None, "G2: of papers").await;
+    let refusal = checks.refused_with(
+        "G2: the delete of a team that owns a live document",
+        422,
+        "TEAM_OWNS_DOCS",
+        svc.delete_team(&papers.id).await,
+    );
+    if let Some((message, details)) = refusal {
+        checks.same(
+            "G2: the refusal names the document and says what to do",
+            message,
+            format!(
+                "The team \"Papers\" owns 1 live document or ADR: [{}]. Archive each one, or \
+                 give a document to a different owner (PATCH /api/documents/{{code}}/owner). \
+                 Then delete the team.",
+                kept.short_code
+            ),
+        );
+        checks.same(
+            "G2: the details count and name them",
+            (details["item_count"].clone(), details["items"].clone()),
+            (json!(1), json!([kept.short_code])),
+        );
+    }
+    svc.delete_document(&kept.short_code)
+        .await
+        .expect("archive");
+    checks.allowed(
+        "G2: with no live document, the delete passes",
+        svc.delete_team(&papers.id).await,
+    );
+    let blocked = svc.restore_document(&kept.short_code).await;
+    checks.check(
+        "G2: a document whose team is deleted does not come back",
+        blocked
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("its owner team (deleted)")),
+        format!("{blocked:?}"),
+    );
+    // A board is not the owner of a document: a board with no card goes.
     svc.delete_initiative(&initiative.short_code)
         .await
         .expect("archiving the one card of the initiative board");
-    let refusal = checks.refused_with(
-        "G2: the delete of a board that owns live documents",
-        422,
-        "BOARD_OWNS_DOCUMENTS",
+    checks.allowed(
+        "G3: the delete of a board does not look at documents",
         svc.delete_board(&initiative_board).await,
     );
-    if let Some((message, details)) = refusal {
-        checks.check(
-            "G2: the refusal names the documents and says what to do",
-            message.starts_with("The board \"Initiatives\" is the owner of 2 live documents: [")
-                && message.ends_with(
-                    "Name a different board for each document (PATCH \
-                     /api/documents/{code}/board) or archive it. Then delete the board.",
-                )
-                && message.contains(&of_carol.short_code),
-            &message,
-        );
-        checks.same(
-            "G2: the details count them",
-            details["item_count"].clone(),
-            json!(2),
-        );
-    }
 
     // =======================================================================
     // H. The schemas of the tools
@@ -2509,16 +2734,16 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         schema_of("get_repository"),
     );
     checks.check(
-        "H1: the description of board in create_item does not say that a document ignores it",
+        "H1: the description of board in create_item says that a document has none",
         schema_of("create_item")["properties"]["board"]["description"]
             .as_str()
-            .is_some_and(|text| !text.contains("Ignored") && text.contains("OWNER board")),
+            .is_some_and(|text| text.contains("a document has no board")),
         schema_of("create_item")["properties"]["board"].clone(),
     );
     let reply = bob_mcp
         .call(
             "move_item",
-            json!({"short_code": moves.short_code, "to_board": WEB, "column": "Todo"}),
+            json!({"short_code": moves.short_code, "to_team": WEB, "column": "Todo"}),
         )
         .await;
     checks.same(
@@ -2528,8 +2753,9 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
             true,
             "VALIDATION: The call has the argument \"column\". This tool does not accept \
              that argument. The arguments of this tool are: short_code, short_codes, to_board, \
-             rename, request_key.\n\
-             details: {\"allowed\":[\"short_code\",\"short_codes\",\"to_board\",\"rename\",\"request_key\"],\
+             to_team, to_organization, rename, request_key.\n\
+             details: {\"allowed\":[\"short_code\",\"short_codes\",\"to_board\",\"to_team\",\
+             \"to_organization\",\"rename\",\"request_key\"],\
              \"field\":\"column\"}"
                 .to_string(),
         ),
@@ -2552,15 +2778,15 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
     checks.same(
         "H2: the refused calls wrote nothing",
         (
-            stored_board(&mut conn, &moves.short_code),
+            stored_owner(&mut conn, &moves.short_code),
             impacts_between(&mut conn, &vision.short_code, "hlin"),
         ),
-        (Some(platform_board.clone()), 0),
+        (PLATFORM.to_string(), 0),
     );
 
     // ======================================================================
     // J. Dictionaries (KAIROS-T-0733, KAIROS-A-0079): one dictionary for the
-    // organization, on the board `strategy`; none on a team board.
+    // organization, which owns it; none for a team.
     // ======================================================================
     let templates = bob
         .list_templates(Pagination::default())
@@ -2577,25 +2803,23 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
         "no template with the slug dictionary",
     );
     if let Some(template) = dictionary_template {
-        let body = |board: &str, title: &str| CreateDocumentRequest {
-            title: title.into(),
-            board: board.into(),
+        let body = |owner: &str, title: &str| CreateDocumentRequest {
             content: None,
             template_id: Some(template.clone()),
-            parent_short_code: None,
+            ..document(Some(owner), None, title)
         };
         if let Some((message, details)) = checks.refused_with(
-            "J2: a dictionary on a team board is refused",
+            "J2: a dictionary of a team is refused",
             422,
-            "DICTIONARY_NOT_ON_STRATEGY",
+            "DICTIONARY_OF_TEAM",
             bob.create_document(&body(PLATFORM, "J2: team dictionary"))
                 .await,
         ) {
             checks.check(
-                "J2: the refusal names the board strategy and the board of the write",
-                message.contains("the board strategy")
-                    && details["dictionary_board"] == json!("strategy")
-                    && details["board"] == json!(PLATFORM),
+                "J2: the refusal names the team, and says what to send",
+                message.contains("Send organization: true")
+                    && details["team"] == json!(PLATFORM)
+                    && details["field"] == json!("team"),
                 format!("{message} {details}"),
             );
         }
@@ -2603,17 +2827,19 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
             .call(
                 "create_item",
                 json!({"item_type": "document", "title": "J3: MCP team dictionary",
-                       "board": PLATFORM, "template": "dictionary"}),
+                       "team": PLATFORM, "template": "dictionary"}),
             )
             .await;
         checks.mcp_refused(
-            "J3: create_item refuses a dictionary on a team board",
-            "DICTIONARY_NOT_ON_STRATEGY",
+            "J3: create_item refuses a dictionary of a team",
+            "DICTIONARY_OF_TEAM",
             &reply,
         );
         checks.check(
-            "J3: the MCP refusal names the board strategy",
-            reply.1.contains("the board strategy"),
+            "J3: the MCP refusal names the organization",
+            reply
+                .1
+                .contains("Only the organization can own a dictionary"),
             &reply.1,
         );
         checks.same(
@@ -2626,9 +2852,8 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
             Some((None, 0, 0)),
         );
         let first = checks.allowed(
-            "J4: the dictionary of the organization is created on the board strategy",
-            svc.create_document(&body(&strategy_board, "J4: dictionary"))
-                .await,
+            "J4: an admin creates the dictionary of the organization",
+            svc.create_document(&body(ORG, "J4: dictionary")).await,
         );
         if let Some(first) = first {
             checks.check(
@@ -2639,41 +2864,41 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
                 &first.content,
             );
             if let Some((message, details)) = checks.refused_with(
-                "J5: a second dictionary on the board strategy is refused",
+                "J5: a second dictionary is refused",
                 409,
                 "DICTIONARY_EXISTS",
-                svc.create_document(&body(&strategy_board, "J5: second dictionary"))
+                svc.create_document(&body(ORG, "J5: second dictionary"))
                     .await,
             ) {
                 checks.check(
                     "J5: the refusal names the dictionary of the organization",
                     message.contains(&first.short_code)
-                        && details["existing"] == json!(first.short_code)
-                        && details["board"] == json!("strategy"),
+                        && details["existing"] == json!(first.short_code),
                     format!("{message} {details}"),
                 );
             }
             checks.refused_with(
-                "J6 REST: a move of the dictionary to a team board is refused",
+                "J6 REST: a move of the dictionary to a team is refused",
                 422,
-                "DICTIONARY_NOT_ON_STRATEGY",
-                svc.set_document_board(&first.short_code, PLATFORM).await,
+                "DICTIONARY_OF_TEAM",
+                svc.set_document_owner(&first.short_code, &owner(PLATFORM))
+                    .await,
             );
             let reply = svc_mcp
                 .call(
                     "move_item",
-                    json!({"short_code": first.short_code, "to_board": PLATFORM}),
+                    json!({"short_code": first.short_code, "to_team": PLATFORM}),
                 )
                 .await;
             checks.mcp_refused(
-                "J6 MCP: move_item of the dictionary to a team board is refused",
-                "DICTIONARY_NOT_ON_STRATEGY",
+                "J6 MCP: move_item of the dictionary to a team is refused",
+                "DICTIONARY_OF_TEAM",
                 &reply,
             );
             checks.check(
                 "J6: the refused moves wrote nothing",
-                stored_board(&mut conn, &first.short_code) == Some(strategy_board.clone()),
-                format!("{:?}", stored_board(&mut conn, &first.short_code)),
+                stored_owner(&mut conn, &first.short_code) == ORG,
+                stored_owner(&mut conn, &first.short_code),
             );
 
             // J4 (KAIROS-T-0734, KAIROS-A-0079): GET /api/org/dictionary
@@ -2688,7 +2913,7 @@ async fn a_document_names_its_board_and_impacts_a_repository_against_live_stack(
                 edit(&svc, &first.short_code, entries).await,
             );
             if let Some(read) = checks.allowed(
-                "J4: a member with no grant on the board strategy reads the dictionary",
+                "J4: a member who cannot write the dictionary reads it",
                 alice.get_organization_dictionary().await,
             ) {
                 checks.same(

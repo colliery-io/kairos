@@ -1,0 +1,17 @@
+-- KAIROS-T-0893 (KAIROS-A-0094): a document has no board. Its owner is
+-- `documents.team_id`, and NULL is the organization. The migration
+-- `doc_owner_team` filled that column from the board of each document.
+--
+-- WHAT THIS DOES TO THE DATA OF A TENANT
+--
+-- The column `documents.board_id` goes, with its index and its foreign
+-- key. What is lost: which board owned the document, for a document of a
+-- team with more than one board and for a document of the organization. No
+-- code, no text, no version and no `updated_at` changes. The boards do not
+-- change. The drop does not rewrite the table (KAIROS-A-0062).
+--
+-- `adrs.board_id` stays: the board gives the state of an ADR until
+-- KAIROS-T-0894.
+--
+-- Re-runnable: the drop has a guard.
+ALTER TABLE documents DROP COLUMN IF EXISTS board_id;

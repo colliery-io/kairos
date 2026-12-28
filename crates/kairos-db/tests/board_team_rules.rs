@@ -459,19 +459,19 @@ fn a_strategy_or_initiative_board_has_a_team() {
             pages.iter().any(|p| p.slug == "charter" && p.is_protected),
             "the team has its charter"
         );
-        // A document that the board owns is in the tree of its team
+        // A document of the team is in the tree of the team
         // (KAIROS-T-0437).
         let doc = kairos_db::items::create_document(
             conn,
             kairos_db::items::CreateDocument {
-                board_id: board.id,
+                team_id: Some(team_id),
                 title: "Plan",
                 content: Some(""),
                 template_id: None,
             },
             alice,
         )
-        .expect("a document of the board");
+        .expect("a document of the team");
         let items = kairos_db::team_pages::team_tree_items(conn, team_id).expect("tree items");
         assert!(
             items.iter().any(|i| i.short_code == doc.short_code),

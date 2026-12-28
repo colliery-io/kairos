@@ -31,7 +31,7 @@ use crate::types::{
     CreateDocumentRequest, CreateInitiativeRequest, CreateStrategyRequest, CreateTaskRequest,
     DeleteResponse, Document, ErrorEnvelope, ImpactListQuery, Initiative, ListEnvelope, ListQuery,
     Pagination, PromoteNoteRequest, PromoteNoteResponse, RestoreResponse, SetComplexityRequest,
-    SetDocumentBoardRequest, SetLifecycleRequest, SetTaskStateRequest, SetWorkClassRequest,
+    SetDocumentOwnerRequest, SetLifecycleRequest, SetTaskStateRequest, SetWorkClassRequest,
     Strategy, Task, TransitionRequest, UpdateContentRequest,
 };
 use crate::types_auth::{DeploymentConfig, LoginRequest, LoginResponse};
@@ -1792,36 +1792,18 @@ impl KairosClient {
         .await
     }
 
-    /// `PATCH /api/documents/{short_code}/board` — change the owner board
-    /// of a document (COLLIERY-T-0269). `board` is a slug or a UUID. The
-    /// board cannot be removed (COLLIERY-T-3109): an empty `board` is
-    /// refused with 422 `VALIDATION`. The caller needs `manage_documents`
-    /// on the board that owns the document now and on the new board.
-    pub async fn set_document_board(
+    /// `PATCH /api/documents/{short_code}/owner` — change the owner of a
+    /// document (KAIROS-A-0094): a team (slug or UUID), or the organization.
+    /// The caller needs the right to write the documents of the two owners.
+    /// With `rename`, the document also gets the next code of its new owner
+    /// (COLLIERY-T-3101).
+    pub async fn set_document_owner(
         &self,
         short_code: &str,
-        board: &str,
+        body: &SetDocumentOwnerRequest,
     ) -> Result<Document, Error> {
-        self.set_document_board_with(short_code, board, false).await
-    }
-
-    /// [`Self::set_document_board`], and with `rename` the document also
-    /// gets the next code of its new owner board (COLLIERY-T-3101). A
-    /// rename needs a new board.
-    pub async fn set_document_board_with(
-        &self,
-        short_code: &str,
-        board: &str,
-        rename: bool,
-    ) -> Result<Document, Error> {
-        self.patch(
-            &format!("/api/documents/{short_code}/board"),
-            &SetDocumentBoardRequest {
-                board: board.to_string(),
-                rename,
-            },
-        )
-        .await
+        self.patch(&format!("/api/documents/{short_code}/owner"), body)
+            .await
     }
 
     /// `GET /api/{family}/{short_code}/teams` — the teams of an initiative

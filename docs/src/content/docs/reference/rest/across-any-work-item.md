@@ -48,7 +48,7 @@ The link rule applies (COLLIERY-T-0228), as for the create.
 
 The `supports` edge of a document has a rule of its own
 (COLLIERY-T-0235). The caller must be able to edit the document. Each
-document has an owner board (COLLIERY-T-3109). So the last `supports`
+document has an owner (KAIROS-A-0094). So the last `supports`
 edge of a document can go.
 
 Goes
@@ -599,10 +599,10 @@ Request body (required): `application/json`, [`PromoteNoteRequest`](../schemas/#
 | Response | Body | Meaning |
 |---|---|---|
 | `201` | [`PromoteNoteResponse`](../schemas/#promotenoteresponse) | The new item and its edge |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule of the source item, or the caller cannot create on the target board |
-| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown family, short code, note id or board |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Refused by the edit rule of the source item, or the caller cannot write the documents and the ADRs of the owner |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown family, short code, note id, board or team |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The note has the mark of a promote; the refusal names the item; or REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The kind is not adr or document, or the body has an unknown field |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The kind is not adr or document, an ADR has no board, a document has a board or no owner, or the body has an unknown field |
 
 ## cascade
 

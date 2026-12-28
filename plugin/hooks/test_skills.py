@@ -430,7 +430,7 @@ class DesignSkills(unittest.TestCase):
             "Ask which capability the design is for.",
             "An open question has one home.",
             "`/kairos:design-strategy <strategy short code>`",
-            "With none, call `my_boards`",
+            "With more than one, or with none, ask the user which team owns these documents",
             "older than this skill",
         ):
             with self.subTest(phrase=phrase):
@@ -495,7 +495,7 @@ class DesignSkills(unittest.TestCase):
             "An initiative does not name a capability",
             "An answer that names a proposal is not an edge yet",
             "?view=graph",
-            "With none, call `my_boards`",
+            "With more than one, or with none, ask the user which team owns these documents",
             "older than this skill",
             "Who gets the value, and how much?",
             "Do this step only when the user asks.",

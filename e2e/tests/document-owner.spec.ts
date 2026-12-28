@@ -1,9 +1,10 @@
-// COLLIERY-T-0269 — a document names its board, and impacts a repository.
+// KAIROS-A-0094 — a team or the organization owns a document, and the
+// document impacts a repository.
 //
-// The model (the owner decided it on 2026-09-29):
+// The model (KAIROS-T-0893):
 //
-//   document -> board                        THE OWNER. The board gives the
-//                                            right to edit.
+//   document -> team, or the organization    THE OWNER. Its members have the
+//                                            right to write.
 //   document -> repository, by `impacts`     What the document is ABOUT. It
 //                                            gives no right.
 //
@@ -11,20 +12,20 @@
 //
 //   1. the vision of a repository, from the GUI: on the page of the team
 //      that owns `payments-api`, "New document" makes a document from the
-//      template "Product Vision". The owner board picker starts with no
-//      board; the user selects the delivery board of the team as its
-//      owner. The document has an impacts link to the repository. The
-//      page of the document shows the owner board and the link, and no
+//      template "Product Vision". The owner picker starts with no
+//      owner; the user selects the team as its owner. The document has an impacts link to the repository. The
+//      page of the document shows the owner and the link, and no
 //      column. The team page and the page Admin, Repositories show the
 //      document for the repository;
 //   2. the impacts links on the page of the document: add a link to a
 //      second repository, and remove it;
-//   3. each document has an owner board (COLLIERY-T-3109): a create with
-//      no board is refused and the refusal names `board`; the "New
-//      document" dialog of an item page has an owner board picker that
-//      starts with no board; the last `supports` edge can go and the
-//      owner board stays; the owner panel changes the board and has no
-//      control that removes it.
+//   3. each document has an owner: a create with no owner, and a create
+//      with a board, is refused and the refusal says what to send; the
+//      "New document" dialog of an item page has an owner picker that
+//      starts with no owner; the last `supports` edge can go and the
+//      owner stays; the owner panel gives the document to a different
+//      team and to the organization, and has no control that removes the
+//      owner.
 //
 // **Fixture discipline.** The suite is serial over ONE seeded stack, and
 // other specs count boards and cards. This spec makes no board and no
@@ -40,7 +41,8 @@ import { openRow } from '../helpers/admin';
 const SERVER = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 // Per-run suffix: a retry makes documents with new titles.
 const RUN = Date.now().toString(36);
-const OWNER_BOARD = 'platform-delivery';
+const OWNER_TEAM = 'platform';
+const TEAM_BOARD = 'platform-delivery';
 const REPOSITORY = 'payments-api';
 const SECOND_REPOSITORY = 'platform-infra';
 
@@ -76,7 +78,7 @@ async function api(
   return res.body;
 }
 
-// The title must match in full: "Board" is not "Owner board".
+// The title must match in full.
 const panel = (page: Page, title: string) =>
   page.locator('.cl-panel', {
     has: page.locator('.cl-panel__title', {
@@ -102,13 +104,13 @@ function codeOf(page: Page): string {
   return match[1];
 }
 
-test('the vision of a repository: owner board, impacts link, repository pages', async ({
+test('the vision of a repository: owner, impacts link, repository pages', async ({
   page,
 }) => {
   // The API token FIRST (see repositories.spec.ts).
   const token = await mintToken();
   const title = `The vision of payments-api ${RUN}`;
-  const board = await api(token, 'GET', `/api/boards/${OWNER_BOARD}`);
+  const team = await api(token, 'GET', `/api/teams/${OWNER_TEAM}`);
   let code = '';
 
   await test.step('login via Dex as alice', () => login(page));
@@ -125,15 +127,14 @@ test('the vision of a repository: owner board, impacts link, repository pages', 
     const template = form.locator('[data-testid="repository-document-template"]');
     await expect(template.locator('option:checked')).toHaveText('Product Vision');
     // COLLIERY-T-1836: the test id is on the Aurora field; the control is
-    // the select in it. COLLIERY-T-3109 (2026-10-04): the owner board
-    // picker starts with no board, and the create button is disabled
-    // until the user selects a board.
-    const owner = form.locator('[data-testid="repository-document-board"] select');
+    // the select in it. The owner picker starts with no owner, and the
+    // create button is disabled until the user selects one.
+    const owner = form.locator('[data-testid="repository-document-owner"] select');
     await expect(owner).toHaveValue('');
-    await expect(owner.locator('option:checked')).toHaveText('Select the owner board');
+    await expect(owner.locator('option:checked')).toHaveText('Select the owner');
     const create = form.getByRole('button', { name: 'Create document' });
     await expect(create).toBeDisabled();
-    await owner.selectOption(OWNER_BOARD);
+    await owner.selectOption(OWNER_TEAM);
     await expect(create).toBeEnabled();
 
     // A title is necessary.
@@ -145,17 +146,17 @@ test('the vision of a repository: owner board, impacts link, repository pages', 
       .locator('input')
       .fill(title);
     await form.getByRole('button', { name: 'Create document' }).click();
-    // COLLIERY-T-3099: the document takes the prefix of its owner board.
+    // The document takes the prefix of its owner team.
     await page.waitForURL(/\/items\/PLATFORM-D-\d+$/, { timeout: 30_000 });
     code = codeOf(page);
   });
 
   await test.step('the page of the document shows the owner and the link', async () => {
     await expect(page.locator('.cl-pageheader, body')).toContainText(title);
-    const owner = page.locator('[data-testid="owner-board"]');
-    await expect(owner).toContainText(board.name);
-    await expect(owner.locator(`a[href="/boards/${OWNER_BOARD}"]`)).toBeVisible();
-    await expect(owner).toContainText('The document is not a card on the board.');
+    const owner = page.locator('[data-testid="doc-owner"]');
+    await expect(owner).toContainText(team.name);
+    await expect(owner.locator(`a[href="/teams/${OWNER_TEAM}"]`)).toBeVisible();
+    await expect(owner).toContainText('Each member of the team can write it.');
     // A document has no column and no transition: the panel of a card is
     // not on the page.
     await expect(panel(page, 'Board')).toHaveCount(0);
@@ -165,9 +166,9 @@ test('the vision of a repository: owner board, impacts link, repository pages', 
     await expect(impacts.locator(`[data-impact="${REPOSITORY}"]`)).toBeVisible();
   });
 
-  await test.step('the server has the same: owner board, impacts, document type', async () => {
+  await test.step('the server has the same: owner, impacts, document type', async () => {
     const document = await api(token, 'GET', `/api/documents/${code}`);
-    expect(document.board_id).toBe(board.id);
+    expect(document.team_id).toBe(team.id);
     // The template gave the sections. The page shows the text in its
     // editor, where a text check of the page cannot read it.
     expect(document.content).toContain('## Success Criteria');
@@ -187,8 +188,8 @@ test('the vision of a repository: owner board, impacts link, repository pages', 
     });
   });
 
-  await test.step('the document is not a card of its owner board', async () => {
-    await page.goto(`/boards/${OWNER_BOARD}`);
+  await test.step('the document is not a card of the board of its owner', async () => {
+    await page.goto(`/boards/${TEAM_BOARD}`);
     await expect(page.locator('article.kairos-card').first()).toBeVisible();
     await expect(page.locator('body')).not.toContainText(title);
   });
@@ -266,60 +267,69 @@ test('the vision of a repository: owner board, impacts link, repository pages', 
   expect(detail.impacted_by.map((item: any) => item.short_code)).not.toContain(code);
 });
 
-test('each document has an owner board, and the last supports edge can go', async ({
+test('each document has an owner, and the last supports edge can go', async ({
   page,
 }) => {
   const token = await mintToken();
-  const board = await api(token, 'GET', `/api/boards/${OWNER_BOARD}`);
-  const web = await api(token, 'GET', '/api/boards/web-delivery');
+  const board = await api(token, 'GET', `/api/boards/${TEAM_BOARD}`);
+  const team = await api(token, 'GET', `/api/teams/${OWNER_TEAM}`);
+  const web = await api(token, 'GET', '/api/teams/web');
   const task = await api(token, 'POST', '/api/tasks', {
     board_id: board.id,
     title: `E2E: the item that documents support ${RUN}`,
   });
   const made: string[] = [];
 
-  await test.step('a create with no board is refused, and the refusal names board', async () => {
-    const refused = await call(token, 'POST', '/api/documents', {
-      title: `E2E: a document with no board ${RUN}`,
+  await test.step('a create with no owner, or with a board, is refused and says what to send', async () => {
+    const body = {
+      title: `E2E: a document with no owner ${RUN}`,
       parent_short_code: task.short_code,
-    });
+    };
+    const refused = await call(token, 'POST', '/api/documents', body);
     expect(refused.status).toBe(422);
     expect(refused.body.error.code).toBe('VALIDATION');
-    expect(refused.body.error.details.field).toBe('board');
+    expect(refused.body.error.details.field).toBe('team');
+    const board = await call(token, 'POST', '/api/documents', { ...body, board: TEAM_BOARD });
+    expect(board.status).toBe(422);
+    expect(board.body.error.details.did_you_mean).toBe('team');
+    for (const said of [refused, board]) {
+      expect(said.body.error.message).toContain('team');
+      expect(said.body.error.message).toContain('organization');
+    }
   });
 
   const owned = await createItem(SERVER, token, 'documents', {
-    title: `E2E: a document that names a board ${RUN}`,
-    content: 'The board that it names is its owner.',
-    board: OWNER_BOARD,
+    title: `E2E: a document that names a team ${RUN}`,
+    content: 'The team that it names is its owner.',
+    team: OWNER_TEAM,
     parent_short_code: task.short_code,
   });
   made.push(owned.short_code);
-  expect(owned.board_id).toBe(board.id);
+  expect(owned.team_id).toBe(team.id);
 
   await test.step('login via Dex as alice', () => login(page));
 
-  await test.step('the New document dialog of an item names the owner board', async () => {
+  await test.step('the New document dialog of an item names the owner', async () => {
     await page.goto(`/items/${task.short_code}`);
     await (await itemMoreItem(page, 'New document')).click();
-    const owner = page.locator('[data-testid="create-document-board"] select');
-    // The picker starts with no board (COLLIERY-T-3109, 2026-10-04), and
-    // the create button is disabled until the user selects a board.
+    const owner = page.locator('[data-testid="create-document-owner"] select');
+    // The picker starts with no owner, and the create button is disabled
+    // until the user selects one.
     await expect(owner).toHaveValue('');
-    await expect(owner.locator('option:checked')).toHaveText('Select the owner board');
+    await expect(owner.locator('option:checked')).toHaveText('Select the owner');
     const create = page.getByRole('button', { name: 'Create document' });
     await page
       .locator('.cl-field', { hasText: 'Document title' })
       .locator('input')
       .fill(`E2E: a document from the dialog ${RUN}`);
     await expect(create).toBeDisabled();
-    await owner.selectOption(OWNER_BOARD);
+    await owner.selectOption(OWNER_TEAM);
     await create.click();
     await page.waitForURL(/\/items\/PLATFORM-D-\d+$/, { timeout: 30_000 });
     const code = codeOf(page);
     made.push(code);
     const document = await api(token, 'GET', `/api/documents/${code}`);
-    expect(document.board_id).toBe(board.id);
+    expect(document.team_id).toBe(team.id);
   });
 
   const manage = () => panel(page, 'Manage links');
@@ -333,7 +343,7 @@ test('each document has an owner board, and the last supports edge can go', asyn
       .filter({ has: page.getByRole('button', { name: 'Unlink' }) })
       .last();
 
-  await test.step('the last supports edge can go, and the owner board stays', async () => {
+  await test.step('the last supports edge can go, and the owner stays', async () => {
     await page.goto(`/items/${owned.short_code}?view=graph`);
     await expect(manage()).toContainText(`supports ← ${task.short_code}`);
     await edge(task.short_code).getByRole('button', { name: 'Unlink' }).click();
@@ -349,27 +359,35 @@ test('each document has an owner board, and the last supports edge can go', asyn
     );
     expect(relationships.incoming).toEqual([]);
     const document = await api(token, 'GET', `/api/documents/${owned.short_code}`);
-    expect(document.board_id).toBe(board.id);
+    expect(document.team_id).toBe(team.id);
   });
 
-  await test.step('the owner panel changes the board, and cannot remove it', async () => {
+  await test.step('the owner panel changes the owner, and cannot remove it', async () => {
     await page.goto(`/items/${owned.short_code}`);
-    const owner = page.locator('[data-testid="owner-board"]');
-    await expect(owner).toContainText(board.name);
-    await expect(owner.getByRole('button', { name: 'Remove owner board' })).toHaveCount(0);
-    const control = owner.locator('[data-testid="owner-board-control"]');
-    // KAIROS-T-0618: the boards load when the control opens.
-    await control.getByRole('button', { name: 'Change owner board' }).click();
-    await control.locator('select').selectOption('web-delivery');
-    await control.getByRole('button', { name: 'Set owner board' }).click();
-    await expect(owner.locator('a[href="/boards/web-delivery"]')).toBeVisible();
-    const document = await api(token, 'GET', `/api/documents/${owned.short_code}`);
-    expect(document.board_id).toBe(web.id);
-    const refused = await call(token, 'PATCH', `/api/documents/${owned.short_code}/board`, {
-      board: null,
+    const owner = page.locator('[data-testid="doc-owner"]');
+    await expect(owner).toContainText(team.name);
+    await expect(owner.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+    const control = owner.locator('[data-testid="doc-owner-control"]');
+    const give = async (label: string) => {
+      // KAIROS-T-0618: the teams load when the control opens.
+      await control.getByRole('button', { name: 'Change owner' }).click();
+      await control.locator('select').selectOption({ label });
+      await control.getByRole('button', { name: 'Set owner' }).click();
+    };
+    await give(web.name);
+    await expect(owner.locator('a[href="/teams/web"]')).toBeVisible();
+    let document = await api(token, 'GET', `/api/documents/${owned.short_code}`);
+    expect(document.team_id).toBe(web.id);
+    // alice is an organization admin, so the organization is an option.
+    await give('The organization');
+    await expect(owner).toContainText('Only an organization admin can write it.');
+    document = await api(token, 'GET', `/api/documents/${owned.short_code}`);
+    expect(document.team_id ?? null).toBeNull();
+    const refused = await call(token, 'PATCH', `/api/documents/${owned.short_code}/owner`, {
+      team: null,
     });
     expect(refused.status).toBe(422);
-    expect(refused.body.error.details.field).toBe('board');
+    expect(refused.body.error.details.field).toBe('team');
   });
 
   // Nothing visible stays behind.

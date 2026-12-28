@@ -51,9 +51,9 @@ The Design Doc is the cover. It names each other document of the set in its tabl
 | `architecture_framing` | each open decision, its constraints, the order of the decisions, the ADR candidates | when a decision is open |
 | `glossary` | the terms of the design | when a term settles, and the parent strategy has no glossary |
 
-For each one: `create_item {item_type: document, template: <slug>, board: <team_board>, parent: <the parent>, title: ...}`, then fill it in with `update_item` (send version 1). `parent` writes the `supports` edge. Write the short code of each document in the table of the cover. Link each document to its repository with `link_items` (`impacts`) when the design is about one.
+For each one: `create_item {item_type: document, template: <slug>, team: <your team>, parent: <the parent>, title: ...}`, then fill it in with `update_item` (send version 1). `parent` writes the `supports` edge. Write the short code of each document in the table of the cover. Link each document to its repository with `link_items` (`impacts`) when the design is about one.
 
-`board` is the board that owns the document: `team_board` of the wiring (the SessionStart context, or `kairos config show`). With none, call `my_boards` and ask the user which board owns these documents. A server that refuses one of these templates is older than this skill. Tell the user that the deployment needs an upgrade, and stop.
+`team` is the slug of the team that writes the documents and owns them. `whoami` lists your teams. With more than one, or with none, ask the user which team owns these documents. A server that refuses one of these templates is older than this skill. Tell the user that the deployment needs an upgrade, and stop.
 
 Name each document only by the short code in the result (the `kairos-vocabulary` skill).
 

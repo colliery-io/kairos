@@ -16,9 +16,9 @@ use aurora_dark::components::{Alert, Anchor, Button, Group, Panel, Stack, Text, 
 use aurora_dark::tokens::{ApiError, token};
 use leptos::prelude::*;
 
+use super::access::may_edit;
 use super::api::{self, ExternalRef, Family};
 use crate::auth::use_auth;
-use crate::pages::boards;
 
 /// The text of a link: the label when the reference has one, the URI when
 /// it has none. Pure, host-tested.
@@ -26,17 +26,6 @@ pub(crate) fn link_text(reference: &ExternalRef) -> String {
     match reference.label.as_deref().map(str::trim) {
         Some(label) if !label.is_empty() => label.to_string(),
         _ => reference.uri.clone(),
-    }
-}
-
-/// The capability of the edit rule for a family.
-fn manage_capability(family: Family) -> &'static str {
-    match family {
-        Family::Strategy => "manage_strategies",
-        Family::Initiative => "manage_initiatives",
-        Family::Task => "manage_tasks",
-        Family::Document => "manage_documents",
-        Family::Adr => "manage_adrs",
     }
 }
 
@@ -48,6 +37,9 @@ pub fn ExternalRefsPanel(
     #[prop(into)] code: String,
     /// The page's shared board read: the board of the edit rule.
     board: LocalResource<Result<Option<api::BoardInfo>, ApiError>>,
+    /// The owner team of a document or an ADR (KAIROS-A-0094).
+    #[prop(into)]
+    team_id: Signal<Option<String>>,
     /// The user id of the creator of the item.
     #[prop(into)]
     created_by: String,
@@ -69,7 +61,6 @@ pub fn ExternalRefsPanel(
     let busy = RwSignal::new(false);
     let error: RwSignal<Option<ApiError>> = RwSignal::new(None);
     let whoami = use_context::<LocalResource<Result<crate::api::Whoami, ApiError>>>();
-    let required = manage_capability(family);
     let can_edit = Memo::new(move |_| {
         let me = whoami
             .and_then(|resource| resource.get())
@@ -79,13 +70,9 @@ pub fn ExternalRefsPanel(
         };
         let board = board.ok().flatten();
         created_by.with_value(|created_by| {
-            boards::may_edit_item(
-                &me,
-                created_by,
-                board.as_ref().map(|board| board.slug.as_str()),
-                board.as_ref().and_then(|board| board.team_id.as_deref()),
-                required,
-            )
+            team_id.with(|team_id| {
+                may_edit(&me, family, created_by, board.as_ref(), team_id.as_deref())
+            })
         })
     });
 
@@ -225,12 +212,5 @@ mod tests {
             link_text(&reference("https://example.com/rfc", Some("  "))),
             "https://example.com/rfc"
         );
-    }
-
-    /// The edit rule asks for `manage_<family>`, as each other panel.
-    #[test]
-    fn the_capability_follows_the_family() {
-        assert_eq!(manage_capability(Family::Task), "manage_tasks");
-        assert_eq!(manage_capability(Family::Adr), "manage_adrs");
     }
 }

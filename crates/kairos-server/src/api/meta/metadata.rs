@@ -104,41 +104,42 @@ pub(crate) async fn update_metadata(
     let response = state
         .blocking
         .run(&tenant.slug, move |conn| {
-            let (item_id, item_type) =
-                resolve_family_item(conn, &family, &short_code, Liveness::LiveOnly)?;
-            require_item_edit(conn, role, user, item_id, item_type)?;
+            crate::api::atomically(conn, |conn| {
+                let (item_id, item_type) =
+                    resolve_family_item(conn, &family, &short_code, Liveness::LiveOnly)?;
+                require_item_edit(conn, role, user, item_id, item_type)?;
 
-            // Phase 1 — resolve + validate every entry (no writes yet): a bad
-            // entry rejects the whole PATCH. Shared with MCP `set_metadata`
-            // (KAIROS-T-0096), which is where the T-0078 guard used to be absent.
-            let ops = validated_metadata_ops(conn, item_type, &body.values)?;
-            // KAIROS-T-0381: a bug that becomes P0 tells its team.
-            let was_p0 =
-                kairos_db::notifications::is_p0_bug(conn, item_id).map_err(ApiError::internal)?;
+                // Phase 1 — resolve + validate every entry (no writes yet): a bad
+                // entry rejects the whole PATCH. Shared with MCP `set_metadata`
+                // (KAIROS-T-0096), which is where the T-0078 guard used to be absent.
+                let ops = validated_metadata_ops(conn, item_type, &body.values)?;
+                // KAIROS-T-0381: a bug that becomes P0 tells its team.
+                let was_p0 = kairos_db::notifications::is_p0_bug(conn, item_id)
+                    .map_err(ApiError::internal)?;
 
-            // Phase 2 — apply all upserts/deletes in one transaction.
-            conn.transaction::<_, DieselError, _>(|conn| {
-                apply_metadata_ops(conn, item_id, item_type.entity_type(), &ops, user)?;
-                if !was_p0 {
-                    kairos_db::notifications::on_p0_bug(conn, item_id, user)?;
-                }
-                Ok(())
+                // Phase 2 — apply all upserts/deletes in one transaction.
+                conn.transaction::<_, DieselError, _>(|conn| {
+                    apply_metadata_ops(conn, item_id, item_type.entity_type(), &ops, user)?;
+                    if !was_p0 {
+                        kairos_db::notifications::on_p0_bug(conn, item_id, user)?;
+                    }
+                    Ok(())
+                })
+                .map_err(ApiError::internal)?;
+
+                // KAIROS-T-0022: thin `metadata_changed` event. It is a row of
+                // the event outbox, so it goes out with the commit.
+                kairos_db::events::emit_item_event_by_id(
+                    conn,
+                    kairos_db::events::EventKind::MetadataChanged,
+                    item_type.entity_type(),
+                    item_id,
+                    user,
+                )
+                .map_err(ApiError::internal)?;
+
+                item_metadata_response(conn, item_id, &short_code)
             })
-            .map_err(ApiError::internal)?;
-
-            // KAIROS-T-0022: thin `metadata_changed` event. The upsert
-            // transaction above has committed, so the NOTIFY (autocommit
-            // on this connection) is post-commit by ordering.
-            kairos_db::events::emit_item_event_by_id(
-                conn,
-                kairos_db::events::EventKind::MetadataChanged,
-                item_type.entity_type(),
-                item_id,
-                user,
-            )
-            .map_err(ApiError::internal)?;
-
-            item_metadata_response(conn, item_id, &short_code)
         })
         .await?;
     Ok(Json(response))

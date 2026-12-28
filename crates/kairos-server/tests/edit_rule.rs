@@ -31,7 +31,7 @@
 //! Cast:
 //! - `svc`   — org admin: sets the world up,
 //! - `alice` — member of team `web`; NO grant on the board of `platform`,
-//! - `bob`   — member of team `platform`; later `manage_adrs` on the ADR
+//! - `bob`   — member of team `platform`; later in the team of the ADR
 //!   board,
 //! - `carol` — org member in no team, with no grant; she creates nothing,
 //! - `maker` and `other` — two service accounts, both org members,
@@ -482,6 +482,9 @@ async fn edit_rule_and_link_rule_against_live_stack() {
     let strategy_board = board_of_level(&mut conn, BoardLevel::Strategy);
     let initiative_board = board_of_level(&mut conn, BoardLevel::Initiative);
     let adr_board = board_of_level(&mut conn, BoardLevel::Adr);
+    // The team of the ADR board owns its ADRs (KAIROS-A-0094). Nobody is in it
+    // until case 3.
+    let deciders = common::adr_team(&mut conn, "deciders", &[]);
     let columns = svc.list_columns(&platform_board).await.expect("columns");
     let backlog = columns
         .iter()
@@ -564,7 +567,8 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         .expect("bob creates on his board");
     let document = svc
         .create_document(&CreateDocumentRequest {
-            board: platform_board.clone(),
+            team: Some(teams[0].id.clone()),
+            organization: false,
             title: "The document of the organization".into(),
             content: Some("original content".into()),
             template_id: None,
@@ -872,18 +876,17 @@ async fn edit_rule_and_link_rule_against_live_stack() {
     checks.mcp_allowed("2 MCP unlink_items: only the TARGET is hers", &reply);
 
     // =======================================================================
-    // Case 3. A member with `manage_adrs` creates an ADR with a parent that
+    // Case 3. A member of the team of the board creates an ADR with a parent that
     // he does not manage (criterion g)
     // =======================================================================
-    svc.add_board_member(
-        &adr_board,
-        &AddBoardMemberRequest {
+    svc.add_team_member(
+        &deciders.to_string(),
+        &AddTeamMemberRequest {
             user_id: bob_id.to_string(),
-            capabilities: vec!["manage_adrs".into()],
         },
     )
     .await
-    .expect("grant manage_adrs to bob");
+    .expect("bob in the team of the ADR board");
     let reply = bob_mcp
         .call(
             "create_item",
@@ -918,7 +921,7 @@ async fn edit_rule_and_link_rule_against_live_stack() {
     // Case 4. A member who can edit an ADR links it, with no admin role
     // (criteria a, b, c)
     // =======================================================================
-    // bob can edit the ADRs (`manage_adrs`). He can edit neither the
+    // bob can edit the ADRs (the team of the board). He can edit neither the
     // initiative nor the strategy.
     let supports = checks.allowed(
         "4 REST supports: he can edit the ADR (the target)",
@@ -1097,26 +1100,32 @@ async fn edit_rule_and_link_rule_against_live_stack() {
             .update_task(&travels.short_code, &content(None, "carol", 2))
             .await,
     );
-    // A document moves to a different owner board. Its creator keeps the
-    // right when the document goes to a board where she holds nothing
-    // (COLLIERY-T-3109: the owner board is the one board of a document).
+    // A document moves to a different owner. Its creator keeps the right when
+    // the document goes to a team that she is not in (KAIROS-A-0094).
     let alice_parent = alice
         .create_task(&task_on(&web_board, "The parent of a document"))
         .await
         .expect("task");
     let alice_document = alice
         .create_document(&CreateDocumentRequest {
-            board: web_board.clone(),
+            team: Some(teams[1].id.clone()),
+            organization: false,
             title: "The document of alice".into(),
             content: Some("original content".into()),
             template_id: None,
             parent_short_code: Some(alice_parent.short_code.clone()),
         })
         .await
-        .expect("alice creates a document on her board");
-    svc.set_document_board(&alice_document.short_code, &ops_board)
-        .await
-        .expect("the document moves to the board of ops");
+        .expect("alice creates a document of her team");
+    svc.set_document_owner(
+        &alice_document.short_code,
+        &kairos_client::types::SetDocumentOwnerRequest {
+            team: Some(teams[2].id.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("the document moves to the team ops");
     checks.allowed(
         "5 REST: the creator edits her document after it moved",
         alice
@@ -1554,23 +1563,29 @@ async fn edit_rule_and_link_rule_against_live_stack() {
             &initiative.short_code,
             &adr_two.short_code,
             "manage_initiatives",
-            "manage_adrs",
+            "write_docs",
         ),
         (
             "informs",
             &adr_three.short_code,
             &initiative.short_code,
-            "manage_adrs",
+            "write_docs",
             "manage_initiatives",
         ),
         (
             "supersedes",
             &adr_three.short_code,
             &adr_one.short_code,
-            "manage_adrs",
-            "manage_adrs",
+            "write_docs",
+            "write_docs",
         ),
     ];
+    // KAIROS-A-0094: no board grants the right on a document or an ADR, so the
+    // message names the owner team and not a capability.
+    let in_the_message = |capability: &'static str| match capability {
+        "write_docs" => "the team that owns",
+        other => other,
+    };
     for (relationship, source, target, source_capability, target_capability) in impossible_for_carol
     {
         let result = carol
@@ -1584,8 +1599,8 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         checks.check(
             &format!("11e REST {relationship}: the refusal names the capability"),
             named.as_deref() == Some(source_capability)
-                && message.contains(source_capability)
-                && message.contains(target_capability),
+                && message.contains(in_the_message(source_capability))
+                && message.contains(in_the_message(target_capability)),
             format!("details.required_capability = {named:?}, message = {message}"),
         );
         let reply = carol_mcp
@@ -1600,7 +1615,8 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         );
         checks.check(
             &format!("11e MCP {relationship}: the refusal names the capability"),
-            reply.1.contains(source_capability) && reply.1.contains(target_capability),
+            reply.1.contains(in_the_message(source_capability))
+                && reply.1.contains(in_the_message(target_capability)),
             &reply.1,
         );
     }
@@ -1702,12 +1718,13 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         format!("before {before:?}, after {after:?}"),
     );
     // A request that she created does not let her create a document on
-    // that board: the create gate of a document does not change.
+    // the team of that board: the create gate of a document does not change.
     checks.refused(
         "12 REST: the create gate of a document does not change",
         alice
             .create_document(&CreateDocumentRequest {
-                board: platform_board.clone(),
+                team: Some(teams[0].id.clone()),
+                organization: false,
                 title: "A document under her request".into(),
                 content: None,
                 template_id: None,

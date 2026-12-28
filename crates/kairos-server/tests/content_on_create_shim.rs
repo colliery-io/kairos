@@ -212,7 +212,7 @@ async fn content_on_a_create_works_with_a_deprecation_warning() {
         ),
         (
             "/api/documents",
-            json!({"board": "web-delivery", "title": "Old doc", "content": "Old text."}),
+            json!({"team": "web", "title": "Old doc", "content": "Old text."}),
         ),
         (
             "/api/strategies",

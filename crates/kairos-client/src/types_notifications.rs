@@ -232,10 +232,14 @@ pub struct WatchedItem {
     pub with_children: bool,
     /// When the caller started the watch (RFC 3339).
     pub created_at: String,
-    /// The name of the board of the item; for a document, its owner board
-    /// (KAIROS-T-0763).
+    /// The name of the board of the item (KAIROS-T-0763). A document has no
+    /// board.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<String>,
+    /// For a document: the name of its owner team, or `Organization`
+    /// (KAIROS-A-0094).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     /// The name of the column of the item. A document has no column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<String>,

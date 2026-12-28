@@ -14,7 +14,7 @@
 //! - `svc`   — org ADMIN: the only role allowed to write metadata
 //!   definitions and templates. Relationships take the link rule
 //!   (COLLIERY-T-0228): a member who can edit one end writes the edge,
-//! - `alice` — org member with `manage_initiatives`/`manage_documents` on
+//! - `alice` — org member in the team `writers`, with `manage_initiatives` on
 //!   the initiative board and `manage_tasks` on the delivery board,
 //! - `bob`   — org member with NO grants, who created nothing (the 403
 //!   matrix; reads only).
@@ -184,12 +184,12 @@ async fn meta_endpoints_against_live_stack() {
     let delivery_board = board_id(&mut conn, BoardLevel::Delivery);
     for (board, capability) in [
         (initiative_board, "manage_initiatives"),
-        (initiative_board, "manage_documents"),
         (delivery_board, "manage_tasks"),
     ] {
         abac::grant_capability(&mut conn, board, alice_id, capability, svc_id)
             .expect("granting alice capability");
     }
+    common::docs_team(&mut conn, "writers", &[alice_id]);
 
     // --- fixture items via the API -------------------------------------------
     let initiative = alice
@@ -230,7 +230,8 @@ async fn meta_endpoints_against_live_stack() {
 
     let document = alice
         .create_document(&CreateDocumentRequest {
-            board: initiative_board.to_string(),
+            team: Some("writers".into()),
+            organization: false,
             title: "Spec".into(),
             content: None,
             template_id: None,
@@ -264,7 +265,7 @@ async fn meta_endpoints_against_live_stack() {
             message,
         } => {
             assert_eq!(code, "FORBIDDEN");
-            assert_eq!(capability.as_deref(), Some("manage_documents"));
+            assert_eq!(capability.as_deref(), Some("write_docs"));
             assert_eq!(details["relationship"], "informs");
             assert_eq!(
                 details["any_of"][1]["required_capability"],
@@ -272,7 +273,8 @@ async fn meta_endpoints_against_live_stack() {
             );
             assert!(details.get("required_role").is_none(), "{details}");
             assert!(
-                message.contains("manage_documents") && message.contains("manage_initiatives"),
+                message.contains("the team that owns the source")
+                    && message.contains("manage_initiatives"),
                 "{message}"
             );
         }
@@ -788,7 +790,7 @@ async fn meta_endpoints_against_live_stack() {
     );
     match &err {
         Error::Forbidden { capability, .. } => {
-            assert_eq!(capability.as_deref(), Some("manage_documents"));
+            assert_eq!(capability.as_deref(), Some("write_docs"));
         }
         other => panic!("expected Forbidden, got {other}"),
     }
@@ -797,7 +799,7 @@ async fn meta_endpoints_against_live_stack() {
     // Document lifecycle (KAIROS-T-0078): a typed column, not metadata
     // ==========================================================================
     // Born draft; free transitions; gated like every other document write
-    // (manage_documents via the parent's board); never a version bump.
+    // (a member of the owner team); never a version bump.
     let doc = alice
         .get_document(&doc_code)
         .await
@@ -822,7 +824,7 @@ async fn meta_endpoints_against_live_stack() {
     let err = rejection(bob.set_document_lifecycle(&doc_code, "published").await);
     match &err {
         Error::Forbidden { capability, .. } => {
-            assert_eq!(capability.as_deref(), Some("manage_documents"));
+            assert_eq!(capability.as_deref(), Some("write_docs"));
         }
         other => panic!("expected Forbidden, got {other}"),
     }
@@ -1258,7 +1260,8 @@ async fn meta_endpoints_against_live_stack() {
     // (KAIROS-A-0003 via the T-0018 document create).
     let stamped = alice
         .create_document(&CreateDocumentRequest {
-            board: initiative_board.to_string(),
+            team: Some("writers".into()),
+            organization: false,
             title: "Deploy runbook".into(),
             content: None,
             template_id: Some(runbook_id.clone()),
@@ -1549,7 +1552,8 @@ async fn meta_endpoints_against_live_stack() {
             .content;
         let document = alice
             .create_document(&CreateDocumentRequest {
-                board: initiative_board.to_string(),
+                team: Some("writers".into()),
+                organization: false,
                 title: format!("A {slug}"),
                 content: None,
                 template_id: Some(template.id.clone()),

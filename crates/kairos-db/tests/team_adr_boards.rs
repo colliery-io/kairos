@@ -493,16 +493,13 @@ fn join(conn: &mut PgConnection, team: Uuid, user: Uuid) {
         .expect("joining the team");
 }
 
-// COLLIERY-T-3108: a member of a team writes ADRs on the ADR board of the
-// team with no grant. The team rule is computed when it is read
-// (`check_capability`); nothing is stored.
+// COLLIERY-T-3108, KAIROS-A-0094: a member of a team writes the ADRs of the
+// team with no grant. The right comes from the owner of the ADR, and no board
+// gives it. The board of the team still gives the move.
 #[test]
-fn the_team_rule_gives_manage_adrs_on_the_adr_board_of_the_team() {
-    use kairos_core::abac::{
-        CONFIGURE_BOARDS, MANAGE_ADRS, TEAM_ADR_BOARD_IMPLIED_CAPABILITIES,
-        TEAM_IMPLIED_CAPABILITIES,
-    };
-    use kairos_db::abac::check_capability;
+fn a_member_writes_the_adrs_of_the_team_and_the_board_gives_the_move() {
+    use kairos_core::abac::{CONFIGURE_BOARDS, GLOB_ALL, TRANSITION_ITEMS, WRITE_DOCS};
+    use kairos_db::abac::{check_capability, grant_capability, may_write_docs};
 
     let mut scratch = Scratch::new("kairos_team_adr_writes_t3108_db_test");
     let admin = scratch.user;
@@ -520,7 +517,6 @@ fn the_team_rule_gives_manage_adrs_on_the_adr_board_of_the_team() {
     )
     .expect("the ADR board of skadi")
     .id;
-    let skadi_delivery = board(conn, "skadi").id;
     let org_adrs = board(conn, "adrs");
     assert_eq!(org_adrs.team_id, None, "the ADR board of the organization");
 
@@ -528,38 +524,40 @@ fn the_team_rule_gives_manage_adrs_on_the_adr_board_of_the_team() {
     let bob = user(conn, "bob");
     join(conn, skadi, alice);
     join(conn, crt, bob);
-    let mut can = |board, user, cap: &str| check_capability(conn, board, user, cap).expect("check");
 
-    // AC1: the ADR board of the team gives the member manage_adrs, and the
-    // delivery set, with no grant.
-    for cap in TEAM_ADR_BOARD_IMPLIED_CAPABILITIES {
-        assert!(can(skadi_adrs, alice, cap), "{cap:?} on skadi-adrs");
-    }
-    assert!(!can(skadi_adrs, alice, CONFIGURE_BOARDS));
-    // The delivery board of the team does not give manage_adrs.
-    for cap in TEAM_IMPLIED_CAPABILITIES {
-        assert!(can(skadi_delivery, alice, cap), "{cap:?} on skadi");
-    }
-    assert!(!can(skadi_delivery, alice, MANAGE_ADRS));
+    // AC1: a member writes the ADRs of the team, and moves them on its board.
+    let mut writes =
+        |user, team| may_write_docs(conn, false, user, team).expect("the right on the docs");
+    assert!(writes(alice, Some(skadi)));
+    // AC2: a member of a different team does not.
+    assert!(!writes(bob, Some(skadi)));
+    // AC3: nobody but an admin writes the ADRs of the organization.
+    assert!(!writes(alice, None));
+    assert!(!writes(bob, None));
+    assert!(may_write_docs(conn, true, bob, None).expect("an admin"));
 
-    // AC2: a member of a different team gets nothing on it.
-    for cap in TEAM_ADR_BOARD_IMPLIED_CAPABILITIES {
-        assert!(!can(skadi_adrs, bob, cap), "bob, {cap:?} on skadi-adrs");
-    }
+    let can = |conn: &mut PgConnection, user, cap: &str| {
+        check_capability(conn, skadi_adrs, user, cap).expect("check")
+    };
+    assert!(can(conn, alice, TRANSITION_ITEMS));
+    assert!(!can(conn, alice, CONFIGURE_BOARDS));
+    assert!(!can(conn, alice, WRITE_DOCS), "no board gives the right");
+    assert!(!can(conn, bob, TRANSITION_ITEMS));
 
-    // AC3: the ADR board of the organization has no team. manage_adrs there
-    // needs a grant.
-    assert!(!can(org_adrs.id, alice, MANAGE_ADRS));
-    assert!(!can(org_adrs.id, bob, MANAGE_ADRS));
+    // A grant of each capability on the ADR board gives the move, and not
+    // the right to write its ADRs.
+    grant_capability(conn, skadi_adrs, bob, GLOB_ALL, admin).expect("a grant");
+    assert!(can(conn, bob, TRANSITION_ITEMS));
+    assert!(!may_write_docs(conn, false, bob, Some(skadi)).expect("the right"));
 
-    // Leave the team: the capability goes with it. Nothing was stored.
+    // Leave the team: the right goes with it. Nothing was stored.
     {
         use kairos_db::schema::team_members::dsl;
         diesel::delete(dsl::team_members.filter(dsl::user_id.eq(alice)))
             .execute(conn)
             .expect("leaving the team");
     }
-    assert!(!check_capability(conn, skadi_adrs, alice, MANAGE_ADRS).expect("check"));
+    assert!(!may_write_docs(conn, false, alice, Some(skadi)).expect("the right"));
 
     scratch.drop_database();
 }

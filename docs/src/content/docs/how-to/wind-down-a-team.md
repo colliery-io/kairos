@@ -8,14 +8,15 @@ to go through.
 **Before you start:** you are an org admin. Deleting a team is org-admin only.
 
 Kairos refuses the delete while anything still points at the team, and the
-refusal names what. There are exactly **two** guards, they fire in this order,
+refusal names what. There are exactly **three** guards, they fire in this order,
 and clearing them is the whole job:
 
 1. The team must own **no repositories** — 409.
-2. Its delivery board must hold **no live cards** — 422 `BOARD_NOT_EMPTY`.
+2. Its boards must hold **no live cards** (422 `BOARD_NOT_EMPTY`).
+3. The team must own **no live documents or ADRs** (422 `TEAM_OWNS_DOCS`).
 
-Work through them in that order; the second refusal will not appear until the
-first is clear.
+Work through them in that order. A refusal does not appear until the one before
+it is clear.
 
 ## 1. Try the delete and read the refusal
 
@@ -109,7 +110,31 @@ the work existed and who did what to it, either way.
 So: anything somebody might plausibly pick back up should be **moved**, not
 archived. See [Find archived work](../find-archived-work/#when-a-restore-is-refused).
 
-## 4. Delete the team
+## 4. Give the documents to a different owner
+
+```text
+422 TEAM_OWNS_DOCS — The team "Mobile" owns 2 live documents or ADRs:
+[MOBILE-D-0001, MOBILE-D-0003]. Archive each one, or give a document to a
+different owner (PATCH /api/documents/{code}/owner). Then delete the team.
+```
+
+Do one of these for each document:
+
+- **People still use it** → give it to the surviving team. You are an
+  organization admin, so you can do this for each document:
+
+  ```sh
+  kairos documents move MOBILE-D-0001 --to-team platform
+  ```
+
+- **It is history** → archive it: `kairos documents archive MOBILE-D-0003
+  --confirm`. After the delete of the team, a restore of the document is refused
+  with `RESTORE_BLOCKED`.
+
+An ADR has no change of owner. Archive the ADRs of the team. Each member of the
+organization can still read them.
+
+## 5. Delete the team
 
 ```sh
 kairos teams delete <team-id> --confirm

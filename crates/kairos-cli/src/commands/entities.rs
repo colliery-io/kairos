@@ -13,7 +13,8 @@ use kairos_client::types::{
     Adr, AppendNoteResponse, CreateAdrRequest, CreateDocumentRequest, CreateInitiativeRequest,
     CreateStrategyRequest, CreateTaskRequest, DeleteResponse, Document, ImpactListQuery,
     Initiative, ItemNote, ListEnvelope, ListQuery, Pagination, PromoteNoteRequest,
-    PromoteNoteResponse, RestoreResponse, Strategy, Task, UpdateContentRequest,
+    PromoteNoteResponse, RestoreResponse, SetDocumentOwnerRequest, Strategy, Task,
+    UpdateContentRequest,
 };
 use kairos_client::types_meta::{
     HistoryVersion, ItemActivityEntry, ItemMetadataResponse, ItemRelationshipsResponse,
@@ -249,10 +250,17 @@ pub struct PromoteNoteArgs {
     /// What the note becomes: adr or document
     #[arg(long, value_parser = ["adr", "document"])]
     pub kind: String,
-    /// The board that gets the new item (slug or UUID): an ADR board for
-    /// an ADR, the owner board for a document
-    #[arg(long, value_name = "BOARD")]
-    pub board: String,
+    /// For an ADR, required: the ADR board that gets it (slug or UUID)
+    #[arg(long, value_name = "BOARD", conflicts_with_all = ["team", "organization"])]
+    pub board: Option<String>,
+    /// For a document: the owner team (slug or UUID). Give it, or
+    /// --organization
+    #[arg(long, value_name = "TEAM", conflicts_with = "organization")]
+    pub team: Option<String>,
+    /// For a document: the organization is the owner (an organization admin
+    /// only)
+    #[arg(long)]
+    pub organization: bool,
     /// The title of the new item (default: the first line of the note)
     #[arg(long)]
     pub title: Option<String>,
@@ -334,19 +342,22 @@ pub struct HandOffArgs {
     pub common: Common,
 }
 
-/// Arguments of `kairos documents move` (COLLIERY-T-0269).
+/// Arguments of `kairos documents move` (KAIROS-T-0893).
 #[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("owner").required(true).args(["to_team", "to_organization"]))]
 pub struct DocumentMoveArgs {
     /// The document's short code (e.g. ACME-D-0001)
     pub short_code: String,
-    /// The new owner board (slug or UUID), of each level. The owner board
-    /// gives the right to edit the document. You need `manage_documents`
-    /// on the board that owns the document now and on this board. Each
-    /// document has an owner board, so you cannot remove it
-    #[arg(long = "to-board", value_name = "BOARD")]
-    pub to_board: String,
-    /// Also give the document the next code of its new owner board. The
-    /// old code is retired, and each reference to it in the text of the
+    /// The new owner team (slug or UUID). Its members can write the
+    /// document. You must be a member of the owner team now and of this
+    /// team, or an organization admin
+    #[arg(long = "to-team", value_name = "TEAM")]
+    pub to_team: Option<String>,
+    /// Give the document to the organization (an organization admin only)
+    #[arg(long = "to-organization")]
+    pub to_organization: bool,
+    /// Also give the document the next code of its new owner. The old code
+    /// is retired, and each reference to it in the text of the
     /// items changes to the new code
     #[arg(long)]
     pub rename: bool,
@@ -1045,6 +1056,14 @@ impl EntityView for Task {
     }
 }
 
+/// The owner of a document or an ADR for `show` (KAIROS-A-0094): the id of
+/// the team, or `organization`.
+fn owner_cell(team_id: &Option<String>) -> String {
+    team_id
+        .clone()
+        .unwrap_or_else(|| "organization".to_string())
+}
+
 impl EntityView for Document {
     const NOUN: &'static str = "document";
     const HEADERS: &'static [&'static str] = &["CODE", "TITLE", "LIFECYCLE", "VER", "UPDATED"];
@@ -1068,7 +1087,7 @@ impl EntityView for Document {
         None
     }
     fn board_id(&self) -> Option<&str> {
-        Some(&self.board_id)
+        None
     }
     fn archived_at(&self) -> Option<&str> {
         self.archived_at.as_deref()
@@ -1085,9 +1104,7 @@ impl EntityView for Document {
     fn fields(&self) -> Vec<(&'static str, String)> {
         vec![
             ("id", self.id.clone()),
-            // COLLIERY-T-0269. The board that the document names. Each
-            // document has one (COLLIERY-T-3109).
-            ("owner board", self.board_id.clone()),
+            ("owner", owner_cell(&self.team_id)),
             ("impacts", impacts_cell(&self.impacts)),
             ("template", or_dash(&self.template_id)),
             ("lifecycle", self.lifecycle.clone()),
@@ -1138,6 +1155,7 @@ impl EntityView for Adr {
     fn fields(&self) -> Vec<(&'static str, String)> {
         vec![
             ("id", self.id.clone()),
+            ("owner", owner_cell(&self.team_id)),
             ("board", or_dash(&self.board_id)),
             ("column", or_dash(&self.column_id)),
             ("impacts", impacts_cell(&self.impacts)),
@@ -1486,25 +1504,26 @@ fn renamed_line(before: &str, after: &str) -> Option<String> {
     })
 }
 
-/// Render the change of the owner board of a document (COLLIERY-T-0269).
-/// `before` is the owner board that the document named before the call.
+/// Render the change of the owner of a document (KAIROS-T-0893).
 pub fn emit_document_moved(common: &Common, document: &Document) -> Result<(), CliError> {
     if common.json {
         return print_json(document);
     }
     println!(
         "{}",
-        document_moved_line(&document.short_code, &document.board_id)
+        document_moved_line(&document.short_code, document.team_id.as_deref())
     );
     Ok(())
 }
 
-/// The line of [`emit_document_moved`]: the owner board of the document
-/// after the call, from the answer of the server (KAIROS-T-0607). The CLI
-/// does not read the document first, so it does not say whether the board
-/// changed.
-fn document_moved_line(short_code: &str, board_id: &str) -> String {
-    format!("The owner board of the document {short_code} is {board_id}.")
+/// The line of [`emit_document_moved`]: the owner of the document after the
+/// call, from the answer of the server (KAIROS-T-0607). The CLI does not
+/// read the document first, so it does not say whether the owner changed.
+fn document_moved_line(short_code: &str, team_id: Option<&str>) -> String {
+    match team_id {
+        Some(team_id) => format!("The owner of the document {short_code} is the team {team_id}."),
+        None => format!("The owner of the document {short_code} is the organization."),
+    }
 }
 
 /// `documents lifecycle` output (KAIROS-T-0555).
@@ -1851,20 +1870,26 @@ impl TaskCreateArgs {
     }
 }
 
-/// Arguments of `kairos documents create`.
+/// Arguments of `kairos documents create`. The owner is one of `--team` and
+/// `--organization` (KAIROS-A-0094).
 #[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("owner").required(true).args(["team", "organization"]))]
 pub struct DocumentCreateArgs {
     /// Title
     #[arg(long)]
     pub title: String,
-    /// The owner board of the document (slug or UUID), of each level. It
-    /// gives the right to edit the document, and you need
-    /// `manage_documents` on it. The code of the document gets the prefix
-    /// of this board. The document is not a card of the board
-    #[arg(long, value_name = "BOARD")]
-    pub board: String,
+    /// The owner team of the document (slug or UUID). Its members can write
+    /// the document, and you must be one of them or an organization admin.
+    /// The code of the document gets the prefix of the team. A document has
+    /// no board
+    #[arg(long, value_name = "TEAM")]
+    pub team: Option<String>,
+    /// The organization is the owner, in place of a team (an organization
+    /// admin only)
+    #[arg(long)]
+    pub organization: bool,
     /// Short code of the workflow item this document supports (optional).
-    /// It does not give the document an owner board
+    /// It does not give the document an owner
     #[arg(long, value_name = "SHORT_CODE")]
     pub parent: Option<String>,
     /// Markdown content (omit with --template to stamp the template's
@@ -1883,7 +1908,8 @@ impl DocumentCreateArgs {
         };
         Ok(CreateDocumentRequest {
             title: self.title.clone(),
-            board: self.board.clone(),
+            team: self.team.clone(),
+            organization: self.organization,
             // KAIROS-T-0792: a create takes no content.
             content: None,
             template_id,
@@ -1898,7 +1924,8 @@ pub struct AdrCreateArgs {
     /// Title
     #[arg(long)]
     pub title: String,
-    /// ADR board (slug or UUID); omit for an off-board ADR (org-admin only)
+    /// ADR board (slug or UUID). The team of the board owns the ADR. Omit it
+    /// for an ADR of the organization with no board (org-admin only)
     #[arg(long, value_name = "BOARD")]
     pub board: Option<String>,
     /// Column to place it in: a name (with --board) or an id (UUID).
@@ -1945,7 +1972,7 @@ impl AdrCreateArgs {
 /// `board_move(Move) = method` adds the board move (tasks only — they are
 /// the one family on per-team boards, KAIROS-I-0012). The optional
 /// `owner_move(Move) = method` adds the move of a document to a different
-/// owner board (COLLIERY-T-0269). The optional `claims(Claim = method,
+/// owner (KAIROS-T-0893). The optional `claims(Claim = method,
 /// HandOff = method, Release = method)` adds the claim, the hand-off and
 /// the release of the claim of a task in Active (tasks only,
 /// KAIROS-T-0359, KAIROS-T-0528). `list_args` is the type of the flags of
@@ -2015,7 +2042,7 @@ macro_rules! entity_family_cli {
             $move_variant(MoveArgs),
             )?
             $(
-            #[command(about = concat!("Move a ", $noun, " to another owner board"))]
+            #[command(about = concat!("Move a ", $noun, " to another owner: a team, or the organization"))]
             $owner_variant(DocumentMoveArgs),
             )?
             $(
@@ -2176,6 +2203,8 @@ macro_rules! entity_family_cli {
                         let request = PromoteNoteRequest {
                             kind: args.kind.clone(),
                             board: args.board.clone(),
+                            team: args.team.clone(),
+                            organization: args.organization,
                             title: args.title.clone(),
                         };
                         let response = client
@@ -2214,7 +2243,14 @@ macro_rules! entity_family_cli {
                     Self::$owner_variant(args) => {
                         let client = client(&args.common)?;
                         let item = client
-                            .$owner_fn(&args.short_code, &args.to_board, args.rename)
+                            .$owner_fn(
+                                &args.short_code,
+                                &SetDocumentOwnerRequest {
+                                    team: args.to_team.clone(),
+                                    organization: args.to_organization,
+                                    rename: args.rename,
+                                },
+                            )
                             .await?;
                         emit_document_moved(&args.common, &item)?;
                         if !args.common.json {
@@ -2386,7 +2422,7 @@ entity_family_cli!(
     delete = delete_document,
     restore = restore_document,
     kind = EntityKind::Document,
-    owner_move(Move) = set_document_board_with,
+    owner_move(Move) = set_document_owner,
     lifecycle(Lifecycle = set_document_lifecycle)
 );
 
@@ -2539,8 +2575,12 @@ mod tests {
     #[test]
     fn the_move_of_a_document_and_the_lane_name_the_result() {
         assert_eq!(
-            document_moved_line("ACME-D-0001", "b-2"),
-            "The owner board of the document ACME-D-0001 is b-2."
+            document_moved_line("ACME-D-0001", Some("t-2")),
+            "The owner of the document ACME-D-0001 is the team t-2."
+        );
+        assert_eq!(
+            document_moved_line("ACME-D-0001", None),
+            "The owner of the document ACME-D-0001 is the organization."
         );
         assert_eq!(
             lane_line("ACME-T-0001", "planned"),

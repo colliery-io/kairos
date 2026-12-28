@@ -26,6 +26,9 @@ pub(super) struct WatchedItem {
     pub archived: bool,
     #[serde(default)]
     pub board: Option<String>,
+    /// The owner of a document: a team, or the organization.
+    #[serde(default)]
+    pub owner: Option<String>,
     #[serde(default)]
     pub column: Option<String>,
     #[serde(default)]
@@ -83,13 +86,14 @@ pub(super) fn columns_of(items: &[WatchedItem]) -> [Vec<WatchedItem>; 4] {
     out
 }
 
-/// Where the item is: "board / column", the board only, or nothing. Pure,
+/// Where the item is: "board / column", the board only, the owner of a
+/// document, or nothing. Pure,
 /// host-tested.
 pub(super) fn place(item: &WatchedItem) -> Option<String> {
     match (&item.board, &item.column) {
         (Some(board), Some(column)) => Some(format!("{board} / {column}")),
         (Some(board), None) => Some(board.clone()),
-        _ => None,
+        (None, _) => item.owner.as_ref().map(|owner| format!("owner: {owner}")),
     }
 }
 
@@ -232,6 +236,7 @@ mod tests {
             archived: false,
             board: Some("Web".into()),
             column: Some("Active".into()),
+            owner: None,
             claim: None,
             updated_at: updated_at.into(),
             state: "active".into(),

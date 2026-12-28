@@ -192,7 +192,6 @@ async fn the_grants_of_one_person_on_many_boards_against_live_stack() {
         strings(&row(&view, "alpha-delivery")["applicable"]),
         [
             "manage_tasks",
-            "manage_documents",
             "transition_items",
             "configure_boards",
             "administer_members",
@@ -204,7 +203,16 @@ async fn the_grants_of_one_person_on_many_boards_against_live_stack() {
     );
     assert!(strings(&row(&view, "strategy")["applicable"]).contains(&"manage_strategies".into()));
     assert!(!strings(&row(&view, "strategy")["applicable"]).contains(&"manage_tasks".into()));
-    assert!(strings(&row(&view, "adrs")["applicable"]).contains(&"manage_adrs".into()));
+    // KAIROS-A-0094: no board gives the right to write documents and ADRs.
+    assert_eq!(
+        strings(&row(&view, "adrs")["applicable"]),
+        [
+            "transition_items",
+            "configure_boards",
+            "administer_members",
+            "approve_proposals"
+        ]
+    );
     assert_eq!(view["teams"], json!([]));
 
     // --- A caller that administers no board is refused.
@@ -225,7 +233,7 @@ async fn the_grants_of_one_person_on_many_boards_against_live_stack() {
         Some(json!({ "changes": [
             { "board_id": board["alpha-delivery"], "grant": ["manage_tasks", "transition_items"] },
             { "board_id": board["initiatives"], "grant": ["manage_initiatives"] },
-            { "board_id": board["adrs"], "grant": ["manage_adrs"] },
+            { "board_id": board["adrs"], "grant": ["transition_items"] },
         ]})),
     )
     .await;
@@ -266,7 +274,7 @@ async fn the_grants_of_one_person_on_many_boards_against_live_stack() {
         Method::PATCH,
         &grants_of(bob_id),
         Some(json!({ "changes": [
-            { "board_id": board["alpha-delivery"], "grant": ["manage_documents"] },
+            { "board_id": board["alpha-delivery"], "grant": ["configure_boards"] },
             { "board_id": board["beta-delivery"], "grant": ["manage_tasks"] },
         ]})),
     )
@@ -296,14 +304,14 @@ async fn the_grants_of_one_person_on_many_boards_against_live_stack() {
         Method::PATCH,
         &grants_of(bob_id),
         Some(json!({ "changes": [
-            { "board_id": board["alpha-delivery"], "grant": ["manage_documents"], "revoke": ["transition_items"] },
+            { "board_id": board["alpha-delivery"], "grant": ["configure_boards"], "revoke": ["transition_items"] },
         ]})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{view}");
     assert_eq!(
         strings(&row(&view, "alpha-delivery")["capabilities"]),
-        ["manage_documents", "manage_tasks"]
+        ["configure_boards", "manage_tasks"]
     );
     assert_eq!(
         activity(&mut conn, "capability_revoke", bob_id),
@@ -358,8 +366,8 @@ async fn the_grants_of_one_person_on_many_boards_against_live_stack() {
         (json!({ "changes": [] }), "changes"),
         (
             json!({ "changes": [
-                { "board_id": board["adrs"], "grant": ["manage_documents"] },
-                { "board_id": board["adrs"], "revoke": ["manage_adrs"] },
+                { "board_id": board["adrs"], "grant": ["configure_boards"] },
+                { "board_id": board["adrs"], "revoke": ["transition_items"] },
             ]}),
             "two times",
         ),
@@ -368,7 +376,7 @@ async fn the_grants_of_one_person_on_many_boards_against_live_stack() {
             "no capability",
         ),
         (
-            json!({ "changes": [{ "board_id": board["adrs"], "grant": ["manage_documents"], "role": "lead" }] }),
+            json!({ "changes": [{ "board_id": board["adrs"], "grant": ["configure_boards"], "role": "lead" }] }),
             "role",
         ),
         (json!({ "changes": [], "preset": "lead" }), "preset"),

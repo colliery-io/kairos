@@ -2019,11 +2019,12 @@ pub fn move_task_with(
         crate::task_cancellations::after_column_change(conn, task_id, to_column_id)?;
         let renamed = if rename {
             let target_slug = target.slug.clone();
+            let prefix = target.code_prefix.clone();
             Some(crate::code_rename::rename_item(
                 conn,
                 ItemType::Task,
                 task_id,
-                Some(to_board_id),
+                &prefix,
                 actor_id,
                 &format!("The task moved to the board {target_slug}."),
             )?)

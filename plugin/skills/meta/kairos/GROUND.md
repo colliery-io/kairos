@@ -14,8 +14,8 @@ Before you write a plan, read the record (COLLIERY-I-0627). A plan on a guess ab
 
 A strategy, or a design that starts from an idea, has no task and often no repository. Then read:
 
-1. The documents of the organization: `my_boards` with `board_level: strategy` gives the strategy board. `search` with `filter: {entity_type: [document], board: <that board>}` gives its documents: the Company Vision, the Dictionary. `get_item` each one that applies.
-2. The other strategies: `board_items` of the strategy board. `get_item` each one that is not in a done column. A new strategy that repeats or contradicts one of them says so.
+1. The documents of the organization: `search` with `q: "Company Vision"` and `filter: {entity_type: [document]}`, and the same for the Dictionary. `get_item` each one that applies: `owner: the organization` says that it is one of them.
+2. The other strategies: `my_boards` with `board_level: strategy` gives the strategy board, and `board_items` its strategies. `get_item` each one that is not in a done column. A new strategy that repeats or contradicts one of them says so.
 3. The item itself, when it exists: `get_item`, each document and ADR that supports it, and `related_work` on it.
 
 ## What to write

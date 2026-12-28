@@ -61,7 +61,7 @@ use diesel::sql_types::{Text, Uuid as SqlUuid};
 use kairos_client::types as dto;
 /// What the create of an edge does (KAIROS-T-0569).
 pub use kairos_core::abac::EdgeCreate;
-use kairos_core::abac::EditUse;
+use kairos_core::abac::{Authority, EditUse};
 use kairos_core::board::TransitionError;
 use kairos_core::short_code::ItemType;
 use kairos_db::code_rename::RenameError;
@@ -250,6 +250,22 @@ pub fn atomically<T>(
         })
 }
 
+/// [`atomically`] for a document or an ADR: the check of the edit rule locks
+/// its row, so the check and the write are one transaction
+/// (KAIROS-T-0893). A different type has its right on a board, and no lock:
+/// `f` runs as it is, with no more statements (KAIROS-T-0635).
+pub(crate) fn owned_atomically<T>(
+    conn: &mut PgConnection,
+    item_type: ItemType,
+    f: impl FnOnce(&mut PgConnection) -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    if matches!(item_type, ItemType::Document | ItemType::Adr) {
+        atomically(conn, f)
+    } else {
+        f(conn)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // ABAC (KAIROS-A-0006)
 // ---------------------------------------------------------------------------
@@ -319,12 +335,94 @@ pub fn require_structure(
     }
 }
 
-/// What a principal lacks to edit one item: the `manage_<type>` capability
-/// of its type, on its authorization board. `board_id: None` = the item has
-/// no authorization board, and what is missing is the admin role.
-struct MissingEdit {
-    capability: &'static str,
-    board_id: Option<Uuid>,
+/// THE RIGHT TO WRITE THE DOCS OF AN OWNER (KAIROS-T-0893, KAIROS-A-0094):
+/// may this principal make a document or an ADR for this owner, or give one
+/// to it? A member of the owner team may, and an organization admin may.
+/// For the organization (`team_id` `None`), only an admin may. The refusal is
+/// [`ApiError::docs_write_refused`].
+///
+/// `scope_board` is the board that the scope of an agent key is asked about:
+/// the ADR board of an ADR, or [`abac::scope_board_of_owner`] of a document.
+pub(crate) fn require_docs_write(
+    conn: &mut PgConnection,
+    role: OrgRole,
+    user_id: Uuid,
+    team_id: Option<Uuid>,
+    scope_board: Option<Uuid>,
+) -> Result<(), ApiError> {
+    if let Some(refusal) =
+        ApiError::outside_key_scope_of(user_id, kairos_core::abac::WRITE_DOCS, scope_board)
+    {
+        return Err(refusal);
+    }
+    if abac::may_write_docs(conn, role == OrgRole::Admin, user_id, team_id)
+        .map_err(map_abac_error)?
+    {
+        return Ok(());
+    }
+    let owner = kairos_db::items::owner_name(conn, team_id).map_err(ApiError::internal)?;
+    Err(ApiError::docs_write_refused(&owner, team_id, false))
+}
+
+/// What a principal lacks to edit one item (KAIROS-A-0094): `manage_<type>`
+/// on the board of a strategy, an initiative or a task, or membership of
+/// the owner team of a document or an ADR. An item that is not there has
+/// no `item`, and what is missing is the admin role.
+pub(crate) struct MissingEdit {
+    pub capability: &'static str,
+    item: Option<abac::ItemAuthority>,
+}
+
+impl MissingEdit {
+    /// The board of `details.board_id`: null for a document and an ADR.
+    pub fn board_id(&self) -> Option<Uuid> {
+        match self.item?.authority {
+            Authority::Board(board_id) => Some(board_id),
+            Authority::Team(_) | Authority::Organization => None,
+        }
+    }
+
+    /// The owner team of `details.team_id`: null for an item on a board, and
+    /// for an item of the organization.
+    pub fn team_id(&self) -> Option<Uuid> {
+        match self.item?.authority {
+            Authority::Team(team_id) => Some(team_id),
+            Authority::Board(_) | Authority::Organization => None,
+        }
+    }
+
+    /// The refusal of the scope of the agent key, when the scope is the
+    /// reason.
+    fn outside_key_scope(&self) -> Option<ApiError> {
+        ApiError::outside_key_scope(self.capability, self.item.and_then(|i| i.scope_board))
+    }
+
+    /// The right that is missing, for a text: `item` names the item.
+    pub fn need(&self, item: &str) -> String {
+        let capability = self.capability;
+        match self.item.map(|found| found.authority) {
+            Some(Authority::Board(_)) => format!("{capability:?} on the board of {item}"),
+            Some(Authority::Team(_)) => format!("membership of the team that owns {item}"),
+            Some(Authority::Organization) | None => {
+                format!("the organization admin role for {item}")
+            }
+        }
+    }
+
+    /// The 403 of the edit rule.
+    fn refusal(&self, conn: &mut PgConnection) -> Result<ApiError, ApiError> {
+        if let Some(refusal) = self.outside_key_scope() {
+            return Ok(refusal);
+        }
+        Ok(match self.item.map(|found| found.authority) {
+            Some(Authority::Team(_) | Authority::Organization) => {
+                let owner = kairos_db::items::owner_name(conn, self.team_id())
+                    .map_err(ApiError::internal)?;
+                ApiError::docs_write_refused(&owner, self.team_id(), true)
+            }
+            _ => ApiError::capability_required(self.capability, self.board_id()),
+        })
+    }
 }
 
 /// The edit rule for one item, as a value: `None` = the principal may edit
@@ -348,40 +446,29 @@ fn missing_edit(
 ) -> Result<Option<MissingEdit>, ApiError> {
     let capability = meta::manage_capability(item_type);
     let is_org_admin = role == OrgRole::Admin;
-    let (facts, board_id) =
-        abac::edit_facts(conn, user_id, is_org_admin, item_type, item_id, edit_use)
-            .map_err(map_abac_error)?;
+    let (facts, item) = abac::edit_facts(conn, user_id, is_org_admin, item_type, item_id, edit_use)
+        .map_err(map_abac_error)?;
     Ok(if kairos_core::abac::may_edit_item(facts) {
         None
     } else {
-        Some(MissingEdit {
-            capability,
-            board_id,
-        })
+        Some(MissingEdit { capability, item })
     })
 }
 
 /// The edit rule as a value, for a caller that writes its own refusal
-/// (COLLIERY-T-0269): `None` = the principal may edit the item.
-/// `Some(board)` = it may not, and `board` is the authorization board of
-/// the item, if it has one. The decision is that of [`require_item_edit`].
+/// (COLLIERY-T-0269): `None` = the principal may edit the item. The
+/// decision is that of [`require_item_edit`].
 pub(crate) fn missing_item_edit(
     conn: &mut PgConnection,
     role: OrgRole,
     user_id: Uuid,
     item_id: Uuid,
     item_type: ItemType,
-) -> Result<Option<Option<Uuid>>, ApiError> {
-    Ok(
-        missing_edit(conn, role, user_id, item_id, item_type, EditUse::Edit)?
-            .map(|missing| missing.board_id),
-    )
-}
-
-/// The `manage_<type>` capability of an item type, the capability of the
-/// edit rule.
-pub(crate) fn manage_capability_of(item_type: ItemType) -> &'static str {
-    meta::manage_capability(item_type)
+) -> Result<Option<MissingEdit>, ApiError> {
+    // As `require_item_edit`: for a document or an ADR, in the transaction of
+    // the write.
+    kairos_db::items::lock_owned_row(conn, item_type, item_id).map_err(ApiError::internal)?;
+    missing_edit(conn, role, user_id, item_id, item_type, EditUse::Edit)
 }
 
 /// THE EDIT RULE (COLLIERY-T-0228): may this principal edit this item?
@@ -390,10 +477,9 @@ pub(crate) fn manage_capability_of(item_type: ItemType) -> &'static str {
 /// of these is true:
 ///
 /// 1. the principal created the item (`created_by`),
-/// 2. the principal holds `manage_<type>` on the authorization board of
-///    the item ([`abac::resolve_authorization_board`]: the board of the
-///    item, or for a document the board that it names, or the board of
-///    its `supports` parent when it names none, COLLIERY-T-0269),
+/// 2. the principal holds `manage_<type>` on the board of a strategy, an
+///    initiative or a task, or is a member of the team that owns a document
+///    or an ADR (KAIROS-A-0094, [`abac::creator_and_authority`]),
 /// 3. the principal is an admin of the organization,
 /// 4. the item is a task and the principal has its claim (KAIROS-T-0532),
 ///    for an edit that is not an archive or a restore.
@@ -420,9 +506,9 @@ pub(crate) fn manage_capability_of(item_type: ItemType) -> &'static str {
 /// this function, and no other check.
 ///
 /// CREATION DOES NOT GRANT MOVEMENT. `transition`, `work-class`, `move`
-/// and the change of the owner board of a document
-/// ([`documents::change_board`]) do not call this function. They call [`require_capability`], and the
-/// creator of an item gets nothing there. A team controls its own plan
+/// and the change of the owner of a document ([`documents::change_owner`]) do
+/// not call this function. They call [`require_capability`] or
+/// [`require_docs_write`], and the creator of an item gets nothing there. A team controls its own plan
 /// (COLLIERY-T-0218, COLLIERY-A-0023): the person who sends a request
 /// cannot move it out of the entry column, cannot put it in the planned
 /// lane, and cannot move it to a different board. Creation grants nothing
@@ -430,9 +516,13 @@ pub(crate) fn manage_capability_of(item_type: ItemType) -> &'static str {
 /// configuration of the tenant. Who may CREATE an item does not change
 /// either.
 ///
-/// The refusal is the 403 of [`require_capability`]: it names the
-/// `manage_<type>` capability that the principal does not hold, and the
-/// board.
+/// The refusal is the 403 of [`require_capability`], which names the
+/// `manage_<type>` capability and the board, or
+/// [`ApiError::docs_write_refused`], which names the owner.
+///
+/// For a document or an ADR, call it in the transaction of the write
+/// ([`atomically`]): it locks the row, so the owner that is checked is the
+/// owner that the write happens under (KAIROS-T-0893).
 pub fn require_item_edit(
     conn: &mut PgConnection,
     role: OrgRole,
@@ -469,10 +559,9 @@ pub(crate) fn archive_refusal(
     item_id: Uuid,
     item_type: ItemType,
 ) -> Result<Option<ApiError>, ApiError> {
-    Ok(
-        missing_edit(conn, role, user_id, item_id, item_type, EditUse::Archive)?
-            .map(|missing| ApiError::capability_required(missing.capability, missing.board_id)),
-    )
+    missing_edit(conn, role, user_id, item_id, item_type, EditUse::Archive)?
+        .map(|missing| missing.refusal(conn))
+        .transpose()
 }
 
 fn require_item_edit_for(
@@ -483,12 +572,12 @@ fn require_item_edit_for(
     item_type: ItemType,
     edit_use: EditUse,
 ) -> Result<(), ApiError> {
+    // KAIROS-T-0893: the owner of a document or an ADR gives the right, and
+    // it can change. The caller writes in the same transaction.
+    kairos_db::items::lock_owned_row(conn, item_type, item_id).map_err(ApiError::internal)?;
     match missing_edit(conn, role, user_id, item_id, item_type, edit_use)? {
         None => note_claim(conn, user_id, (item_id, item_type)),
-        Some(missing) => Err(ApiError::capability_required(
-            missing.capability,
-            missing.board_id,
-        )),
+        Some(missing) => Err(missing.refusal(conn)?),
     }
 }
 
@@ -513,9 +602,9 @@ fn note_claim(
 ///
 /// A principal may create or remove an edge when the principal may EDIT
 /// the item at EITHER end, by the edit rule ([`require_item_edit`]): the
-/// creator of the source or of the target, or `manage_<type>` on the
-/// authorization board of the source or of the target, or an admin of the
-/// organization.
+/// creator of the source or of the target, or a principal with the right of
+/// the board or of the owner of the source or of the target, or an admin of
+/// the organization.
 ///
 /// ONE EXCEPTION (KAIROS-T-0569): the CREATE of a `blocks` edge needs the
 /// TARGET, the blocked item. A `blocks` edge changes the work of the
@@ -552,8 +641,8 @@ fn note_claim(
 /// COLLIERY-T-0235 had one exception: a `supports` edge to a document
 /// with no board and no parent needed the right to edit the document,
 /// because the first parent gave such a document its authority. Each
-/// document has an owner board now (COLLIERY-T-3109), and no `supports`
-/// edge changes who answers for it, so the exception is gone.
+/// document has an owner (KAIROS-A-0094), and no `supports` edge changes who
+/// answers for it, so the exception is gone.
 pub fn require_edge_write(
     conn: &mut PgConnection,
     role: OrgRole,
@@ -659,44 +748,47 @@ fn edge_refusal(
     let target = missing_edit(conn, role, user_id, target_id, target_type, EditUse::Edit)?;
     let source_capability = meta::manage_capability(source_type);
     let target_capability = meta::manage_capability(target_type);
-    let source_board = source.as_ref().and_then(|missing| missing.board_id);
-    let target_board = target.as_ref().and_then(|missing| missing.board_id);
+    let board_of = |missing: &Option<MissingEdit>| missing.as_ref().and_then(|m| m.board_id());
+    let team_of = |missing: &Option<MissingEdit>| missing.as_ref().and_then(|m| m.team_id());
+    let (source_board, target_board) = (board_of(&source), board_of(&target));
+    let (source_team, target_team) = (team_of(&source), team_of(&target));
     // KAIROS-T-0536: when the scope of the agent key leaves out both ends,
     // the scope is the reason.
-    if source.is_some()
-        && target.is_some()
-        && let (Some(refusal), Some(_)) = (
-            ApiError::outside_key_scope(source_capability, source_board),
-            ApiError::outside_key_scope(target_capability, target_board),
-        )
+    if let (Some(source), Some(target)) = (&source, &target)
+        && let (Some(refusal), Some(_)) = (source.outside_key_scope(), target.outside_key_scope())
     {
         return Ok(refusal);
     }
-    let need = |capability: &str, board: Option<Uuid>, end: &str| match board {
-        Some(_) => format!("{capability:?} on the board of the {end}"),
-        None => format!("the organization admin role for the {end}"),
+    let need = |missing: &Option<MissingEdit>, end: &str| {
+        missing.as_ref().map_or_else(
+            || format!("the right to edit the {end}"),
+            |missing| missing.need(&format!("the {end}")),
+        )
     };
     let blocks = create && relationship == RelationshipType::Blocks.as_str();
     if !blocks {
         return Ok(ApiError::forbidden(format!(
             "A {relationship} edge needs {}, or {}.",
-            need(source_capability, source_board, "source"),
-            need(target_capability, target_board, "target"),
+            need(&source, "source"),
+            need(&target, "target"),
         ))
         .with_details(json!({
             "relationship": relationship,
             "required_capability": source_capability,
             "board_id": source_board,
+            "team_id": source_team,
             "any_of": [
                 {
                     "end": "source",
                     "required_capability": source_capability,
                     "board_id": source_board,
+                    "team_id": source_team,
                 },
                 {
                     "end": "target",
                     "required_capability": target_capability,
                     "board_id": target_board,
+                    "team_id": target_team,
                 },
             ],
         })));
@@ -708,28 +800,31 @@ fn edge_refusal(
     } else {
         format!(
             "With {}, the call makes a proposal of the edge.",
-            need(source_capability, source_board, "source")
+            need(&source, "source")
         )
     };
     Ok(ApiError::forbidden(format!(
         "A blocks edge needs {}, the blocked item. {tail}",
-        need(target_capability, target_board, "target"),
+        need(&target, "target"),
     ))
     .with_details(json!({
         "relationship": relationship,
         "required_capability": target_capability,
         "board_id": target_board,
+        "team_id": target_team,
         "any_of": [
             {
                 "end": "target",
                 "required_capability": target_capability,
                 "board_id": target_board,
+                "team_id": target_team,
                 "gives": "edge",
             },
             {
                 "end": "source",
                 "required_capability": source_capability,
                 "board_id": source_board,
+                "team_id": source_team,
                 "gives": "proposal",
             },
         ],
@@ -912,15 +1007,15 @@ pub(crate) fn short_code_of(conn: &mut PgConnection, id: Uuid) -> Result<String,
 /// principal may edit the item at either end. A `blocks` edge too: the
 /// create needs the target (KAIROS-T-0569), the remove does not. The one
 /// is the `supports` edge that points at a DOCUMENT: the principal must
-/// be able to edit the DOCUMENT (its creator, `manage_documents` on its
-/// owner board, or an admin of the organization). The right to edit the parent is not sufficient. The
+/// be able to edit the DOCUMENT (its creator, a member of its owner team, or
+/// an admin of the organization). The right to edit the parent is not sufficient. The
 /// refusal is 403 `FORBIDDEN`. THIS NARROWS THE LINK RULE.
 ///
 /// Until COLLIERY-T-3109 a document could have no board, and two more
 /// rules kept such a document from having no owner: the last `supports`
 /// edge of a document with no board could not go (422 `LAST_PARENT`), and
 /// the board of a document that supported nothing could not go (422
-/// `LAST_OWNER`). Each document has an owner board now, so each
+/// `LAST_OWNER`). Each document has an owner now, so each
 /// `supports` edge of a document can go.
 pub fn require_edge_remove(
     conn: &mut PgConnection,
@@ -940,21 +1035,27 @@ pub fn require_edge_remove(
         return Ok(());
     }
     let capability = meta::manage_capability(target_type);
-    let board_id = missing.and_then(|missing| missing.board_id);
+    let team_id = missing.as_ref().and_then(|missing| missing.team_id());
+    let need = missing
+        .as_ref()
+        .map(|missing| missing.need("the document"))
+        .unwrap_or_default();
     Err(ApiError::forbidden(format!(
         "To remove a supports edge of a document, you must be able to edit the document. \
-         You need {capability:?} on the owner board of the document. The creator of the \
-         document and an organization admin can also remove it."
+         You need {need}. The creator of the document and an organization admin can also \
+         remove it."
     ))
     .with_details(json!({
         "relationship": relationship,
         "required_capability": capability,
-        "board_id": board_id,
+        "board_id": null,
+        "team_id": team_id,
         "any_of": [
             {
                 "end": "target",
                 "required_capability": capability,
-                "board_id": board_id,
+                "board_id": null,
+                "team_id": team_id,
             },
         ],
     })))
@@ -1348,31 +1449,45 @@ pub fn map_item_error(e: ItemError) -> ApiError {
             ApiError::validation(format!("The repository {id} does not exist."))
                 .with_details(json!({ "field": "repository" }))
         }
-        ItemError::DictionaryExists { board, existing } => ApiError::new(
+        ItemError::NotAnAdrBoard {
+            board,
+            level,
+            adr_board,
+        } => {
+            let send = match &adr_board {
+                Some(slug) => format!("Send the ADR board of the team: {slug}."),
+                None => "Send the slug or the id of an ADR board.".to_string(),
+            };
+            ApiError::validation(format!(
+                "The board {board} is a board of the level {level}. An ADR goes on an ADR \
+                 board. {send}"
+            ))
+            .with_details(json!({ "field": "board", "board": board, "adr_board": adr_board }))
+        }
+        ItemError::TeamNotFound(id) => {
+            ApiError::validation(format!("The team {id} does not exist."))
+                .with_details(json!({ "field": "team" }))
+        }
+        ItemError::DictionaryExists { existing } => ApiError::new(
             axum::http::StatusCode::CONFLICT,
             "DICTIONARY_EXISTS",
             format!(
-                "The board {board} has the dictionary {existing} already. An organization has \
+                "The organization has the dictionary {existing} already. An organization has \
                  one dictionary. Edit {existing}, or archive it first."
             ),
         )
-        .with_details(json!({ "board": board, "existing": existing })),
-        // KAIROS-A-0079: one dictionary for the organization, on `strategy`.
-        ItemError::DictionaryNotOnStrategy { board } => ApiError::new(
+        .with_details(json!({ "existing": existing })),
+        // KAIROS-A-0079: one dictionary, and the organization owns it.
+        ItemError::DictionaryOfTeam { team } => ApiError::new(
             axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-            "DICTIONARY_NOT_ON_STRATEGY",
+            "DICTIONARY_OF_TEAM",
             format!(
-                "A dictionary can be only on the board {strategy}. The board {board} is not the \
-                 board {strategy}. Put the dictionary on the board {strategy}, or add the terms \
-                 to the dictionary of the board {strategy}.",
-                strategy = kairos_db::dictionaries::ORGANIZATION_BOARD_SLUG
+                "The team {team} cannot own a dictionary. Only the organization can own a \
+                 dictionary. Send organization: true, or add the terms to the dictionary of \
+                 the organization."
             ),
         )
-        .with_details(json!({
-            "field": "board",
-            "board": board,
-            "dictionary_board": kairos_db::dictionaries::ORGANIZATION_BOARD_SLUG,
-        })),
+        .with_details(json!({ "field": "team", "team": team })),
         ItemError::Database(e) => ApiError::internal(e),
     }
 }

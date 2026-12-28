@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{get_json, post_json};
 use crate::auth::Auth;
+use crate::pages::doc_owner::OwnerFields;
 use crate::pages::repositories::api::RepositoryRef;
 
 // ---- mirrors: boards ------------------------------------------------------
@@ -1543,19 +1544,20 @@ struct CreateDocumentRequest<'a> {
     title: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     template_id: Option<&'a str>,
-    /// The owner board (slug), required by the server (COLLIERY-T-3109).
-    board: &'a str,
+    /// The owner: a team, or the organization (KAIROS-A-0094).
+    #[serde(flatten)]
+    owner: OwnerFields,
     /// The board item that the document supports.
     parent_short_code: &'a str,
 }
 
-/// `POST /api/documents` — create a document on its owner board `board`,
-/// attached to a board item.
+/// `POST /api/documents` — create a document of `owner`, attached to a board
+/// item.
 pub async fn create_document(
     auth: Auth,
     title: &str,
     template_id: Option<&str>,
-    board: &str,
+    owner: OwnerFields,
     parent_short_code: &str,
 ) -> Result<(), ApiError> {
     let _: serde_json::Value = post_json(
@@ -1564,7 +1566,7 @@ pub async fn create_document(
         &CreateDocumentRequest {
             title,
             template_id,
-            board,
+            owner,
             parent_short_code,
         },
     )
@@ -2598,15 +2600,15 @@ mod tests {
         let doc = serde_json::to_value(CreateDocumentRequest {
             title: "PRD: x",
             template_id: Some("t-1"),
-            board: "web-delivery",
+            owner: OwnerFields::of("web"),
             parent_short_code: "DEMO-I-0002",
         })
         .expect("serializes");
-        // COLLIERY-T-3109: the owner board is always in the body.
+        // KAIROS-A-0094: the owner is always in the body.
         assert_eq!(
             doc,
             serde_json::json!({"title": "PRD: x", "template_id": "t-1",
-                               "board": "web-delivery",
+                               "team": "web",
                                "parent_short_code": "DEMO-I-0002"})
         );
     }

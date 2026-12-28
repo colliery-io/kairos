@@ -13,10 +13,12 @@
 //! # Short codes
 //!
 //! A code is `{PREFIX}-{TYPE_LETTER}-{NNNN}` (COLLIERY-T-3099). The PREFIX
-//! is the `code_prefix` of the board of the item: the board of a strategy,
-//! an initiative, a task or an ADR, and the owner board of a document. Each
-//! document has an owner board (COLLIERY-T-3109). An ADR with no board
-//! takes the prefix of the tenant
+//! is the `code_prefix` of the board of a strategy, an initiative, a task
+//! or an ADR ([`code_prefix_for`]). A document has no board: it takes the
+//! prefix of the live delivery board of its owner team
+//! ([`code_prefix_of_owner`], KAIROS-A-0094). An ADR with no board, a
+//! document of the organization and a document of a team with no live
+//! delivery board take the prefix of the tenant
 //! ([`kairos_core::short_code::tenant_prefix`] of the slug in
 //! `current_schema()`, which is `org_{slug}` on each tenant connection).
 //!
@@ -24,9 +26,8 @@
 //! ([`next_short_code`]). The update of the row locks it until the
 //! transaction of the create ends, so two creates cannot get the same
 //! number. A create that fails rolls the row back, so a sequence has no
-//! gaps from failed creates. Boards that share a prefix for one type (a
-//! document of a board of a different level) share the row, so their codes
-//! are unique.
+//! gaps from failed creates. Owners that share a prefix for one type share
+//! the row, so their codes are unique.
 //!
 //! A create takes the number late (KAIROS-T-0633): it inserts the row under
 //! a pending code and writes the history row first, then takes the number
@@ -84,8 +85,8 @@ use crate::abac;
 use crate::events::{self, EventKind};
 
 use crate::models::enums::{
-    ActivityAction, BucketType, Complexity, DocumentLifecycle, RelationshipType, TaskType,
-    WorkClass,
+    ActivityAction, BoardLevel, BucketType, Complexity, DocumentLifecycle, RelationshipType,
+    TaskType, WorkClass,
 };
 use crate::models::graph::NewActivityLogEntry;
 use crate::models::items::{
@@ -142,22 +143,35 @@ pub enum ItemError {
     /// No live repository with this id (KAIROS-T-0103).
     #[error("The repository {0} does not exist.")]
     RepositoryNotFound(Uuid),
-    /// The board `strategy` owns a live dictionary already, and the write
-    /// would give it a second one (KAIROS-T-0733, KAIROS-A-0079). `board`
-    /// is the slug of the board, `existing` the code of its dictionary.
+    /// The board is not an ADR board, and an ADR goes on an ADR board only
+    /// (KAIROS-A-0094: the team of the ADR board owns the ADR). `adr_board`
+    /// is the slug of the ADR board of the team of the board, when the team
+    /// has one.
+    #[error("The board {board} is not an ADR board. An ADR goes on an ADR board.")]
+    NotAnAdrBoard {
+        board: String,
+        level: BoardLevel,
+        adr_board: Option<String>,
+    },
+    /// No live team with this id: it cannot own a document (KAIROS-A-0094).
+    #[error("The team {0} does not exist.")]
+    TeamNotFound(Uuid),
+    /// The organization has a live dictionary already, and the write would
+    /// give it a second one (KAIROS-T-0733). `existing` is the code of its
+    /// dictionary.
     #[error(
-        "The board {board} has the dictionary {existing} already. An organization has one \
+        "The organization has the dictionary {existing} already. An organization has one \
          dictionary. Edit {existing}."
     )]
-    DictionaryExists { board: String, existing: String },
-    /// A dictionary on a board that is not the board `strategy`
-    /// (KAIROS-A-0079): an organization has one dictionary, and the board
-    /// `strategy` owns it. `board` is the slug of the board of the write.
+    DictionaryExists { existing: String },
+    /// A dictionary that a team owns, or would own: only the organization
+    /// can own one (KAIROS-A-0079, KAIROS-A-0094). `team` is the slug of the
+    /// team.
     #[error(
-        "A dictionary can be only on the board strategy. The board {board} is not the board \
-         strategy. Put the dictionary on the board strategy."
+        "The team {team} cannot own a dictionary. Only the organization can own a \
+         dictionary. Give the dictionary to the organization."
     )]
-    DictionaryNotOnStrategy { board: String },
+    DictionaryOfTeam { team: String },
     /// Any other database error.
     #[error("The database gave an error: {0}.")]
     Database(#[from] DieselError),
@@ -229,9 +243,24 @@ pub fn code_prefix_for(
     }
 }
 
-/// Allocate the next short code for an item of `item_type` on `board_id`
-/// (`None` for an item with no board) in the current tenant schema
-/// (COLLIERY-T-3099). The prefix comes from [`code_prefix_for`]. The number
+/// The prefix that a new document of an owner gets (KAIROS-A-0094): the
+/// `code_prefix` of the live delivery board of the team. The organization
+/// (`None`) and a team with no live delivery board give the prefix of the
+/// tenant. The codes that exist do not change.
+pub fn code_prefix_of_owner(
+    conn: &mut PgConnection,
+    team_id: Option<Uuid>,
+) -> Result<String, ItemError> {
+    let board_id = match team_id {
+        Some(team_id) => abac::doc_scope_board(conn, team_id).map_err(abac_error)?,
+        None => None,
+    };
+    code_prefix_for(conn, board_id)
+}
+
+/// Allocate the next short code with `prefix` for an item of `item_type` in
+/// the current tenant schema (COLLIERY-T-3099). The prefix comes from
+/// [`code_prefix_for`] or [`code_prefix_of_owner`]. The number
 /// is the next value of the row (prefix, type) of `short_code_sequences`.
 /// A pair with no row gets a row that starts after the highest number of
 /// the existing codes of the pair.
@@ -244,19 +273,18 @@ pub fn code_prefix_for(
 pub fn next_short_code(
     conn: &mut PgConnection,
     item_type: ItemType,
-    board_id: Option<Uuid>,
+    prefix: &str,
 ) -> Result<String, ItemError> {
-    let prefix = code_prefix_for(conn, board_id)?;
-    ensure_code_sequence(conn, &prefix, item_type)?;
+    ensure_code_sequence(conn, prefix, item_type)?;
     loop {
         let seq: SeqValue = sql_query(
             "UPDATE short_code_sequences SET last_number = last_number + 1 \
               WHERE code_prefix = $1 AND item_type = $2 RETURNING last_number AS value",
         )
-        .bind::<Text, _>(&prefix)
+        .bind::<Text, _>(prefix)
         .bind::<Text, _>(item_type.letter().to_string())
         .get_result(conn)?;
-        let code = short_code::format_short_code(&prefix, item_type, seq.value);
+        let code = short_code::format_short_code(prefix, item_type, seq.value);
         if !crate::retired_codes::is_retired(conn, &code)? {
             return Ok(code);
         }
@@ -391,12 +419,12 @@ fn finish_create(
     actor: Uuid,
     item_type: ItemType,
     item_id: Uuid,
-    board_id: Option<Uuid>,
+    prefix: &str,
     title: &str,
     content: &str,
 ) -> Result<String, ItemError> {
     insert_history(conn, item_id, 1, title, content, actor)?;
-    let code = next_short_code(conn, item_type, board_id)?;
+    let code = next_short_code(conn, item_type, prefix)?;
     let table = table_of(item_type);
     sql_query(format!("UPDATE {table} SET short_code = $1 WHERE id = $2"))
         .bind::<Text, _>(&code)
@@ -782,12 +810,13 @@ pub fn create_strategy(
         if let Some(template) = &template {
             stamp_template_metadata(conn, created.id, template.id, "strategy")?;
         }
+        let prefix = code_prefix_for(conn, Some(input.board_id))?;
         created.short_code = finish_create(
             conn,
             actor,
             ItemType::Strategy,
             created.id,
-            Some(input.board_id),
+            &prefix,
             &created.title,
             &created.content,
         )?;
@@ -836,12 +865,13 @@ pub fn create_initiative(
         if let Some(template) = &template {
             stamp_template_metadata(conn, created.id, template.id, "initiative")?;
         }
+        let prefix = code_prefix_for(conn, Some(input.board_id))?;
         created.short_code = finish_create(
             conn,
             actor,
             ItemType::Initiative,
             created.id,
-            Some(input.board_id),
+            &prefix,
             &created.title,
             &created.content,
         )?;
@@ -926,12 +956,13 @@ pub fn create_task(
         if let Some(template) = &template {
             stamp_template_metadata(conn, created.id, template.id, "task")?;
         }
+        let prefix = code_prefix_for(conn, Some(input.board_id))?;
         created.short_code = finish_create(
             conn,
             actor,
             ItemType::Task,
             created.id,
-            Some(input.board_id),
+            &prefix,
             &created.title,
             &created.content,
         )?;
@@ -1106,6 +1137,7 @@ pub fn set_document_lifecycle(
             .filter(dsl::id.eq(document_id))
             .filter(dsl::deleted_at.is_null())
             .select(Document::as_select())
+            .for_update()
             .first(conn)
             .optional()?
             .ok_or(ItemError::ItemNotFound {
@@ -1205,78 +1237,156 @@ pub fn set_initiative_complexity(
     })
 }
 
-/// A live board with this id exists, or [`ItemError::BoardNotFound`].
-fn require_live_board(conn: &mut PgConnection, board_id: Uuid) -> Result<(), ItemError> {
-    use crate::schema::boards::dsl;
-    let live: Option<Uuid> = dsl::boards
-        .filter(dsl::id.eq(board_id))
+/// The owner of a document or an ADR, checked: `None` is the organization, and a team
+/// must be live ([`ItemError::TeamNotFound`]). `FOR SHARE` on the team, to
+/// the end of the transaction: the delete of a team locks the row, so a
+/// team cannot go between this check and the write of the item.
+fn require_live_owner(conn: &mut PgConnection, team_id: Option<Uuid>) -> Result<(), ItemError> {
+    let Some(team_id) = team_id else {
+        return Ok(());
+    };
+    use crate::schema::teams::dsl;
+    let live: Option<Uuid> = dsl::teams
+        .filter(dsl::id.eq(team_id))
         .filter(dsl::deleted_at.is_null())
         .select(dsl::id)
+        .for_share()
         .first(conn)
         .optional()?;
-    live.map(|_| ()).ok_or(ItemError::BoardNotFound(board_id))
+    live.map(|_| ()).ok_or(ItemError::TeamNotFound(team_id))
 }
 
-/// What [`set_document_board`] did (COLLIERY-T-0269).
+/// Lock the row of a document or an ADR to the end of the transaction
+/// (`FOR UPDATE`), before the caller reads the owner and checks the right on
+/// it (KAIROS-T-0893). A change of owner locks the same row. So the owner that
+/// the right was checked on is the owner that the write happens under. A
+/// different type has its right on a board, and this locks nothing for it.
+///
+/// Call it in the transaction of the write: a lock outside of one ends with
+/// its own statement. A debug build stops at such a call.
+pub fn lock_owned_row(
+    conn: &mut PgConnection,
+    item_type: ItemType,
+    item_id: Uuid,
+) -> Result<(), DieselError> {
+    let table = match item_type {
+        ItemType::Document => "documents",
+        ItemType::Adr => "adrs",
+        ItemType::Strategy | ItemType::Initiative | ItemType::Task => return Ok(()),
+    };
+    debug_assert!(
+        in_transaction(conn),
+        "the lock of a row of {table} is outside a transaction"
+    );
+    sql_query(format!("SELECT 1 FROM {table} WHERE id = $1 FOR UPDATE"))
+        .bind::<diesel::sql_types::Uuid, _>(item_id)
+        .execute(conn)?;
+    Ok(())
+}
+
+/// Whether a transaction of diesel is open on the connection.
+fn in_transaction(conn: &mut PgConnection) -> bool {
+    use diesel::connection::{AnsiTransactionManager, TransactionManager};
+    AnsiTransactionManager::transaction_manager_status_mut(conn)
+        .transaction_depth()
+        .is_ok_and(|depth| depth.is_some())
+}
+
+/// The board of a new ADR, checked: the ONE place that refuses a board of a
+/// different level ([`ItemError::NotAnAdrBoard`]). [`create_adr`] asks it, and
+/// the server asks it before the right to create, so that a caller learns the
+/// wrong board and not a team to join.
+pub fn require_adr_board(conn: &mut PgConnection, board_id: Uuid) -> Result<(), ItemError> {
+    use crate::schema::boards::dsl;
+    let (slug, level, team_id): (String, BoardLevel, Option<Uuid>) = dsl::boards
+        .filter(dsl::id.eq(board_id))
+        .filter(dsl::deleted_at.is_null())
+        .select((dsl::slug, dsl::board_level, dsl::team_id))
+        .first(conn)
+        .optional()?
+        .ok_or(ItemError::BoardNotFound(board_id))?;
+    if level == BoardLevel::Adr {
+        return Ok(());
+    }
+    let adr_board: Option<String> = match team_id {
+        Some(team_id) => dsl::boards
+            .filter(dsl::team_id.eq(team_id))
+            .filter(dsl::board_level.eq(BoardLevel::Adr))
+            .filter(dsl::deleted_at.is_null())
+            .select(dsl::slug)
+            .first(conn)
+            .optional()?,
+        None => None,
+    };
+    Err(ItemError::NotAnAdrBoard {
+        board: slug,
+        level,
+        adr_board,
+    })
+}
+
+/// What [`set_document_owner`] did (KAIROS-T-0893).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DocumentBoardChange {
+pub struct DocumentOwnerChange {
     /// The document after the call.
     pub document: Document,
-    /// The board that the document named before the call.
-    pub from: Uuid,
-    /// The call changed the row. `false` = the document named that board
+    /// The owner team before the call; `None`: the organization.
+    pub from: Option<Uuid>,
+    /// The call changed the row. `false` = the document had that owner
     /// already, and the call wrote nothing.
     pub changed: bool,
 }
 
-/// Set or change the OWNER board of a document (COLLIERY-T-0269). The
-/// board cannot be removed: each document has one (COLLIERY-T-3109).
+/// Change the owner of a document (KAIROS-A-0094) to a team, or to the
+/// organization (`None`).
 /// As the lifecycle, this is not a content edit: no version bump and no
 /// `item_history` row. It writes one `activity_log` row with the action
-/// `update` (`owner_board:{from}->{to}`, each end the slug of a board) and
-/// the `relationship_changed` event, which makes an open page
-/// of the document read it again. Setting the board that the document has
+/// `update` (`owner:{from}->{to}`, each end the slug of a team or
+/// `organization`) and the `relationship_changed` event, which makes an
+/// open page of the document read it again. The owner that the document has
 /// is a no-op: it writes nothing.
 ///
-/// A new board must be live ([`ItemError::BoardNotFound`]).
+/// A new owner team must be live ([`ItemError::TeamNotFound`]). A dictionary
+/// stays with the organization ([`ItemError::DictionaryOfTeam`]).
 ///
 /// NO RULE is applied here. Who may change the owner is the caller's: the
-/// server asks it in the transaction of this call.
-pub fn set_document_board(
+/// server asks it in the transaction of this call, on the row that it locked
+/// ([`lock_owned_row`]). This function locks the row too, so two changes at
+/// the same time go one after the other.
+pub fn set_document_owner(
     conn: &mut PgConnection,
     document_id: Uuid,
-    board_id: Uuid,
+    team_id: Option<Uuid>,
     actor: Uuid,
-) -> Result<DocumentBoardChange, ItemError> {
+) -> Result<DocumentOwnerChange, ItemError> {
     conn.transaction::<_, ItemError, _>(|conn| {
         use crate::schema::documents::dsl;
         let current: Document = dsl::documents
             .filter(dsl::id.eq(document_id))
             .filter(dsl::deleted_at.is_null())
             .select(Document::as_select())
+            .for_update()
             .first(conn)
             .optional()?
             .ok_or(ItemError::ItemNotFound {
                 entity_type: "document",
                 id: document_id,
             })?;
-        let from = current.board_id;
-        if from == board_id {
-            return Ok(DocumentBoardChange {
+        let from = current.team_id;
+        if from == team_id {
+            return Ok(DocumentOwnerChange {
                 document: current,
                 from,
                 changed: false,
             });
         }
-        require_live_board(conn, board_id)?;
-        // KAIROS-A-0079: a dictionary stays on the board `strategy`, so a
-        // move of a dictionary is refused (the board is not `strategy`).
+        require_live_owner(conn, team_id)?;
         if crate::dictionaries::is_dictionary_document(conn, document_id)? {
-            refuse_dictionary_board(conn, board_id)?;
+            refuse_dictionary_owner(conn, team_id)?;
         }
         let updated: Document = diesel::update(dsl::documents.filter(dsl::id.eq(document_id)))
             .set((
-                dsl::board_id.eq(board_id),
+                dsl::team_id.eq(team_id),
                 dsl::updated_by.eq(actor),
                 dsl::updated_at.eq(diesel::dsl::now),
             ))
@@ -1290,9 +1400,9 @@ pub fn set_document_board(
             &updated.content,
         )?;
         let details = format!(
-            "owner_board:{}->{}",
-            board_slug(conn, from)?,
-            board_slug(conn, board_id)?
+            "owner:{}->{}",
+            owner_name(conn, from)?,
+            owner_name(conn, team_id)?
         );
         log_activity(
             conn,
@@ -1309,7 +1419,7 @@ pub fn set_document_board(
             document_id,
             actor,
         )?;
-        Ok(DocumentBoardChange {
+        Ok(DocumentOwnerChange {
             document: updated,
             from,
             changed: true,
@@ -1317,48 +1427,63 @@ pub fn set_document_board(
     })
 }
 
-/// The short codes of the LIVE documents that name `board_id` as their
-/// owner, sorted (COLLIERY-T-0269). A board with one or more cannot be
-/// deleted: a document always has an owner, and a deleted board is none.
-/// An archived document does not count, as an archived card does not
-/// (KAIROS-I-0012).
-pub fn live_documents_of_board(
+/// The short codes of the LIVE documents and ADRs that the team owns,
+/// sorted (KAIROS-A-0094). A team with one or more cannot be deleted: each
+/// has an owner, and a deleted team is none. An archived one does not
+/// count, as an archived card does not (KAIROS-I-0012).
+pub fn live_docs_of_team(
     conn: &mut PgConnection,
-    board_id: Uuid,
+    team_id: Uuid,
 ) -> Result<Vec<String>, DieselError> {
-    use crate::schema::documents::dsl;
-    dsl::documents
-        .filter(dsl::board_id.eq(board_id))
-        .filter(dsl::deleted_at.is_null())
-        .order(dsl::short_code.asc())
-        .select(dsl::short_code)
-        .load(conn)
+    use crate::schema::{adrs, documents};
+    let mut codes: Vec<String> = documents::table
+        .filter(documents::team_id.eq(team_id))
+        .filter(documents::deleted_at.is_null())
+        .select(documents::short_code)
+        .load(conn)?;
+    codes.extend(
+        adrs::table
+            .filter(adrs::team_id.eq(team_id))
+            .filter(adrs::deleted_at.is_null())
+            .select(adrs::short_code)
+            .load::<String>(conn)?,
+    );
+    codes.sort();
+    Ok(codes)
 }
 
-/// The slug of a board, deleted or not, for the text of a record. An id
-/// that names no board gives the id.
-fn board_slug(conn: &mut PgConnection, board_id: Uuid) -> Result<String, DieselError> {
-    use crate::schema::boards::dsl;
-    let slug: Option<String> = dsl::boards
-        .filter(dsl::id.eq(board_id))
+/// The owner of a document or an ADR for a text: the slug of the team,
+/// deleted or not, or `organization`. An id that names no team gives the
+/// id.
+pub fn owner_name(conn: &mut PgConnection, team_id: Option<Uuid>) -> Result<String, DieselError> {
+    let Some(team_id) = team_id else {
+        return Ok("organization".to_string());
+    };
+    use crate::schema::teams::dsl;
+    let slug: Option<String> = dsl::teams
+        .filter(dsl::id.eq(team_id))
         .select(dsl::slug)
         .first(conn)
         .optional()?;
-    Ok(slug.unwrap_or_else(|| board_id.to_string()))
+    Ok(slug.unwrap_or_else(|| team_id.to_string()))
 }
 
-/// The checks of a dictionary on `board_id`, a live board:
-/// [`ItemError::DictionaryNotOnStrategy`] when it is not the board
-/// `strategy` (KAIROS-A-0079), and [`ItemError::DictionaryExists`] when it
-/// owns a live dictionary already (KAIROS-T-0733). Locks the row of the
-/// board to the end of the transaction.
-fn refuse_dictionary_board(conn: &mut PgConnection, board_id: Uuid) -> Result<(), ItemError> {
-    let board = board_slug(conn, board_id)?;
-    if board != crate::dictionaries::ORGANIZATION_BOARD_SLUG {
-        return Err(ItemError::DictionaryNotOnStrategy { board });
+/// The checks of the owner of a dictionary: [`ItemError::DictionaryOfTeam`]
+/// for a team (KAIROS-A-0079), and [`ItemError::DictionaryExists`] when the
+/// organization has a live dictionary already (KAIROS-T-0733). Locks the
+/// dictionaries to the end of the transaction
+/// ([`crate::dictionaries::live_dictionary`]).
+fn refuse_dictionary_owner(
+    conn: &mut PgConnection,
+    team_id: Option<Uuid>,
+) -> Result<(), ItemError> {
+    if team_id.is_some() {
+        return Err(ItemError::DictionaryOfTeam {
+            team: owner_name(conn, team_id)?,
+        });
     }
-    match crate::dictionaries::live_dictionary_of_board(conn, board_id)? {
-        Some((_, existing)) => Err(ItemError::DictionaryExists { board, existing }),
+    match crate::dictionaries::live_dictionary(conn)? {
+        Some((_, existing)) => Err(ItemError::DictionaryExists { existing }),
         None => Ok(()),
     }
 }
@@ -1366,11 +1491,10 @@ fn refuse_dictionary_board(conn: &mut PgConnection, board_id: Uuid) -> Result<()
 /// Input for [`create_document`].
 #[derive(Debug, Clone)]
 pub struct CreateDocument<'a> {
-    /// The OWNER board (COLLIERY-T-0269), required (COLLIERY-T-3109). It
-    /// must be live ([`ItemError::BoardNotFound`]). It can have each level:
-    /// the owner of a document is a board, and not a column of it. The
-    /// code of the document gets the prefix of this board.
-    pub board_id: Uuid,
+    /// The owner (KAIROS-A-0094): a live team ([`ItemError::TeamNotFound`]),
+    /// or the organization (`None`). The code of the document gets the
+    /// prefix of the owner ([`code_prefix_of_owner`]).
+    pub team_id: Option<Uuid>,
     pub title: &'a str,
     /// Explicit content wins; `None` copies the template's content when
     /// `template_id` is given, else empty.
@@ -1381,14 +1505,12 @@ pub struct CreateDocument<'a> {
     pub template_id: Option<Uuid>,
 }
 
-/// Create a document on its owner board (`input.board_id`,
-/// COLLIERY-T-3109). With a `template_id`, the template's content is
+/// Create a document of its owner (`input.team_id`, KAIROS-A-0094). With a `template_id`, the template's content is
 /// copied (unless `content` overrides it) and every `template_metadata`
 /// row carrying a `default_value` is stamped as an `item_metadata` row
 /// (KAIROS-A-0003).
 ///
-/// The document is not a card of the board. It has no column, and the
-/// event of the create has no board.
+/// The document is on no board, and the event of the create has none.
 pub fn create_document(
     conn: &mut PgConnection,
     input: CreateDocument<'_>,
@@ -1397,8 +1519,8 @@ pub fn create_document(
     conn.transaction::<_, ItemError, _>(|conn| {
         use crate::schema::templates;
 
-        let board_id = input.board_id;
-        require_live_board(conn, board_id)?;
+        let team_id = input.team_id;
+        require_live_owner(conn, team_id)?;
 
         let template: Option<Template> = match input.template_id {
             Some(template_id) => Some(
@@ -1414,7 +1536,7 @@ pub fn create_document(
             .as_ref()
             .is_some_and(|t| t.slug == crate::dictionaries::DICTIONARY_TEMPLATE_SLUG)
         {
-            refuse_dictionary_board(conn, board_id)?;
+            refuse_dictionary_owner(conn, team_id)?;
         }
         let content = input
             .content
@@ -1426,7 +1548,7 @@ pub fn create_document(
                 title: input.title.to_string(),
                 content: content.to_string(),
                 template_id: input.template_id,
-                board_id,
+                team_id,
                 created_by: actor,
                 updated_by: actor,
             })
@@ -1439,12 +1561,13 @@ pub fn create_document(
             stamp_template_metadata(conn, created.id, template.id, "document")?;
         }
 
+        let prefix = code_prefix_of_owner(conn, team_id)?;
         created.short_code = finish_create(
             conn,
             actor,
             ItemType::Document,
             created.id,
-            Some(board_id),
+            &prefix,
             &created.title,
             &created.content,
         )?;
@@ -1483,15 +1606,29 @@ pub fn create_adr(
 ) -> Result<Adr, ItemError> {
     conn.transaction::<_, ItemError, _>(|conn| {
         let placement = match input.board_id {
-            Some(board_id) => Some((board_id, resolve_column(conn, board_id, input.column_id)?)),
+            Some(board_id) => {
+                require_adr_board(conn, board_id)?;
+                Some((board_id, resolve_column(conn, board_id, input.column_id)?))
+            }
             None => None,
         };
+        // KAIROS-A-0094: the owner of an ADR is the team of the board that it
+        // is created on. A board with no team, and no board, is the
+        // organization.
+        let team_id = match placement {
+            Some((board_id, _)) => board_team(conn, board_id)?,
+            None => None,
+        };
+        // The delete of the team waits for this create, or this create finds
+        // no live team, as in `create_document`.
+        require_live_owner(conn, team_id)?;
         let (content, template) = content_of_new_item(conn, input.content, "adr", None)?;
         let mut created: Adr = diesel::insert_into(crate::schema::adrs::table)
             .values(NewAdr {
                 short_code: pending_code(),
                 title: input.title.to_string(),
                 content,
+                team_id,
                 board_id: placement.map(|(board_id, _)| board_id),
                 column_id: placement.map(|(_, column_id)| column_id),
                 decision_maker: input.decision_maker.map(str::to_string),
@@ -1504,12 +1641,13 @@ pub fn create_adr(
         if let Some(template) = &template {
             stamp_template_metadata(conn, created.id, template.id, "adr")?;
         }
+        let prefix = code_prefix_for(conn, placement.map(|(board_id, _)| board_id))?;
         created.short_code = finish_create(
             conn,
             actor,
             ItemType::Adr,
             created.id,
-            placement.map(|(board_id, _)| board_id),
+            &prefix,
             &created.title,
             &created.content,
         )?;
@@ -1987,7 +2125,11 @@ fn plan_cascade(
                 short_code: item.short_code.clone(),
                 reason: NotReachedReason::CannotEdit {
                     capability: item.manage_capability,
-                    board_id: item.board_id,
+                    board_id: match item.authority {
+                        kairos_core::abac::Authority::Board(board_id) => Some(board_id),
+                        // No document and no ADR is below a parent.
+                        _ => None,
+                    },
                 },
             });
         }
@@ -2323,7 +2465,7 @@ fn restore_row(
 }
 
 /// The board and the column of an item; each is `None` where the family
-/// has none (a document has no column; an ADR may be off a board).
+/// has none (a document has none; an ADR may be off a board).
 type Placement = (Option<Uuid>, Option<Uuid>);
 
 /// The [`Placement`] of an item, per family; `None` when the row is not
@@ -2359,24 +2501,22 @@ fn placement_of(
             .select((adrs::board_id, adrs::column_id))
             .first::<(Option<Uuid>, Option<Uuid>)>(conn)
             .optional()?,
-        // A document is never on a board, and has no column. The board
-        // is its owner (COLLIERY-T-0269, required since COLLIERY-T-3109).
+        // A document is never on a board (KAIROS-A-0094).
         ItemType::Document => documents::table
             .filter(documents::id.eq(item_id))
-            .select(documents::board_id)
+            .select(documents::id)
             .first::<Uuid>(conn)
             .optional()?
-            .map(|board_id| (Some(board_id), None)),
+            .map(|_| (None, None)),
     })
 }
 
 /// Everything an archived item needs back before it can be live, that is
 /// itself gone. Empty = the restore may proceed.
 ///
-/// A document has no column. It can name a board as its owner
-/// (COLLIERY-T-0269), and that board is what it needs back: the delete of
-/// a board looks at the live documents only, so the owner of an archived
-/// document can be gone. The `impacts` links of a document or of an ADR
+/// A document and an ADR need their owner team back (KAIROS-A-0094): the
+/// delete of a team looks at the live ones only, so the owner of an archived
+/// one can be gone. The `impacts` links of a document or of an ADR
 /// need nothing: a link to an archived repository stays, and it is shown
 /// as such.
 fn restore_blockers(
@@ -2384,7 +2524,7 @@ fn restore_blockers(
     item_type: ItemType,
     item_id: Uuid,
 ) -> Result<Vec<String>, DieselError> {
-    use crate::schema::{board_columns, boards, repositories, tasks, teams};
+    use crate::schema::{adrs, board_columns, boards, documents, repositories, tasks, teams};
 
     let mut missing = Vec::new();
 
@@ -2416,29 +2556,50 @@ fn restore_blockers(
         }
     }
 
-    // KAIROS-A-0079: a dictionary comes back only on the board
-    // `strategy`. KAIROS-T-0733: that board has one live dictionary, so an
-    // archived dictionary does not come back next to a live one.
+    let owner: Option<Uuid> = match item_type {
+        ItemType::Document => documents::table
+            .filter(documents::id.eq(item_id))
+            .select(documents::team_id)
+            .first::<Option<Uuid>>(conn)
+            .optional()?
+            .flatten(),
+        ItemType::Adr => adrs::table
+            .filter(adrs::id.eq(item_id))
+            .select(adrs::team_id)
+            .first::<Option<Uuid>>(conn)
+            .optional()?
+            .flatten(),
+        _ => None,
+    };
+    if let Some(team_id) = owner {
+        let live: Option<Uuid> = teams::table
+            .filter(teams::id.eq(team_id))
+            .filter(teams::deleted_at.is_null())
+            .select(teams::id)
+            // As a create: the team cannot go before the restore commits.
+            .for_share()
+            .first(conn)
+            .optional()?;
+        if live.is_none() {
+            missing.push("its owner team (deleted)".to_string());
+        }
+    }
+
+    // KAIROS-A-0079: only the organization can own a dictionary, and it has
+    // one live dictionary, so an archived one does not come back next to it.
     if item_type == ItemType::Document
         && crate::dictionaries::is_dictionary_document(conn, item_id)?
     {
-        use crate::schema::documents;
-        let board_id: Uuid = documents::table
-            .filter(documents::id.eq(item_id))
-            .select(documents::board_id)
-            .first(conn)?;
-        let board = board_slug(conn, board_id)?;
-        if board != crate::dictionaries::ORGANIZATION_BOARD_SLUG {
+        if owner.is_some() {
+            let team = owner_name(conn, owner)?;
             missing.push(format!(
-                "the board strategy (a dictionary can be only on the board strategy, and its \
-                 board {board} is not the board strategy)"
+                "the organization as its owner (the team {team} owns this dictionary, and only \
+                 the organization can own a dictionary)"
             ));
-        } else if let Some((_, existing)) =
-            crate::dictionaries::live_dictionary_of_board(conn, board_id)?
-        {
+        } else if let Some((_, existing)) = crate::dictionaries::live_dictionary(conn)? {
             missing.push(format!(
-                "a board with no dictionary (the board {board} has the dictionary {existing}, \
-                 and an organization has one dictionary)"
+                "an organization with no dictionary (the organization has the dictionary \
+                 {existing}, and it can have one only)"
             ));
         }
     }

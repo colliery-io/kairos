@@ -150,6 +150,9 @@ pub(crate) struct FactSource {
     pub repository: Option<String>,
     pub work_class: Option<String>,
     pub owner: Option<Owner>,
+    /// The owner of a document or an ADR: the name of the team, or the
+    /// organization (KAIROS-A-0094).
+    pub doc_owner: Option<String>,
     pub complexity: Option<String>,
     pub lifecycle: Option<String>,
 }
@@ -167,12 +170,10 @@ pub(crate) fn facts(family: Family, source: &FactSource) -> Vec<Fact> {
             });
         }
     };
-    let board_label = if family == Family::Document {
-        "Owner board"
-    } else {
-        "Board"
-    };
-    push(board_label, source.place.clone(), "board");
+    push("Board", source.place.clone(), "board");
+    if matches!(family, Family::Document | Family::Adr) {
+        push("Owner", source.doc_owner.clone(), "doc-owner");
+    }
     if family == Family::Task {
         push(
             "Claim",
@@ -327,14 +328,14 @@ mod tests {
             ]
         );
         let document = FactSource {
-            place: Some("Web".into()),
+            doc_owner: Some("Web".into()),
             lifecycle: Some("draft".into()),
             ..FactSource::default()
         };
         assert_eq!(
             labels(Family::Document, &document),
             vec![
-                ("Owner board", "Web".to_string()),
+                ("Owner", "Web".to_string()),
                 ("Lifecycle", "draft".to_string()),
             ]
         );

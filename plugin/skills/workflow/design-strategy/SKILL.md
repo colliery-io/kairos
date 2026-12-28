@@ -33,9 +33,9 @@ In a done column, do not grill: offer a new strategy.
 | Glossary | `glossary` | the terms of the strategy |
 | Open Questions | `open_questions` | each open question with its owner, and each ruling |
 
-Make a document when the strategy needs it, not before: `create_item {item_type: document, template: <slug>, board: <team_board>, parent: <strategy>, title: ...}`, then `update_item` (send version 1). `parent` writes the `supports` edge. Write its short code in the table "Documents of the strategy".
+Make a document when the strategy needs it, not before: `create_item {item_type: document, template: <slug>, team: <your team>, parent: <strategy>, title: ...}`, then `update_item` (send version 1). `parent` writes the `supports` edge. Write its short code in the table "Documents of the strategy".
 
-`board` is the board that owns the document: `team_board` of the wiring (the SessionStart context, or `kairos config show`). With none, call `my_boards` and ask the user which board owns these documents. A server that refuses one of these templates is older than this skill. Tell the user that the deployment needs an upgrade, and stop.
+`team` is the slug of the team that writes the documents and owns them. `whoami` lists your teams. With more than one, or with none, ask the user which team owns these documents. A server that refuses one of these templates is older than this skill. Tell the user that the deployment needs an upgrade, and stop.
 
 When to make each one: the Platform Design when the strategy has more than one capability; the Principles when the first rule settles that more than one design must follow; the Glossary when the first term settles; the Open Questions when the first question crosses capabilities.
 

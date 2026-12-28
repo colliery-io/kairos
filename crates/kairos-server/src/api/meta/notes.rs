@@ -35,8 +35,9 @@ const PROMOTE_WORDING: crate::api::documents::CreateWording =
     crate::api::documents::CreateWording {
         request: "request",
         details_key: "field",
-        board: "board",
-        parent: "board",
+        team: "team",
+        organization: "organization: true",
+        parent: "short_code",
     };
 
 /// Turn a note into a draft ADR or document (KAIROS-T-0505). The new item
@@ -61,10 +62,10 @@ const PROMOTE_WORDING: crate::api::documents::CreateWording =
     request_body = dto::PromoteNoteRequest,
     responses(
         (status = 201, description = "The new item and its edge", body = dto::PromoteNoteResponse),
-        (status = 403, description = "Refused by the edit rule of the source item, or the caller cannot create on the target board", body = dto::ErrorEnvelope),
-        (status = 404, description = "Unknown family, short code, note id or board", body = dto::ErrorEnvelope),
+        (status = 403, description = "Refused by the edit rule of the source item, or the caller cannot write the documents and the ADRs of the owner", body = dto::ErrorEnvelope),
+        (status = 404, description = "Unknown family, short code, note id, board or team", body = dto::ErrorEnvelope),
         (status = 409, description = "The note has the mark of a promote; the refusal names the item; or REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request", body = dto::ErrorEnvelope),
-        (status = 422, description = "The kind is not adr or document, or the body has an unknown field", body = dto::ErrorEnvelope),
+        (status = 422, description = "The kind is not adr or document, an ADR has no board, a document has a board or no owner, or the body has an unknown field", body = dto::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn promote_note(
@@ -77,7 +78,6 @@ pub(crate) async fn promote_note(
 ) -> Result<crate::api::idempotency::Answer<dto::PromoteNoteResponse>, ApiError> {
     let keyed = idempotency.bind(&body)?;
     let user = auth.user_id;
-    let slug = tenant.slug.clone();
     let role = tenant.role;
     let response = state
         .blocking
@@ -89,14 +89,17 @@ pub(crate) async fn promote_note(
                 let promoted = crate::api::atomically(conn, |conn| {
                     crate::promote::promote_note(
                         conn,
-                        &slug,
                         role,
                         user,
                         crate::promote::PromoteInput {
                             source: (item_id, item_type, &source_code),
                             note_id: &note_id,
                             kind: &body.kind,
-                            board: &body.board,
+                            board: body.board.as_deref(),
+                            owner: crate::api::documents::OwnerInput {
+                                team: body.team.as_deref(),
+                                organization: body.organization,
+                            },
                             title: body.title.as_deref(),
                         },
                         PROMOTE_WORDING,
@@ -154,10 +157,11 @@ pub(crate) async fn append_note(
             crate::api::idempotency::run(conn, keyed, StatusCode::OK, |conn| {
                 let (item_id, item_type) =
                     resolve_family_item(conn, &family, &short_code, Liveness::LiveOnly)?;
-                crate::api::require_item_edit(conn, role, user, item_id, item_type)?;
-                let appended =
+                let appended = crate::api::atomically(conn, |conn| {
+                    crate::api::require_item_edit(conn, role, user, item_id, item_type)?;
                     kairos_db::item_notes::append_note(conn, item_type, item_id, &body.text, user)
-                        .map_err(map_note_error)?;
+                        .map_err(map_note_error)
+                })?;
                 Ok(dto::AppendNoteResponse {
                     short_code: short_code_of(conn, item_id)?,
                     version: appended.version,

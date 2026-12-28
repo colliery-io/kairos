@@ -148,11 +148,12 @@ fn task(conn: &mut PgConnection, board: Uuid, actor: Uuid) -> String {
     .short_code
 }
 
-fn document(conn: &mut PgConnection, board: Uuid, actor: Uuid) -> String {
+/// A document of the team, or of the organization (`None`).
+fn document(conn: &mut PgConnection, team: Option<Uuid>, actor: Uuid) -> String {
     items::create_document(
         conn,
         CreateDocument {
-            board_id: board,
+            team_id: team,
             title: "A document",
             content: Some(""),
             template_id: None,
@@ -278,13 +279,19 @@ fn a_new_task_on_a_board_gets_the_prefix_of_the_board() {
     assert_eq!(task(&mut conn, colliery.id, user), "COLLIERY-T-0001");
     assert_eq!(task(&mut conn, skadi.id, user), "SKADI-T-0002");
 
-    // The other types: a document takes the prefix of its owner board
-    // (each document has one, COLLIERY-T-3109). Boards that share a prefix
-    // share the sequence of a type.
+    // KAIROS-A-0094: a document takes the prefix of the delivery board of its
+    // owner team, and a document of the organization that of the tenant.
+    // Owners that share a prefix share the sequence of a type.
     let initiatives = board_id(&mut conn, "initiatives");
-    assert_eq!(document(&mut conn, skadi.id, user), "SKADI-D-0001");
-    assert_eq!(document(&mut conn, initiatives, user), "COLLIERY-D-0001");
-    assert_eq!(document(&mut conn, colliery.id, user), "COLLIERY-D-0002");
+    assert_eq!(document(&mut conn, Some(skadi_team), user), "SKADI-D-0001");
+    assert_eq!(document(&mut conn, None, user), "COLLIERY-D-0001");
+    assert_eq!(
+        document(&mut conn, Some(colliery_team), user),
+        "COLLIERY-D-0002"
+    );
+    // A team with no live delivery board: the prefix of the tenant.
+    let no_board = team(&mut conn, "no-board");
+    assert_eq!(document(&mut conn, Some(no_board), user), "COLLIERY-D-0003");
     assert_eq!(initiative(&mut conn, initiatives, user), "COLLIERY-I-0001");
 
     drop_database(admin, conn, &DB);
@@ -545,8 +552,7 @@ fn the_migration_keeps_each_code_and_can_run_2_times() {
     sql_query("SELECT nextval('seq_task_code'), nextval('seq_task_code')")
         .execute(&mut conn)
         .expect("advancing the old sequence");
-    // An initiative and a document from the old sequences. The document is
-    // on the board initiatives (COLLIERY-T-3109: a document has a board).
+    // An initiative and a document from the old sequences.
     let initiatives = board_id(&mut conn, "initiatives");
     let column: Uuid = {
         use kairos_db::schema::board_columns::dsl;
@@ -567,12 +573,11 @@ fn the_migration_keeps_each_code_and_can_run_2_times() {
     .execute(&mut conn)
     .expect("writing an old initiative");
     sql_query(
-        "INSERT INTO documents (short_code, title, board_id, created_by, updated_by) \
+        "INSERT INTO documents (short_code, title, created_by, updated_by) \
          VALUES ('COLLIERY-D-' || lpad(nextval('seq_document_code')::text, 4, '0'), 'Old', \
-                 $2, $1, $1)",
+                 $1, $1)",
     )
     .bind::<SqlUuid, _>(user)
-    .bind::<SqlUuid, _>(initiatives)
     .execute(&mut conn)
     .expect("writing an old document");
     let before = codes(&mut conn);
@@ -632,7 +637,7 @@ fn the_migration_keeps_each_code_and_can_run_2_times() {
     assert_eq!(task(&mut conn, skadi.0, user), "SKADI-T-0001");
     assert_eq!(task(&mut conn, graphqlite.0, user), "GQLITE-T-0001");
     assert_eq!(initiative(&mut conn, initiatives, user), "COLLIERY-I-0002");
-    assert_eq!(document(&mut conn, initiatives, user), "COLLIERY-D-0002");
+    assert_eq!(document(&mut conn, None, user), "COLLIERY-D-0002");
 
     // A third run after the creates changes nothing either.
     let seqs = sequences(&mut conn);

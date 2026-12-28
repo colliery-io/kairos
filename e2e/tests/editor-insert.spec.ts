@@ -248,11 +248,10 @@ test('a document has the sections of its own template; a team page has none', as
   const templates: any[] = await readEachPage(GUI, token, '/api/templates');
   const runbook = templates.find((t) => t.slug === 'runbook');
   const heading = /^## (.+)$/m.exec(runbook.content)![1];
-  const board = await loadBoard(GUI, token, (b) => b.slug === 'platform-delivery');
   const document = await createItem(GUI, token, 'documents', {
     title: `Runbook e2e ${Date.now()}`,
     template_id: runbook.id,
-    board: board.slug,
+    team: 'platform',
     content: 'Text.\n',
   });
   try {

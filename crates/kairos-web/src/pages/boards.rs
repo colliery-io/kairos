@@ -3,8 +3,8 @@
 //!
 //! Shape (per docs/gui-conventions.md and A-0015):
 //! - columns come from the board's configuration; items arrive grouped by
-//!   column from `GET /api/boards/{id}/items` (all four board entity
-//!   types: strategies, initiatives, tasks, ADRs);
+//!   column from `GET /api/boards/{id}/items` (the three board entity
+//!   types: strategies, initiatives, tasks);
 //! - **transitions are drag-and-drop** (KAIROS-T-0064/T-0075): a card
 //!   drags only to the columns the board's `transitions` allow from its
 //!   current column (A-0002: invalid moves are never offered); the
@@ -18,8 +18,8 @@
 //!   **documents are off-board** (no `board_id`/`column_id`), so document
 //!   creation lives in the board header ("New document": a template picker
 //!   and a parent picker over this board's items — POST /api/documents
-//!   requires `parent_short_code`), hidden on ADR boards (documents
-//!   attach to strategies/initiatives/tasks only).
+//!   requires `parent_short_code`). An ADR has no board (KAIROS-A-0095): a
+//!   link to a board that held ADRs goes to the ADRs of its owner.
 
 pub(crate) mod data;
 mod flow;
@@ -66,7 +66,6 @@ fn level_color(level: &str) -> &'static str {
         "strategy" => token::VIOLET,
         "initiative" => token::ICE,
         "delivery" => token::TEAL,
-        "adr" => token::GOLD,
         _ => token::SKIP,
     }
 }
@@ -208,8 +207,6 @@ fn create_capability(kind: EntityKind) -> &'static str {
         EntityKind::Strategy => "manage_strategies",
         EntityKind::Initiative => "manage_initiatives",
         EntityKind::Task => "manage_tasks",
-        // The team of the board owns the ADR; see [`board_powers`].
-        EntityKind::Adr => "write_docs",
     }
 }
 
@@ -287,11 +284,7 @@ pub(crate) fn board_powers(
     };
     BoardPowers {
         transition: has("transition_items"),
-        create: create_kind.is_some_and(|kind| match kind {
-            // The team of the board owns a new ADR (KAIROS-A-0094).
-            EntityKind::Adr => doc_owner::may_write_docs(me, board_team_id),
-            kind => has(create_capability(kind)),
-        }),
+        create: create_kind.is_some_and(|kind| has(create_capability(kind))),
         // The dialog of a delivery board starts with the team of the board
         // as the owner, so it is for a person who writes for that team. A
         // planning board is shared: any person who has an owner to name.
@@ -550,8 +543,6 @@ struct CreateForm {
     work_class: String,
     /// A slug, or [`NO_REPOSITORY`].
     repository: String,
-    decision_maker: String,
-    decision_date: String,
     /// The short code of the parent, or empty (KAIROS-T-0580). The dialog
     /// shows the field for an initiative and a task.
     parent: String,
@@ -609,8 +600,6 @@ fn create_body(
             // KAIROS-T-0077: "auto" leaves the field out, and the server
             // selects the lane from the task type.
             work_class: Some(form.work_class.clone()).filter(|c| c != "auto"),
-            decision_maker: filled(&form.decision_maker),
-            decision_date: filled(&form.decision_date),
             ..shared
         },
         CreateMode::Request => data::NewItem {
@@ -722,14 +711,13 @@ const DROP_BUSY: &str = "This card moves now. Wait for the move to end, then try
 // ---------------------------------------------------------------------------
 
 /// The flight-level band order for `/boards` (KAIROS-T-0069/T-0063:
-/// strategy feeds initiatives feed delivery; ADRs record the decisions).
+/// strategy feeds initiatives feed delivery).
 const LEVEL_BANDS: &[(&str, &str)] = &[
     ("strategy", "Strategy"),
     ("initiative", "Initiatives"),
     // KAIROS-T-0832: the directory names the teams. A tile of this band is
     // a team, and it opens the board of the team.
     ("delivery", "Teams"),
-    ("adr", "Decisions"),
 ];
 
 /// One board-list group: `(Some((heading, href)), boards)`. The heading
@@ -737,8 +725,7 @@ const LEVEL_BANDS: &[(&str, &str)] = &[
 /// team, and empty for a heading that is text only.
 type BoardGroup = (Option<(String, String)>, Vec<data::Board>);
 
-/// The heading of the boards of the organization (strategy, initiative,
-/// adr). Every board has a team (COLLIERY-T-0230). A board of the
+/// The heading of the boards of the organization (strategy, initiative). Every board has a team (COLLIERY-T-0230). A board of the
 /// organization has no delivery team: its team is the list of the members
 /// of the board. The heading says that these boards belong to the
 /// organization, so that a reader does not look for a delivery team.
@@ -763,8 +750,8 @@ struct BandModel {
     groups: Vec<BoardGroup>,
 }
 
-/// Bucket boards into level bands (strategy → initiative → delivery →
-/// adr, unknown levels last). The delivery band is grouped by delivery
+/// Bucket boards into level bands (strategy → initiative → delivery,
+/// unknown levels last). The delivery band is grouped by delivery
 /// team. The bands of the organization have one group,
 /// [`ORGANIZATION_GROUP`]. There is no group "No team": every board has a
 /// team (COLLIERY-T-0230). A delivery board from old data that has no
@@ -785,10 +772,7 @@ fn band_models(
         if of_level.is_empty() {
             continue;
         }
-        // COLLIERY-T-3102: an ADR board can have a team too. The ADR band
-        // has a group for each team, and the ADR boards with no team are
-        // the boards of the organization.
-        let groups = if *level == "delivery" || *level == "adr" {
+        let groups = if *level == "delivery" {
             // One group per team (team order = teams list order), then the
             // two fallback groups for old or unreadable data.
             let mut groups: Vec<BoardGroup> = Vec::new();
@@ -826,12 +810,10 @@ fn band_models(
                 .cloned()
                 .collect();
             if !needs_team.is_empty() {
-                let heading = if *level == "adr" {
-                    ORGANIZATION_GROUP
-                } else {
-                    NEEDS_TEAM_GROUP
-                };
-                groups.push((Some((heading.to_string(), String::new())), needs_team));
+                groups.push((
+                    Some((NEEDS_TEAM_GROUP.to_string(), String::new())),
+                    needs_team,
+                ));
             }
             groups
         } else {
@@ -1355,24 +1337,6 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                     (item.entered_column_at.as_deref(), item.notes_count),
                 )
             }));
-            cards.extend(group.adrs.iter().map(|item| {
-                let meta = item
-                    .decision_date
-                    .iter()
-                    .map(|date| (format!("decided {date}"), token::VIOLET))
-                    .collect();
-                card(
-                    EntityKind::Adr,
-                    (&item.short_code, item.version, column_id),
-                    &item.title,
-                    meta,
-                    None,
-                    None,
-                    (None, None, false),
-                    None,
-                    (item.entered_column_at.as_deref(), item.notes_count),
-                )
-            }));
             let wip = data::wip_label(group.item_count, group.column.wip_limit)
                 .map(|label| (label, group.over_wip_limit));
             ColumnModel {
@@ -1751,6 +1715,26 @@ pub fn BoardPage() -> impl IntoView {
     });
     let refetch = move || live.read_board_now();
 
+    // KAIROS-T-0894: a saved link to an ADR board. The server says whose
+    // ADRs the board held, and the page goes to them.
+    let navigate = leptos_router::hooks::use_navigate();
+    Effect::new(move |_| {
+        if !matches!(board.get(), Some(Err(ApiError::Http { status: 404, .. }))) {
+            return;
+        }
+        let param = params.read_untracked().get("board").unwrap_or_default();
+        let navigate = navigate.clone();
+        leptos::task::spawn_local(async move {
+            if let Some(owner) = data::owner_of_old_adr_board(auth, &param).await {
+                let replace = leptos_router::NavigateOptions {
+                    replace: true,
+                    ..Default::default()
+                };
+                navigate(&crate::pages::search::adrs_href(owner.as_deref()), replace);
+            }
+        });
+    });
+
     // Failed mutations (transition/create) surface as an error toast
     // (COLLIERY-T-1836: it was a fixed banner of this page).
     let toaster = use_toaster();
@@ -1903,19 +1887,15 @@ fn BoardBody(
             .unwrap_or_default()
     });
     let create_kind = EntityKind::for_board_level(&board.board_level);
-    let is_adr = board.board_level == "adr";
     let is_delivery = board.board_level == "delivery";
     let board_id = StoredValue::new(board.id.clone());
     let team_id = StoredValue::new(board.team_id.clone());
     // KAIROS-T-0833: the board is the Board tab of the page of its team.
-    // An ADR board is not a tab: the Docs tab of the team has the ADRs.
-    let tabs_source = StoredValue::new((!is_adr).then(|| board.team_id.clone()).flatten().map(
-        |team_id| TabsSource::Board {
-            team_id,
-            board_slug: board.slug.clone(),
-            delivery: is_delivery,
-        },
-    ));
+    let tabs_source = StoredValue::new(board.team_id.clone().map(|team_id| TabsSource::Board {
+        team_id,
+        board_slug: board.slug.clone(),
+        delivery: is_delivery,
+    }));
 
     // The one in-flight drag (KAIROS-T-0064); columns read it to decide
     // whether they are legal drop targets.
@@ -1975,10 +1955,10 @@ fn BoardBody(
             })
         })
     });
-    // Document create ("New document") — not offered on ADR boards:
-    // documents attach to strategies/initiatives/tasks.
+    // Document create ("New document"): documents attach to
+    // strategies/initiatives/tasks.
     let doc_parents = Memo::new(move |_| summary.with(|s| s.doc_parents.clone()));
-    let documents_offered = Memo::new(move |_| !is_adr && !doc_parents.with(Vec::is_empty));
+    let documents_offered = Memo::new(move |_| !doc_parents.with(Vec::is_empty));
     // KAIROS-A-0094: the owner of a new document starts as the team of a
     // delivery board. A strategy and an initiative board have no such team:
     // a document for an initiative belongs to the team that wrote it.
@@ -2029,7 +2009,6 @@ fn BoardBody(
     // grouping at a time: the toggle of one turns the other off.
     let (by_owner_query, set_by_owner_query) =
         query_signal_with_options::<String>("by_owner", lens_nav());
-    let owner_offered = owner_grouping_offered(&board.board_level);
     let board_level = StoredValue::new(board.board_level.clone());
     let grouping = Memo::new(move |_| {
         let by_repo = by_repo_query.get();
@@ -2081,7 +2060,7 @@ fn BoardBody(
     // initiatives. `?team=<slug>` or `?no_team=1` in the URL, the names of
     // the REST filter, so the selection survives refetches and reloads.
     // It narrows the strategies and the initiatives only.
-    let team_filter_offered = !is_delivery && !is_adr;
+    let team_filter_offered = !is_delivery;
     let (team_query, set_team_query) = query_signal_with_options::<String>("team", lens_nav());
     let (no_team_query, set_no_team_query) =
         query_signal_with_options::<String>("no_team", lens_nav());
@@ -2115,10 +2094,8 @@ fn BoardBody(
     let (mine_query, set_mine_query) = query_signal_with_options::<String>("mine", lens_nav());
     let (hide_done_query, set_hide_done_query) =
         query_signal_with_options::<String>("hide_done", lens_nav());
-    let mine_offered = owner_grouping_offered(&board.board_level);
-    let mine_on = Memo::new(move |_| {
-        mine_offered && mine_query.get().as_deref() == Some("1") && me.with(Option::is_some)
-    });
+    let mine_on =
+        Memo::new(move |_| mine_query.get().as_deref() == Some("1") && me.with(Option::is_some));
     let hide_done_on = Memo::new(move |_| hide_done_query.get().as_deref() == Some("1"));
     let done_offered =
         Memo::new(move |_| summary.with(|s| s.columns.iter().any(|column| column.is_done)));
@@ -2434,26 +2411,24 @@ fn BoardBody(
                     </Group>
                 </div>
             })}
-            // KAIROS-T-0416: the owner grouping, on each level but ADR.
-            {owner_offered.then(|| view! {
-                <div class="kairos-board__lens" data-testid="owner-lens">
-                    <Group gap="xs" wrap=true>
-                        <Text dimmed=true size="xs">"Lanes"</Text>
-                        <Chip
-                            label="Group by owner"
-                            active=group_by_owner
-                            on_click=Callback::new(move |_| {
-                                let on = !group_by_owner.get_untracked();
-                                if on {
-                                    set_by_repo_query.set(None);
-                                }
-                                set_by_owner_query.set(on.then(|| "1".to_string()))
-                            })
-                            attr:data-testid="group-by-owner"
-                        />
-                    </Group>
-                </div>
-            })}
+            // KAIROS-T-0416: the owner grouping.
+            <div class="kairos-board__lens" data-testid="owner-lens">
+                <Group gap="xs" wrap=true>
+                    <Text dimmed=true size="xs">"Lanes"</Text>
+                    <Chip
+                        label="Group by owner"
+                        active=group_by_owner
+                        on_click=Callback::new(move |_| {
+                            let on = !group_by_owner.get_untracked();
+                            if on {
+                                set_by_repo_query.set(None);
+                            }
+                            set_by_owner_query.set(on.then(|| "1".to_string()))
+                        })
+                        attr:data-testid="group-by-owner"
+                    />
+                </Group>
+            </div>
             {move || (team_filter_offered && (!board_teams.with(Vec::is_empty)
                 || team_selection.get() != TeamSelection::All)).then(|| view! {
                 <div class="kairos-board__lens" data-testid="team-filter">
@@ -2504,12 +2479,12 @@ fn BoardBody(
                 </div>
             })}
             // KAIROS-T-0582: the card filters.
-            {move || ((mine_offered && me.with(Option::is_some)) || done_offered.get()
+            {move || (me.with(Option::is_some) || done_offered.get()
                 || hide_done_on.get()).then(|| view! {
                 <div class="kairos-board__lens" data-testid="card-filters">
                     <Group gap="xs" wrap=true>
                         <Text dimmed=true size="xs">"Cards"</Text>
-                        {move || (mine_offered && me.with(Option::is_some)).then(|| view! {
+                        {move || me.with(Option::is_some).then(|| view! {
                             <Chip
                                 label="Mine"
                                 active=mine_on
@@ -3198,7 +3173,7 @@ fn team_selection_of(team: Option<&str>, no_team: Option<&str>) -> TeamSelection
 }
 
 /// Does the team filter admit this card? It narrows the STRATEGIES and
-/// the INITIATIVES only — tasks and ADRs always stay.
+/// the INITIATIVES only — tasks always stay.
 fn team_admits(card: &CardModel, selection: &TeamSelection) -> bool {
     if !matches!(card.kind, EntityKind::Strategy | EntityKind::Initiative) {
         return true;
@@ -3250,7 +3225,7 @@ enum Grouping {
     Level,
     /// One lane for each repository (`?by_repo=1`, delivery boards).
     Repository,
-    /// One lane for each owner (`?by_owner=1`, each level but ADR).
+    /// One lane for each owner (`?by_owner=1`).
     Owner,
 }
 
@@ -3258,19 +3233,13 @@ enum Grouping {
 /// URL has both, the owner grouping wins (the GUI then removes
 /// `by_repo`).
 fn grouping_of(by_repo: Option<&str>, by_owner: Option<&str>, board_level: &str) -> Grouping {
-    if by_owner == Some("1") && owner_grouping_offered(board_level) {
+    if by_owner == Some("1") {
         Grouping::Owner
     } else if by_repo == Some("1") && board_level == "delivery" {
         Grouping::Repository
     } else {
         Grouping::Level
     }
-}
-
-/// The owner grouping is on the delivery, initiative and strategy
-/// boards. An ADR has no owner.
-fn owner_grouping_offered(board_level: &str) -> bool {
-    board_level != "adr"
 }
 
 /// The user id of the owner of a card, if any.
@@ -3919,7 +3888,6 @@ fn family_of(kind: EntityKind) -> Family {
         EntityKind::Strategy => Family::Strategy,
         EntityKind::Initiative => Family::Initiative,
         EntityKind::Task => Family::Task,
-        EntityKind::Adr => Family::Adr,
     }
 }
 
@@ -4233,8 +4201,6 @@ fn CreateItemModal(
     // KAIROS-T-0077: "auto" omits the field — the server defaults the
     // lane (support type → Support lane, else Planned).
     let work_class = RwSignal::new("auto".to_string());
-    let decision_maker = RwSignal::new(String::new());
-    let decision_date = RwSignal::new(String::new());
     // KAIROS-T-0124 #6b: the repository the task links to. "(none)" omits
     // the field. The item page keeps its own picker to change it later.
     let repository = RwSignal::new(NO_REPOSITORY.to_string());
@@ -4318,8 +4284,6 @@ fn CreateItemModal(
             bucket_type.set(NO_BUCKET.to_string());
             task_type.set("task".to_string());
             work_class.set("auto".to_string());
-            decision_maker.set(String::new());
-            decision_date.set(String::new());
             repository.set(NO_REPOSITORY.to_string());
             parent.set(String::new());
             busy.set(false);
@@ -4341,8 +4305,6 @@ fn CreateItemModal(
             task_type: task_type.get_untracked(),
             work_class: work_class.get_untracked(),
             repository: repository.get_untracked(),
-            decision_maker: decision_maker.get_untracked(),
-            decision_date: decision_date.get_untracked(),
             parent: parent.get_untracked(),
         };
         // COLLIERY-T-0232: the mode decides the body, not the form.
@@ -4461,13 +4423,6 @@ fn CreateItemModal(
                     <div data-testid="create-parent">
                         <CodePicker label="Parent (optional)" value=parent types/>
                     </div>
-                })}
-                {matches!(kind, EntityKind::Adr).then(|| view! {
-                    <Stack gap="sm">
-                        <TextInput label="Decision maker (optional)" value=decision_maker/>
-                        <TextInput label="Decision date (optional)" value=decision_date
-                            placeholder="YYYY-MM-DD"/>
-                    </Stack>
                 })}
                 {move || error.get().map(|e| view! {
                     <Alert title=refused_title color=token::BAD>
@@ -4767,7 +4722,6 @@ mod tests {
     #[test]
     fn band_models_orders_levels_and_groups_delivery_by_team() {
         let boards = vec![
-            board("adr-board", "adr", None),
             board("web-delivery", "delivery", Some("t2")),
             board("main-strategy", "strategy", None),
             board("platform-delivery", "delivery", Some("t1")),
@@ -4777,7 +4731,7 @@ mod tests {
         let bands = band_models(boards, &teams);
 
         let levels: Vec<&str> = bands.iter().map(|b| b.level.as_str()).collect();
-        assert_eq!(levels, vec!["strategy", "initiative", "delivery", "adr"]);
+        assert_eq!(levels, vec!["strategy", "initiative", "delivery"]);
 
         let delivery = &bands[2];
         assert_eq!(headings(delivery), vec![Some("platform"), Some("web")]);
@@ -4832,7 +4786,6 @@ mod tests {
         let boards = vec![
             board("main-strategy", "strategy", None),
             board("initiatives", "initiative", None),
-            board("adr-board", "adr", None),
             board("platform-delivery", "delivery", Some("t1")),
             board("stale-delivery", "delivery", Some("gone")),
             board("orphan-delivery", "delivery", None),
@@ -4854,7 +4807,6 @@ mod tests {
         let boards = vec![
             board("main-strategy", "strategy", None),
             board("initiatives", "initiative", None),
-            board("adr-board", "adr", None),
             board("platform-delivery", "delivery", Some("t1")),
         ];
         let bands = band_models(boards, &[team("t1", "platform")]);
@@ -4870,26 +4822,6 @@ mod tests {
         }
         let delivery = bands.iter().find(|b| b.level == "delivery").expect("band");
         assert_eq!(headings(delivery), vec![Some("platform")]);
-    }
-
-    /// COLLIERY-T-3102: the Decisions band has a group for each team that
-    /// has an ADR board, then the ADR boards of the organization.
-    #[test]
-    fn band_models_groups_the_adr_boards_by_team() {
-        let boards = vec![
-            board("org-adrs", "adr", None),
-            board("skadi-adrs", "adr", Some("t1")),
-            board("skadi", "delivery", Some("t1")),
-        ];
-        let bands = band_models(boards, &[team("t1", "skadi")]);
-        let adr = bands.iter().find(|b| b.level == "adr").expect("band");
-        assert_eq!(headings(adr), vec![Some("skadi"), Some("Organization")]);
-        assert_eq!(
-            adr.groups[0].0.as_ref().map(|(_, href)| href.as_str()),
-            Some("/teams/skadi")
-        );
-        assert_eq!(adr.groups[0].1[0].slug, "skadi-adrs");
-        assert_eq!(adr.groups[1].1[0].slug, "org-adrs");
     }
 
     /// COLLIERY-T-0230: a delivery board with no team is not created any
@@ -5045,32 +4977,11 @@ mod tests {
         assert_eq!(members_panel_href("b-1"), "/admin/boards/b-1#members");
     }
 
-    /// COLLIERY-T-3108, KAIROS-A-0094 client mirror: a member of the team of an
-    /// ADR board may create its ADRs. A member of a different team may not,
-    /// a grant does not count, and only an admin writes on the ADR board of
-    /// the organization (no team).
-    #[test]
-    fn board_powers_mirror_team_adr_board() {
-        let powers = |me: &crate::api::Whoami, board: &str, team: Option<&str>| {
-            board_powers(me, board, team, Some(EntityKind::Adr))
-        };
-        let alice = me("member", &["skadi"], &[]);
-        let own = powers(&alice, "skadi-adrs", Some("skadi"));
-        assert!(own.create && own.transition && own.documents);
-        assert!(!powers(&alice, "adrs", None).create);
-
-        let bob = me("member", &["crt"], &[("skadi-adrs", &["*"])]);
-        let other = powers(&bob, "skadi-adrs", Some("skadi"));
-        assert!(!other.create && other.transition);
-
-        assert!(powers(&me("admin", &[], &[]), "adrs", None).create);
-    }
-
     /// Explicit grants (incl. globs) and the admin bypass keep working.
     #[test]
     fn board_powers_mirror_grants_and_admin() {
         let admin = me("admin", &[], &[]);
-        let p = board_powers(&admin, "any", None, Some(EntityKind::Adr));
+        let p = board_powers(&admin, "any", None, Some(EntityKind::Strategy));
         assert!(p.transition && p.create && p.documents);
 
         let granted = me(
@@ -5305,25 +5216,16 @@ mod tests {
 
     /// A board of the organization takes no request: `file_backlog` is a
     /// capability on a delivery board only. The same person sees no button
-    /// on the initiative, strategy and ADR boards.
+    /// on the initiative and strategy boards.
     #[test]
     fn a_board_that_is_not_a_delivery_board_offers_neither() {
         let carol = member("member", &["t-web"], &[]);
-        for level in ["initiative", "strategy", "adr", "unknown-level"] {
+        for level in ["initiative", "strategy", "unknown-level"] {
             let board = board(level, level, None);
             assert!(!manages_board(Some(&carol), &board), "{level}");
             assert!(!may_request(Some(&carol), &board, true), "{level}");
             assert_eq!(create_mode(Some(&carol), &board, true), None, "{level}");
         }
-        // A person who manages such a board keeps the button of a manager.
-        // An ADR board: a member of its team (KAIROS-A-0094).
-        let granted = member("member", &["t-decisions"], &[]);
-        let adrs = board("adr", "adr", Some("t-decisions"));
-        assert_eq!(
-            create_mode(Some(&granted), &adrs, true),
-            Some(CreateMode::Manager)
-        );
-        assert!(!may_request(Some(&granted), &adrs, true));
     }
 
     /// A delivery board with no entry column offers neither button: a new
@@ -5401,8 +5303,6 @@ mod tests {
             task_type: task_type.to_string(),
             work_class: work_class.to_string(),
             repository: repository.to_string(),
-            decision_maker: "alice".to_string(),
-            decision_date: "2026-09-27".to_string(),
             parent: String::new(),
         }
     }
@@ -5451,8 +5351,6 @@ mod tests {
                 work_class: Some("support".to_string()),
                 team_id: Some("t-platform".to_string()),
                 repository: Some("payments-api".to_string()),
-                decision_maker: None,
-                decision_date: None,
                 parent: None,
             }
         );
@@ -5493,8 +5391,6 @@ mod tests {
                 work_class: None,
                 team_id: Some("t-platform".to_string()),
                 repository: None,
-                decision_maker: Some("alice".to_string()),
-                decision_date: Some("2026-09-27".to_string()),
                 parent: None,
             }
         );
@@ -5510,8 +5406,6 @@ mod tests {
         let (_, item) = create_body(CreateMode::Manager, &blank, "c-backlog", None);
         assert_eq!(item.complexity, None);
         assert_eq!(item.bucket_type, None);
-        assert_eq!(item.decision_maker, None);
-        assert_eq!(item.decision_date, None);
         assert_eq!(item.team_id, None);
         assert_eq!(item.parent, None);
     }
@@ -5759,7 +5653,7 @@ mod tests {
             };
             serde_json::json!({
                 "column": {"id": id, "name": id, "position": 0},
-                "strategies": [], "initiatives": [], "tasks": tasks, "adrs": []
+                "strategies": [], "initiatives": [], "tasks": tasks
             })
         };
         data::BoardView {
@@ -5941,7 +5835,7 @@ mod tests {
     }
 
     /// KAIROS-T-0416: an owner lane admits the cards of its owner; "No
-    /// owner" admits the rest (an ADR included).
+    /// owner" admits the rest.
     #[test]
     fn owner_lane_admits_by_owner() {
         let sam = owned(EntityKind::Initiative, Some(("u-sam", "Sam")));
@@ -5950,7 +5844,6 @@ mod tests {
         assert!(lane.admits(&sam));
         assert!(!lane.admits(&free));
         assert!(GroupLane::Owner(None).admits(&free));
-        assert!(GroupLane::Owner(None).admits(&card(EntityKind::Adr, None)));
         assert!(!GroupLane::Owner(None).admits(&sam));
     }
 
@@ -5980,7 +5873,7 @@ mod tests {
     }
 
     /// KAIROS-T-0416: one grouping at a time; the owner grouping is on
-    /// each level but ADR, the repository grouping on delivery only.
+    /// each level, the repository grouping on delivery only.
     #[test]
     fn the_grouping_comes_from_the_query_and_the_level() {
         assert_eq!(grouping_of(None, None, "delivery"), Grouping::Level);
@@ -5995,7 +5888,6 @@ mod tests {
         );
         assert_eq!(grouping_of(None, Some("1"), "initiative"), Grouping::Owner);
         assert_eq!(grouping_of(None, Some("1"), "strategy"), Grouping::Owner);
-        assert_eq!(grouping_of(None, Some("1"), "adr"), Grouping::Level);
         assert_eq!(grouping_of(Some("1"), None, "strategy"), Grouping::Level);
         assert_eq!(grouping_of(None, Some("0"), "delivery"), Grouping::Level);
     }
@@ -6071,10 +5963,10 @@ mod tests {
             &with_teams(EntityKind::Initiative, &["weir"]),
             &TeamSelection::NoTeam
         ));
-        // Tasks and ADRs always stay.
+        // A task always stays.
         assert!(team_admits(&card(EntityKind::Task, None), &skadi));
         assert!(team_admits(
-            &card(EntityKind::Adr, None),
+            &card(EntityKind::Task, None),
             &TeamSelection::NoTeam
         ));
         assert!(team_admits(
@@ -6135,20 +6027,20 @@ mod tests {
         let bound = card(EntityKind::Task, Some("payments-api"));
         let other = card(EntityKind::Task, Some("platform-infra"));
         let unbound = card(EntityKind::Task, None);
-        let adr = card(EntityKind::Adr, None);
+        let initiative = card(EntityKind::Initiative, None);
 
         let lane = GroupLane::Slug("payments-api".into());
         assert!(lane.admits(&bound));
         assert!(!lane.admits(&other));
         assert!(!lane.admits(&unbound));
-        assert!(!lane.admits(&adr));
+        assert!(!lane.admits(&initiative));
 
         assert!(!GroupLane::Unbound.admits(&bound));
         assert!(GroupLane::Unbound.admits(&unbound));
-        assert!(GroupLane::Unbound.admits(&adr));
+        assert!(GroupLane::Unbound.admits(&initiative));
 
         assert!(GroupLane::Any.admits(&bound));
-        assert!(GroupLane::Any.admits(&adr));
+        assert!(GroupLane::Any.admits(&initiative));
     }
 
     /// KAIROS-T-0109: the lens retain filter narrows TASKS only — an
@@ -6166,7 +6058,7 @@ mod tests {
         ));
         assert!(!lens_admits(&card(EntityKind::Task, None), &selected));
         assert!(lens_admits(&card(EntityKind::Initiative, None), &selected));
-        assert!(lens_admits(&card(EntityKind::Adr, None), &selected));
+        assert!(lens_admits(&card(EntityKind::Strategy, None), &selected));
         assert!(lens_admits(&card(EntityKind::Task, None), &[]));
         assert!(lens_admits(
             &card(EntityKind::Task, Some("platform-infra")),

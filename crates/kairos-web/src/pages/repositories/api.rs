@@ -464,9 +464,9 @@ pub struct ImpactingItem {
     /// The editorial lifecycle of a document.
     #[serde(default)]
     pub lifecycle: Option<String>,
-    /// The name of the column of an ADR.
+    /// The state of an ADR (KAIROS-A-0095).
     #[serde(default)]
-    pub column: Option<String>,
+    pub state: Option<String>,
 }
 
 /// mirror of: `kairos_client::types_repositories::RepositoryDetail`
@@ -735,10 +735,10 @@ mod tests {
             "impacted_by": [
                 {"short_code": "ACME-D-0004", "title": "The vision of fidius",
                  "entity_type": "document", "document_type": "vision",
-                 "lifecycle": "published", "column": null},
+                 "lifecycle": "published"},
                 {"short_code": "ACME-A-0002", "title": "Plugins are dynamic libraries",
                  "entity_type": "adr", "document_type": null, "lifecycle": null,
-                 "column": "Decided"}
+                 "state": "decided"}
             ]
         }))
         .expect("the mirror decodes");
@@ -747,7 +747,7 @@ mod tests {
             detail.impacted_by[0].document_type.as_deref(),
             Some("vision")
         );
-        assert_eq!(detail.impacted_by[1].column.as_deref(), Some("Decided"));
+        assert_eq!(detail.impacted_by[1].state.as_deref(), Some("decided"));
         let old: RepositoryImpacts =
             serde_json::from_value(serde_json::json!({"id": "r-1", "slug": "fidius"}))
                 .expect("a body with no impacted_by decodes");

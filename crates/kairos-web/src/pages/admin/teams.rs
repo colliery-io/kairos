@@ -193,9 +193,9 @@ pub fn AdminTeamsPage() -> impl IntoView {
             on_confirm=Callback::new(on_delete)
         >
             <Text size="sm">
-                "The delete also removes the delivery board and the ADR board of the team. \
-                 Kairos refuses it while the team owns a repository, or while one of the \
-                 boards has a live item or a document."
+                "The delete also removes the delivery board of the team. Kairos refuses it \
+                 while the team owns a repository, a document or an ADR, or while the board \
+                 has a live item."
             </Text>
         </ConfirmDialog>
     }

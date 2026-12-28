@@ -374,12 +374,18 @@ pub struct Refusal {
     /// `details.field` of the envelope: the name of the field in the
     /// request. `None` when the refusal is not about one field.
     pub field: Option<String>,
+    /// All of `details`, for a page that needs more than the field.
+    pub details: serde_json::Value,
 }
 
 impl Refusal {
     /// A refusal that is not about a field.
     fn of(error: ApiError) -> Self {
-        Self { error, field: None }
+        Self {
+            error,
+            field: None,
+            details: serde_json::Value::Null,
+        }
     }
 
     /// The message of the server, when the refusal is about `field`.
@@ -396,13 +402,13 @@ impl Refusal {
 /// The body of a non-2xx response as a [`Refusal`].
 fn refusal_from_body(status: u16, body: String) -> Refusal {
     let envelope: Option<ErrorEnvelope> = serde_json::from_str(&body).ok();
-    let (message, code, field) = match envelope {
+    let (message, code, details) = match envelope {
         Some(envelope) => (
             envelope.error.message,
             Some(envelope.error.code),
-            envelope.error.details["field"].as_str().map(str::to_string),
+            envelope.error.details,
         ),
-        None => (body, None, None),
+        None => (body, None, serde_json::Value::Null),
     };
     Refusal {
         error: ApiError::Http {
@@ -410,7 +416,8 @@ fn refusal_from_body(status: u16, body: String) -> Refusal {
             message,
             code,
         },
-        field,
+        field: details["field"].as_str().map(str::to_string),
+        details,
     }
 }
 
@@ -419,23 +426,44 @@ fn refusal_from_body(status: u16, body: String) -> Refusal {
 /// of [`decode_response`].
 async fn write_json_refusal<B: Serialize, T: DeserializeOwned>(
     auth: Auth,
-    mut request: gloo_net::http::RequestBuilder,
+    request: gloo_net::http::RequestBuilder,
     path: &str,
     body: &B,
 ) -> Result<T, Refusal> {
-    let token = auth.token();
+    let request = signed(auth, request).json(body).map_err(|e| {
+        Refusal::of(ApiError::Unknown(format!(
+            "The page cannot write the request for {path}: {e}."
+        )))
+    })?;
+    send_refusal(auth, request, path).await
+}
+
+/// `GET path`, with the details of a refusal.
+pub async fn get_json_refusal<T: DeserializeOwned>(auth: Auth, path: &str) -> Result<T, Refusal> {
+    let request = signed(auth, gloo_net::http::Request::get(path))
+        .build()
+        .map_err(|_| Refusal::of(ApiError::Network))?;
+    send_refusal(auth, request, path).await
+}
+
+/// `request` with the bearer token of the session.
+fn signed(auth: Auth, request: gloo_net::http::RequestBuilder) -> gloo_net::http::RequestBuilder {
     // KAIROS-T-0327: a cookie session has no token in memory; the browser
     // sends the HttpOnly cookie.
-    if let Some(token) = token.as_deref().filter(|t| !t.is_empty()) {
-        request = request.header("authorization", &format!("Bearer {token}"));
+    match auth.token().as_deref().filter(|t| !t.is_empty()) {
+        Some(token) => request.header("authorization", &format!("Bearer {token}")),
+        None => request,
     }
+}
+
+/// Send `request`, and keep the details of a refusal.
+async fn send_refusal<T: DeserializeOwned>(
+    auth: Auth,
+    request: gloo_net::http::Request,
+    path: &str,
+) -> Result<T, Refusal> {
+    let token = auth.token();
     let response = request
-        .json(body)
-        .map_err(|e| {
-            Refusal::of(ApiError::Unknown(format!(
-                "The page cannot write the request for {path}: {e}."
-            )))
-        })?
         .send()
         .await
         .map_err(|_| Refusal::of(ApiError::Network))?;

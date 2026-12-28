@@ -129,7 +129,7 @@ pub struct ItemRef {
     pub short_code: String,
     /// `document` or `adr`.
     pub entity_type: String,
-    /// The lifecycle of a document, or the column of an ADR.
+    /// The lifecycle of a document, or the state of an ADR.
     pub status: String,
 }
 

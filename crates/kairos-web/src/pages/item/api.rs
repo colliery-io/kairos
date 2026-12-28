@@ -108,6 +108,32 @@ impl Family {
 // Mirrors (partial on purpose — see docs/gui-conventions.md § Data layer)
 // ---------------------------------------------------------------------------
 
+/// The field `state` of an item: a word for an ADR, an object for a task.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum StateField {
+    Adr(String),
+    Task(Box<State>),
+}
+
+impl ItemDetail {
+    /// The live state of a task.
+    pub fn task_state(&self) -> Option<State> {
+        match &self.state {
+            Some(StateField::Task(state)) => Some(state.as_ref().clone()),
+            _ => None,
+        }
+    }
+
+    /// The state of an ADR: `draft`, `decided` or `superseded`.
+    pub fn adr_state(&self) -> Option<String> {
+        match &self.state {
+            Some(StateField::Adr(state)) => Some(state.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// mirror of: `kairos_client::types::{Strategy,Initiative,Task,Document,Adr}`
 /// (partial union — every field the detail page reads; per-type extras are
 /// optional and absent for the other families).
@@ -118,7 +144,7 @@ pub struct ItemDetail {
     pub content: String,
     /// KAIROS-A-0004 optimistic-concurrency version; PATCH carries it back.
     pub version: i32,
-    /// Board placement (optional for ADRs). A document has none.
+    /// Board placement. A document and an ADR have none.
     #[serde(default)]
     pub board_id: Option<String>,
     /// The team (UUID): for a document and an ADR, the owner team, and `None`
@@ -192,10 +218,12 @@ pub struct ItemDetail {
     /// older server.
     #[serde(default)]
     pub owner: Option<Owner>,
-    /// The live state of a task (KAIROS-T-0506). `None` for a task with
-    /// no state, for the other families, and from an older server.
+    /// The live state of a task (KAIROS-T-0506), or the state of an ADR
+    /// (KAIROS-A-0095): the two families use one name on the wire. Read it
+    /// with [`ItemDetail::task_state`] or [`ItemDetail::adr_state`]. `None`
+    /// for a task with no state and for the other families.
     #[serde(default)]
-    pub state: Option<State>,
+    pub state: Option<StateField>,
     /// The notes of the item (KAIROS-T-0630), in the order of their ids.
     /// The read of one item has them. The answer of a write has none
     /// (`None`): the page keeps the notes that it shows.
@@ -982,26 +1010,94 @@ pub async fn create_document(
     crate::api::post_json(auth, "/api/documents", body).await
 }
 
-/// Body of `PATCH /api/documents/{short_code}/owner` (mirror of:
+/// Body of `POST /api/adrs` (mirror of:
+/// `kairos_client::types::CreateAdrRequest`, partial). With no content, the
+/// server writes the template.
+#[derive(Debug, Serialize)]
+pub struct CreateAdrBody {
+    pub title: String,
+    #[serde(flatten)]
+    pub owner: OwnerFields,
+}
+
+/// `POST /api/adrs`: a new ADR is a draft.
+pub async fn create_adr(auth: Auth, body: &CreateAdrBody) -> Result<ItemDetail, ApiError> {
+    crate::api::post_json(auth, "/api/adrs", body).await
+}
+
+/// Body of the two writes of a decision (mirror of:
+/// `kairos_client::types::{DecideAdrRequest, SetAdrDecisionRequest}`).
+#[derive(Debug, Serialize)]
+struct DecisionBody<'a> {
+    decision_maker: &'a str,
+    decision_date: &'a str,
+    /// The commit that contains the decision. The mark takes it, and only
+    /// when the person gave one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accepted_commit: Option<&'a str>,
+}
+
+/// `POST /api/adrs/{code}/decide`. Refusals: 403 for a person who does not
+/// write for the owner, 422 for a missing name or date and for a superseded
+/// ADR.
+pub async fn decide_adr(
+    auth: Auth,
+    code: &str,
+    maker: &str,
+    date: &str,
+    commit: &str,
+) -> Result<ItemDetail, ApiError> {
+    let body = DecisionBody {
+        decision_maker: maker.trim(),
+        decision_date: date.trim(),
+        accepted_commit: Some(commit.trim()).filter(|commit| !commit.is_empty()),
+    };
+    crate::api::post_json(auth, &format!("/api/adrs/{code}/decide"), &body).await
+}
+
+/// `PATCH /api/adrs/{code}/decision`: correct who decided and when.
+pub async fn set_adr_decision(
+    auth: Auth,
+    code: &str,
+    maker: &str,
+    date: &str,
+) -> Result<ItemDetail, ApiError> {
+    let body = DecisionBody {
+        decision_maker: maker.trim(),
+        decision_date: date.trim(),
+        accepted_commit: None,
+    };
+    let path = format!("/api/adrs/{code}/decision");
+    send_json(auth, Verb::Patch, &path, Some(&body)).await
+}
+
+/// `POST /api/adrs/{code}/reopen`: a decided ADR is a draft again.
+pub async fn reopen_adr(auth: Auth, code: &str) -> Result<ItemDetail, ApiError> {
+    let path = format!("/api/adrs/{code}/reopen");
+    send_json(auth, Verb::Post, &path, None::<&()>).await
+}
+
+/// Body of `PATCH /api/{documents|adrs}/{short_code}/owner` (mirror of:
 /// `kairos_client::types::SetOwnerRequest`).
 #[derive(Debug, Serialize)]
-struct SetDocumentOwnerBody {
+struct SetOwnerBody {
     #[serde(flatten)]
     owner: OwnerFields,
-    /// COLLIERY-T-3101: the document also gets the next code of the new
+    /// COLLIERY-T-3101: the item also gets the next code of the new
     /// owner. On the wire only when it is set (COLLIERY-T-3104).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     rename: bool,
 }
 
-/// `PATCH /api/documents/{short_code}/owner` — change the owner of a
-/// document (KAIROS-T-0893). With `rename`, the document gets the next code
-/// of the new owner, and the old code is retired (COLLIERY-T-3101).
-/// Refusals the panel shows inline: 403 for a person who does not write for
-/// the two owners, 422 `RENAME_NOT_NEEDED` for a new owner with the same
-/// prefix, 404 for an unknown team.
-pub async fn set_document_owner(
+/// Change the owner of a document (KAIROS-T-0893) or an ADR
+/// (KAIROS-T-0894). With `rename`, the item gets the next code of the new
+/// owner, and the old code is retired (COLLIERY-T-3101). Refusals the panel
+/// shows inline: 403 for a person who does not write for the two owners, 422
+/// `RENAME_NOT_NEEDED` for a new owner with the same prefix, 404 for an
+/// unknown team.
+pub async fn set_doc_owner(
     auth: Auth,
+    family: Family,
     code: &str,
     owner: OwnerFields,
     rename: bool,
@@ -1009,8 +1105,8 @@ pub async fn set_document_owner(
     send_json(
         auth,
         Verb::Patch,
-        &format!("/api/documents/{code}/owner"),
-        Some(&SetDocumentOwnerBody { owner, rename }),
+        &format!("/api/{}/{code}/owner", family.api_family()),
+        Some(&SetOwnerBody { owner, rename }),
     )
     .await
 }
@@ -1971,12 +2067,56 @@ mod tests {
         assert!(envelope.error.details.current.is_none());
     }
 
+    /// KAIROS-T-0894: `state` is a word on an ADR and an object on a task.
+    #[test]
+    fn the_state_of_an_adr_is_a_word_and_that_of_a_task_an_object() {
+        let item = |code: &str, state: serde_json::Value| -> ItemDetail {
+            serde_json::from_value(serde_json::json!({
+                "id": "i", "short_code": code, "title": "t", "content": "", "version": 1,
+                "updated_at": "2026-12-27T10:00:00Z", "state": state,
+            }))
+            .expect("the mirror decodes")
+        };
+        let adr = item("WEB-A-0001", serde_json::json!("decided"));
+        assert_eq!(adr.adr_state().as_deref(), Some("decided"));
+        assert_eq!(adr.task_state(), None);
+        let task = item(
+            "WEB-T-0001",
+            serde_json::json!({"branch": "main", "updated_at": "2026-12-27T10:00:00Z"}),
+        );
+        assert_eq!(task.adr_state(), None);
+        assert_eq!(
+            task.task_state().and_then(|state| state.branch).as_deref(),
+            Some("main")
+        );
+        let none = item("WEB-T-0002", serde_json::Value::Null);
+        assert_eq!((none.adr_state(), none.task_state()), (None, None));
+    }
+
+    /// The commit is on the wire only when the person gave one.
+    #[test]
+    fn a_decision_has_a_commit_only_when_there_is_one() {
+        let body = |accepted_commit| {
+            serde_json::to_value(DecisionBody {
+                decision_maker: "Robin",
+                decision_date: "2026-12-27",
+                accepted_commit,
+            })
+            .expect("serializes")
+        };
+        assert_eq!(
+            body(None),
+            serde_json::json!({"decision_maker": "Robin", "decision_date": "2026-12-27"})
+        );
+        assert_eq!(body(Some("1a2b3c4"))["accepted_commit"], "1a2b3c4");
+    }
+
     /// COLLIERY-T-3104: the owner body has `rename` only when it is set, and
     /// one owner always (KAIROS-A-0094).
     #[test]
     fn the_owner_body_has_rename_only_when_it_is_set() {
         let body = |rename| {
-            serde_json::to_value(SetDocumentOwnerBody {
+            serde_json::to_value(SetOwnerBody {
                 owner: OwnerFields::of("web"),
                 rename,
             })

@@ -194,14 +194,13 @@ mod tests {
     }
 
     /// KAIROS-T-0831: the initiative boards, then the strategy boards, and
-    /// no delivery or ADR board.
+    /// no delivery board.
     #[test]
     fn the_nav_has_the_initiative_boards_then_the_strategy_boards() {
         let boards = vec![
             board("strategy", "Strategy", "strategy"),
             board("web", "Web", "delivery"),
             board("initiatives", "Initiatives", "initiative"),
-            board("web-adrs", "Web ADRs", "adr"),
         ];
         assert_eq!(
             level_links(&boards),

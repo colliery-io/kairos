@@ -326,6 +326,11 @@ fn known(entry: &ActivityEntry, details: &str, names: &Names) -> Option<String> 
             })
         }
         "forge_event" => forge_event(details),
+        "update" if details.starts_with("adr_state:") => adr_state(details),
+        "update" if details.starts_with("decision ") => {
+            let decision = decision(details.strip_prefix("decision ")?)?;
+            Some(format!("corrected the decision: {decision}"))
+        }
         "publish" => Some("published the docs site".to_string()),
         "unpublish" => Some("removed the docs site".to_string()),
         "create" if details.starts_with("short_code:") => Some("created it".to_string()),
@@ -352,6 +357,32 @@ fn known(entry: &ActivityEntry, details: &str, names: &Names) -> Option<String> 
         "board_config" => board_config(details),
         action => of_the_organization(action, details, names),
     }
+}
+
+/// The state of an ADR (KAIROS-A-0095):
+/// `adr_state:<from>-><to>[ date:<day> maker:<name>| by:<code>]`.
+fn adr_state(details: &str) -> Option<String> {
+    let rest = details.strip_prefix("adr_state:")?;
+    let (states, why) = rest.split_once(' ').unwrap_or((rest, ""));
+    Some(match arrow(states)? {
+        // No person sets this state: the link of the other ADR does.
+        (_, "superseded") => match why.strip_prefix("by:") {
+            Some(code) => format!("superseded it with {code}"),
+            None => "superseded it".to_string(),
+        },
+        ("superseded", to) => format!("ended the replacement of it: it is {to} again"),
+        (_, "decided") => match decision(why) {
+            Some(decision) => format!("marked it as decided: {decision}"),
+            None => "marked it as decided".to_string(),
+        },
+        (from, to) => format!("changed its state from {from} to {to}"),
+    })
+}
+
+/// `date:<day> maker:<name>`. The name is last: it can have each character.
+fn decision(text: &str) -> Option<String> {
+    let (date, maker) = text.strip_prefix("date:")?.split_once(" maker:")?;
+    Some(format!("by {maker} on {date}"))
 }
 
 /// `A,B` as `A, B`.
@@ -766,6 +797,11 @@ mod tests {
             ("cancel", "column:Active->Completed reason:Not needed: a copy".into(), "cancelled it. The reason: Not needed: a copy"),
             ("board_move", format!("board:{BOARD}->{OTHER} column:{BOARD}->{OTHER}"), "moved it from the board web to the board platform"),
             ("board_move", format!("board:{BOARD}->{GONE} column:{BOARD}->{OTHER}"), "moved it from the board web to a board (11111111…)"),
+            ("update", "adr_state:draft->decided date:2026-12-27 maker:Robin (web): yes".into(), "marked it as decided: by Robin (web): yes on 2026-12-27"),
+            ("update", "adr_state:decided->draft date:2026-12-27 maker:Robin".into(), "changed its state from decided to draft"),
+            ("update", "adr_state:decided->superseded by:WEB-A-0002".into(), "superseded it with WEB-A-0002"),
+            ("update", "adr_state:superseded->decided".into(), "ended the replacement of it: it is decided again"),
+            ("update", "decision date:2026-12-27 maker:Sam".into(), "corrected the decision: by Sam on 2026-12-27"),
             ("claim", format!("claim:{ALICE}"), "took the claim"),
             ("claim", format!("claim:{BOB}"), "gave the claim to bob.lee"),
             ("hand_off", format!("hand_off:{ALICE}->{BOB}"), "gave the claim to bob.lee"),

@@ -35,6 +35,7 @@
 //!   keeps the draft.
 
 mod access;
+pub(crate) mod adr;
 pub(crate) mod api;
 mod claim;
 pub(crate) mod code_picker;
@@ -374,7 +375,11 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
     let repository =
         Memo::new(move |_| current.with(|item| item.repository.as_ref().map(|r| r.slug.clone())));
     let claim = Memo::new(move |_| current.with(|item| item.claim.clone()));
-    let state = Memo::new(move |_| current.with(|item| item.state.clone()));
+    let state = Memo::new(move |_| current.with(ItemDetail::task_state));
+    // KAIROS-A-0095: the state of an ADR, who decided and when.
+    let adr_state = Memo::new(move |_| current.with(ItemDetail::adr_state));
+    let decision_maker = Memo::new(move |_| current.with(|item| item.decision_maker.clone()));
+    let decision_date = Memo::new(move |_| current.with(|item| item.decision_date.clone()));
     let notes = Memo::new(move |_| current.with(|item| item.notes.clone().unwrap_or_default()));
     let owner = Memo::new(move |_| current.with(|item| item.owner.clone()));
     let impacts = Memo::new(move |_| current.with(|item| item.impacts.clone()));
@@ -535,8 +540,8 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
     // renders it and the Restore affordance's capability mirror needs the
     // board's slug/team — a second fetch would be the same request. It
     // reads again only when the board of the item changes (a board move,
-    // KAIROS-T-0618). `Ok(None)` = the item sits on no board: an off-board
-    // ADR, or a document.
+    // KAIROS-T-0618). `Ok(None)` = the item is a document or an
+    // ADR: it has no board.
     let board = LocalResource::new(move || {
         auth.track_session();
         let id = board_id.get();
@@ -675,6 +680,7 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                 },
                 complexity: complexity.get(),
                 lifecycle: lifecycle.get(),
+                adr_state: adr_state.get(),
             },
         )
     });
@@ -730,6 +736,12 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                         <Pill color=lifecycle_color(&state)>{format!("lifecycle: {state}")}</Pill>
                     </span>
                 })}
+                // KAIROS-A-0095: the state of an ADR.
+                {move || adr_state.get().map(|state| view! {
+                    <span data-testid="adr-state-badge">
+                        <Pill color=adr::state_color(&state)>{state}</Pill>
+                    </span>
+                })}
                 {move || view! { <sections::SectionsBadge check=section_check.get()/> }}
                 {move || view! { <TypeFacts item=current.get()/> }}
             </Group>
@@ -747,6 +759,7 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                     <Text size="xs" dimmed=true>"read-only while put away"</Text>
                 })}
                 <PrimaryMove family code=code.get_value() board column_id archived editing on_moved/>
+                <adr::MarkDecidedButton state=adr_state team_id archived editing/>
                 {move || (!edit_read_only.get() && !editing.get()).then(|| view! {
                     <span data-testid="item-edit">
                         <Button variant="default" size="xs"
@@ -895,9 +908,16 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
             // person can change. A click on a fact opens its section.
             <div class="kairos-rail" data-testid="item-rail">
                 <FactList facts=item_facts/>
-                // KAIROS-A-0094: a document has no board. A team or the
-                // organization owns it, and an ADR too.
-                {(family != Family::Document).then(|| view! {
+                {(family == Family::Adr).then(|| view! {
+                    <RailSection key=adr::SECTION title="State">
+                        <adr::AdrStatePanel code=code.get_value() state=adr_state
+                            maker=decision_maker date=decision_date team_id archived
+                            on_changed=on_moved/>
+                    </RailSection>
+                })}
+                // KAIROS-A-0094, KAIROS-A-0095: a document and an ADR have no
+                // board. A team or the organization owns them.
+                {family.is_workflow().then(|| view! {
                     <RailSection key="board" title="Board">
                         <BoardPanel family code=code.get_value() board column_id work_class
                             repository complexity edit_read_only created_by=created_by_rail.get_value()
@@ -1652,9 +1672,9 @@ fn TypeFacts(item: ItemDetail) -> impl IntoView {
     }
 }
 
-/// Board/column display: ADRs may not sit on a board; the rest always
-/// do. A document never sits on a board, and this panel is not for it
-/// (COLLIERY-T-0269, [`DocOwnerPanel`]). Board and column ids resolve to names via
+/// Board/column display of a strategy, an initiative or a task. A document
+/// and an ADR have no board, and this panel is not for them
+/// ([`DocOwnerPanel`]). Board and column ids resolve to names via
 /// `GET /api/boards/{id}`, linked to the T-0040 board view. On-board
 /// items also get the move control here (KAIROS-T-0075) — the
 /// keyboard-accessible transition path since cards are drag-only.
@@ -1700,8 +1720,7 @@ fn BoardPanel(
                 None => view! { <Loading label="Loading board…"/> }.into_any(),
                 Some(Err(error)) => view! { <ErrorState error/> }.into_any(),
                 Some(Ok(None)) => {
-                    // A document does not come here: it has no board.
-                    let message = "Off-board — no column, no transitions (org-admin writes only).";
+                    let message = "This item is on no board.";
                     view! { <Text size="sm" dimmed=true>{message}</Text> }.into_any()
                 }
                 Some(Ok(Some(board))) => {
@@ -2280,7 +2299,8 @@ fn moves_from(board: &api::BoardInfo, from: &str) -> (Option<ColumnMove>, Vec<Co
 /// The primary action of the page (KAIROS-T-0835, KAIROS-D-0024): one
 /// filled button moves the item to its next column, and a menu beside it
 /// holds the other moves. It shows for a person who can move items on the
-/// board, as the drag on the board does. A document has no column, and an
+/// board, as the drag on the board does. A document and an ADR have no column,
+/// and an
 /// archived item does not move.
 #[component]
 fn PrimaryMove(
@@ -2321,8 +2341,7 @@ fn PrimaryMoveButtons(
         Family::Strategy => Some(boards::data::EntityKind::Strategy),
         Family::Initiative => Some(boards::data::EntityKind::Initiative),
         Family::Task => Some(boards::data::EntityKind::Task),
-        Family::Adr => Some(boards::data::EntityKind::Adr),
-        Family::Document => None,
+        Family::Document | Family::Adr => None,
     };
     let (next, others) = moves_from(&board, &from);
     let (Some(kind), true) = (kind, next.is_some() || !others.is_empty()) else {
@@ -2413,14 +2432,13 @@ fn MoveControl(
     on_moved: Callback<String>,
 ) -> impl IntoView {
     let auth = use_auth();
-    // Documents never transition; the other four families map onto the
-    // board-item kinds the transition endpoint serves.
+    // A document and an ADR have no column; the other three families map
+    // onto the board-item kinds the transition endpoint serves.
     let kind = match family {
         Family::Strategy => Some(boards::data::EntityKind::Strategy),
         Family::Initiative => Some(boards::data::EntityKind::Initiative),
         Family::Task => Some(boards::data::EntityKind::Task),
-        Family::Adr => Some(boards::data::EntityKind::Adr),
-        Family::Document => None,
+        Family::Document | Family::Adr => None,
     };
     // ONLY the targets this board's transitions allow from the current
     // column — invalid moves are never offered (A-0002).

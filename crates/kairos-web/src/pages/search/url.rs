@@ -53,6 +53,8 @@ pub struct SearchState {
     pub entity_type: Vec<String>,
     pub task_type: Vec<String>,
     pub work_class: Vec<String>,
+    /// The states of an ADR (KAIROS-A-0095).
+    pub state: Vec<String>,
     /// A board slug.
     pub board: String,
     /// A column name (with `board`).
@@ -156,6 +158,7 @@ impl SearchState {
         text("entity_type", &self.entity_type.join(","));
         text("task_type", &self.task_type.join(","));
         text("work_class", &self.work_class.join(","));
+        text("state", &self.state.join(","));
         text("board", &self.board);
         text("column", &self.column);
         text("team", &self.team);
@@ -236,6 +239,7 @@ impl SearchState {
                 "entity_type" => state.entity_type = split_list(value),
                 "task_type" => state.task_type = split_list(value),
                 "work_class" => state.work_class = split_list(value),
+                "state" => state.state = split_list(value),
                 "board" => state.board = value.to_string(),
                 "column" => state.column = value.to_string(),
                 "team" => state.team = value.to_string(),
@@ -338,6 +342,7 @@ impl SearchState {
             repository: some_text(&self.repository),
             task_type: list(&self.task_type),
             work_class: list(&self.work_class),
+            state: list(&self.state),
             is_bucket: self.is_bucket,
             metadata: (!metadata.is_empty()).then_some(metadata),
             created_after: day_start(&self.created_after),
@@ -444,6 +449,7 @@ mod tests {
             entity_type: vec!["task".into(), "adr".into()],
             task_type: vec!["bug".into(), "support".into()],
             work_class: vec!["planned".into(), "support".into()],
+            state: vec!["draft".into(), "decided".into()],
             board: "kairos".into(),
             column: "In Review".into(),
             team: "core-team".into(),
@@ -502,6 +508,10 @@ mod tests {
             },
             SearchState {
                 work_class: full.work_class.clone(),
+                ..Default::default()
+            },
+            SearchState {
+                state: full.state.clone(),
                 ..Default::default()
             },
             SearchState {
@@ -666,6 +676,7 @@ mod tests {
                     "repository": "kairos",
                     "task_type": ["bug", "support"],
                     "work_class": ["planned", "support"],
+                    "state": ["draft", "decided"],
                     "is_bucket": false,
                     "metadata": {"component": "auth*", "priority": "high"},
                     "created_after": "2026-01-01T00:00:00Z",

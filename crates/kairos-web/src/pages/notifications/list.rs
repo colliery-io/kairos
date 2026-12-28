@@ -48,10 +48,11 @@ async fn release(auth: Auth, claim: &StaleClaim) -> Result<bool, String> {
     let task = item_api::fetch_item(auth, Family::Task, claim.code.clone())
         .await
         .map_err(text)?;
+    let state = task.task_state();
     match groups::release_step(
         task.claim.as_ref().map(|claim| claim.claimed_at.as_str()),
         &task.updated_at,
-        task.state.as_ref().map(|state| state.updated_at.as_str()),
+        state.as_ref().map(|state| state.updated_at.as_str()),
         &claim.notified_at,
     ) {
         ReleaseStep::Ended => Ok(false),

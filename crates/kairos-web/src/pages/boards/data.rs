@@ -19,7 +19,7 @@ pub struct Board {
     pub id: String,
     pub name: String,
     pub slug: String,
-    /// `strategy` | `initiative` | `delivery` | `adr`.
+    /// `strategy` | `initiative` | `delivery`.
     pub board_level: String,
     #[serde(default)]
     pub team_id: Option<String>,
@@ -227,25 +227,6 @@ pub struct TaskClaim {
     pub claimed_at: String,
 }
 
-/// mirror of: `kairos_client::types_cards::AdrCard` (partial).
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Adr {
-    pub short_code: String,
-    pub title: String,
-    /// The version of the item (KAIROS-A-0004): the key of the card
-    /// (KAIROS-T-0615).
-    pub version: i32,
-    #[serde(default)]
-    pub decision_date: Option<String>,
-    /// When the card entered its column, RFC 3339 (KAIROS-T-0649); `None`
-    /// from an older server.
-    #[serde(default)]
-    pub entered_column_at: Option<String>,
-    /// The number of the notes of the item (KAIROS-T-0649).
-    #[serde(default)]
-    pub notes_count: Option<i64>,
-}
-
 /// mirror of: `kairos_client::types_org::BoardColumnItems`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct BoardColumnItems {
@@ -260,7 +241,6 @@ pub struct BoardColumnItems {
     pub strategies: Vec<Strategy>,
     pub initiatives: Vec<Initiative>,
     pub tasks: Vec<Task>,
-    pub adrs: Vec<Adr>,
 }
 
 /// mirror of: `kairos_client::types_org::BoardItemsResponse`.
@@ -402,7 +382,6 @@ pub fn type_template<'a>(
         EntityKind::Strategy => "strategy",
         EntityKind::Initiative => "initiative",
         EntityKind::Task => "task",
-        EntityKind::Adr => "adr",
     };
     templates.iter().find(|t| {
         t.item_type == item_type
@@ -452,7 +431,7 @@ impl BoardItemsResponse {
     pub fn card_count(&self) -> usize {
         self.columns
             .iter()
-            .map(|c| c.strategies.len() + c.initiatives.len() + c.tasks.len() + c.adrs.len())
+            .map(|c| c.strategies.len() + c.initiatives.len() + c.tasks.len())
             .sum()
     }
 
@@ -472,7 +451,6 @@ impl BoardItemsResponse {
                     mine.strategies.append(&mut group.strategies);
                     mine.initiatives.append(&mut group.initiatives);
                     mine.tasks.append(&mut group.tasks);
-                    mine.adrs.append(&mut group.adrs);
                 }
                 None => self.columns.push(group),
             }
@@ -600,7 +578,7 @@ macro_rules! card_code {
         }
     )*};
 }
-card_code!(Strategy, Initiative, Task, Adr);
+card_code!(Strategy, Initiative, Task);
 
 /// Take the card `code` out of `cards`: its index and the card, or `None`.
 fn take_card<T: CardCode>(cards: &mut Vec<T>, code: &str) -> Option<(usize, T)> {
@@ -630,7 +608,6 @@ impl BoardColumnItems {
             strategies: Vec::new(),
             initiatives: Vec::new(),
             tasks: Vec::new(),
-            adrs: Vec::new(),
         };
         let index = if let Some((index, card)) = take_card(&mut self.strategies, code) {
             one.strategies.push(card);
@@ -638,12 +615,9 @@ impl BoardColumnItems {
         } else if let Some((index, card)) = take_card(&mut self.initiatives, code) {
             one.initiatives.push(card);
             index
-        } else if let Some((index, card)) = take_card(&mut self.tasks, code) {
-            one.tasks.push(card);
-            index
         } else {
-            let (index, card) = take_card(&mut self.adrs, code)?;
-            one.adrs.push(card);
+            let (index, card) = take_card(&mut self.tasks, code)?;
+            one.tasks.push(card);
             index
         };
         Some((index, one))
@@ -661,10 +635,7 @@ impl BoardColumnItems {
 
     /// Whether this column has a card.
     fn has_cards(&self) -> bool {
-        !(self.strategies.is_empty()
-            && self.initiatives.is_empty()
-            && self.tasks.is_empty()
-            && self.adrs.is_empty())
+        !(self.strategies.is_empty() && self.initiatives.is_empty() && self.tasks.is_empty())
     }
 
     /// Put the cards of `fresh` (the same column) into this column.
@@ -672,7 +643,6 @@ impl BoardColumnItems {
         put_cards(&mut self.strategies, fresh.strategies, at);
         put_cards(&mut self.initiatives, fresh.initiatives, at);
         put_cards(&mut self.tasks, fresh.tasks, at);
-        put_cards(&mut self.adrs, fresh.adrs, at);
     }
 }
 
@@ -1048,6 +1018,24 @@ pub fn board_path(param: &str) -> String {
     format!("/api/boards/{}", crate::api::encode_component(param))
 }
 
+/// The owner of the ADRs that the ADR board `reference` held
+/// (KAIROS-T-0894): a team slug, or `None` for the organization. The outer
+/// `None`: `reference` was not an ADR board.
+pub async fn owner_of_old_adr_board(auth: Auth, reference: &str) -> Option<Option<String>> {
+    let path = format!("/api/boards/{}", crate::api::encode_component(reference));
+    match crate::api::get_json_refusal::<serde_json::Value>(auth, &path).await {
+        Err(refusal) => owner_in_details(&refusal.details),
+        Ok(_) => None,
+    }
+}
+
+/// The owner in the `details` of the 404 of an old ADR board. Pure,
+/// host-tested.
+fn owner_in_details(details: &serde_json::Value) -> Option<Option<String>> {
+    details.get("adr_board")?;
+    Some(details["decisions_of"].as_str().map(str::to_string))
+}
+
 /// The full [`BoardView`] of the board of a route param (the slug of the
 /// board, or its id).
 ///
@@ -1242,13 +1230,13 @@ pub fn completed_task_count(items: &BoardItemsResponse) -> usize {
         .sum()
 }
 
-/// The four board-item entity kinds (documents are off-board, S-0005).
+/// The three kinds that sit on a board. A document and an ADR have an owner
+/// and no board (KAIROS-A-0094, KAIROS-A-0095).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntityKind {
     Strategy,
     Initiative,
     Task,
-    Adr,
 }
 
 impl EntityKind {
@@ -1258,7 +1246,6 @@ impl EntityKind {
             EntityKind::Strategy => "strategies",
             EntityKind::Initiative => "initiatives",
             EntityKind::Task => "tasks",
-            EntityKind::Adr => "adrs",
         }
     }
 
@@ -1268,7 +1255,6 @@ impl EntityKind {
             EntityKind::Strategy => "strategy",
             EntityKind::Initiative => "initiative",
             EntityKind::Task => "task",
-            EntityKind::Adr => "adr",
         }
     }
 
@@ -1279,7 +1265,6 @@ impl EntityKind {
             "strategy" => Some(EntityKind::Strategy),
             "initiative" => Some(EntityKind::Initiative),
             "delivery" => Some(EntityKind::Task),
-            "adr" => Some(EntityKind::Adr),
             _ => None,
         }
     }
@@ -1345,10 +1330,6 @@ pub struct NewItem {
     /// task: the repository it links to (slug, KAIROS-T-0124 #6b). The
     /// link does not choose the board (COLLIERY-A-0023): `board_id` does.
     pub repository: Option<String>,
-    /// adr: optional decision maker.
-    pub decision_maker: Option<String>,
-    /// adr: optional decision date (`YYYY-MM-DD`).
-    pub decision_date: Option<String>,
     /// initiative or task: the short code of the parent (KAIROS-T-0580).
     /// The server writes the edge in the transaction of the create.
     pub parent: Option<String>,
@@ -1398,21 +1379,9 @@ struct CreateTaskRequest<'a> {
     parent: Option<&'a str>,
 }
 
-/// mirror of: `kairos_client::types::CreateAdrRequest`.
-#[derive(Debug, Serialize)]
-struct CreateAdrRequest<'a> {
-    board_id: &'a str,
-    column_id: &'a str,
-    title: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    decision_maker: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    decision_date: Option<&'a str>,
-}
-
-/// mirror of: `kairos_client::types::{Strategy, Initiative, Task, Adr}`
+/// mirror of: `kairos_client::types::{Strategy, Initiative, Task}`
 /// (partial): the one field of a created item that the board reads. Each
-/// of the four types carries `short_code`.
+/// of the three types carries `short_code`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 struct Created {
     short_code: String,
@@ -1474,20 +1443,6 @@ async fn post_created(
                     team_id: item.team_id.as_deref(),
                     repository: item.repository.as_deref(),
                     parent: item.parent.as_deref(),
-                },
-            )
-            .await?
-        }
-        EntityKind::Adr => {
-            post_json(
-                auth,
-                path,
-                &CreateAdrRequest {
-                    board_id,
-                    column_id,
-                    title: &item.title,
-                    decision_maker: item.decision_maker.as_deref(),
-                    decision_date: item.decision_date.as_deref(),
                 },
             )
             .await?
@@ -1578,6 +1533,24 @@ pub async fn create_document(
 mod tests {
     use super::*;
 
+    /// KAIROS-T-0894: only the 404 of an ADR board names an owner.
+    #[test]
+    fn an_old_adr_board_names_the_owner_of_its_adrs() {
+        let of = |details| owner_in_details(&details);
+        assert_eq!(
+            of(
+                serde_json::json!({"field": "board", "adr_board": "web-adrs", "decisions_of": "web"})
+            ),
+            Some(Some("web".to_string()))
+        );
+        assert_eq!(
+            of(serde_json::json!({"field": "board", "adr_board": "adrs", "decisions_of": null})),
+            Some(None)
+        );
+        assert_eq!(of(serde_json::json!({"field": "board"})), None);
+        assert_eq!(of(serde_json::Value::Null), None);
+    }
+
     /// KAIROS-T-0789: the template of a type; a task by its task type.
     #[test]
     fn the_template_of_a_type() {
@@ -1601,7 +1574,6 @@ mod tests {
         assert_eq!(slug(EntityKind::Task, "task"), Some("task"));
         assert_eq!(slug(EntityKind::Task, "support"), None);
         assert_eq!(slug(EntityKind::Initiative, "task"), Some("initiative"));
-        assert_eq!(slug(EntityKind::Adr, "task"), None);
         // An older server: no item type, so each template is a document.
         let old: Vec<Template> =
             serde_json::from_value(serde_json::json!([{"id": "1", "name": "PRD"}])).expect("old");
@@ -1703,11 +1675,11 @@ mod tests {
                 "board": {"id": "b", "name": "Web", "slug": "web-delivery", "board_level": "delivery"},
                 "columns": [
                     {"column": {"id": "c1", "name": "Todo", "position": 1},
-                     "strategies": [], "initiatives": [], "adrs": [],
+                     "strategies": [], "initiatives": [],
                      "tasks": [{"short_code": "WEB-T-0001", "title": "A", "version": 1,
                                 "task_type": "task", "work_class": "planned"}]},
                     {"column": {"id": "c2", "name": "Active", "position": 2},
-                     "strategies": [], "initiatives": [], "adrs": [],
+                     "strategies": [], "initiatives": [],
                      "tasks": [{"short_code": "WEB-T-0002", "title": "B", "version": 1,
                                 "task_type": "task", "work_class": "planned"}]}
                 ]
@@ -1762,7 +1734,7 @@ mod tests {
         let column_of = |id: &str, position: i32| {
             serde_json::json!({
                 "column": {"id": id, "name": id, "position": position},
-                "strategies": [], "initiatives": [], "tasks": [], "adrs": []
+                "strategies": [], "initiatives": [], "tasks": []
             })
         };
         let mut columns = vec![column_of("todo", 0), column_of("doing", 1)];
@@ -1964,7 +1936,7 @@ mod tests {
             serde_json::json!({
                 "column": {"id": id, "name": id, "position": position},
                 "item_count": count,
-                "strategies": [], "initiatives": [], "tasks": tasks, "adrs": []
+                "strategies": [], "initiatives": [], "tasks": tasks
             })
         };
         let blocks: serde_json::Map<String, serde_json::Value> = blocks
@@ -2450,12 +2422,7 @@ mod tests {
                            "task_type": "tech_debt", "work_class": "support",
                            "team_id": null, "version": 1,
                            "created_by": "u", "updated_by": "u",
-                           "created_at": "x", "updated_at": "x"}],
-                "adrs": [{"id": "i4", "short_code": "DEMO-A-0004", "title": "A",
-                          "content": "…", "board_id": "b", "column_id": "c",
-                          "decision_maker": "alice", "decision_date": "2026-06-30",
-                          "version": 1, "created_by": "u", "updated_by": "u",
-                          "created_at": "x", "updated_at": "x"}]
+                           "created_at": "x", "updated_at": "x"}]
             }]
         });
         let items: BoardItemsResponse = serde_json::from_value(body).expect("mirror decodes");
@@ -2483,7 +2450,6 @@ mod tests {
         assert!(group.initiatives[0].is_bucket);
         assert_eq!(group.tasks[0].task_type, "tech_debt");
         assert_eq!(group.tasks[0].work_class, "support");
-        assert_eq!(group.adrs[0].decision_date.as_deref(), Some("2026-06-30"));
     }
 
     /// The template + event mirrors decode their wire shapes.
@@ -2688,7 +2654,7 @@ mod tests {
         let column = |name: &str, done: bool, tasks: &[&str]| {
             serde_json::json!({
                 "column": {"id": name, "name": name, "position": 1, "is_done": done},
-                "strategies": [], "initiatives": [], "adrs": [],
+                "strategies": [], "initiatives": [],
                 "tasks": tasks.iter().map(|code| serde_json::json!({
                     "short_code": code, "title": "T", "task_type": "task", "version": 1,
                     "work_class": "planned"
@@ -2740,7 +2706,7 @@ mod tests {
             EntityKind::for_board_level("delivery"),
             Some(EntityKind::Task)
         );
-        assert_eq!(EntityKind::for_board_level("adr"), Some(EntityKind::Adr));
+        assert_eq!(EntityKind::for_board_level("adr"), None);
         assert_eq!(EntityKind::for_board_level("nope"), None);
         assert_eq!(EntityKind::Strategy.api_family(), "strategies");
     }
@@ -2854,8 +2820,8 @@ mod tests {
             Some("2026-10-09T10:00:00+00:00")
         );
         assert_eq!(task.notes_count, Some(3));
-        let old: Adr = serde_json::from_value(
-            serde_json::json!({"short_code": "DEMO-A-0001", "title": "A", "version": 1}),
+        let old: Strategy = serde_json::from_value(
+            serde_json::json!({"short_code": "DEMO-S-0001", "title": "S", "version": 1}),
         )
         .expect("mirror decodes");
         assert_eq!((old.entered_column_at, old.notes_count), (None, None));
@@ -2865,7 +2831,7 @@ mod tests {
             "columns": [{
                 "column": {"id": "c", "name": "Completed", "position": 1, "is_done": true},
                 "item_count": 40,
-                "strategies": [], "initiatives": [], "adrs": [],
+                "strategies": [], "initiatives": [],
                 "tasks": [{"short_code": "DEMO-T-0002", "title": "T", "task_type": "task",
                            "version": 1, "work_class": "planned"}],
             }],

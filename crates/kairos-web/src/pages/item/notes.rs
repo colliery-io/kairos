@@ -10,8 +10,7 @@
 //!   with the live read of `note_appended` (the page takes the notes at
 //!   once: [`takes_notes`]).
 //! - "Promote": `POST /api/{family}/{code}/notes/{id}/promote` with a kind,
-//!   a title and the target: an ADR board for an ADR, an owner for a
-//!   document (KAIROS-A-0094). The form reads them only when it opens
+//!   a title and the owner of the new item (KAIROS-A-0094).
 //!   (KAIROS-T-0618). A CONFLICT shows the message of the server.
 //!
 //! Both writes need the edit rule of the item: a person who may not edit
@@ -29,8 +28,7 @@ use serde::{Deserialize, Serialize};
 use super::api::{self, Family, Note};
 use super::markdown;
 use crate::auth::use_auth;
-use crate::pages::boards;
-use crate::pages::doc_owner::{OwnerFields, OwnerSelect, may_write_docs};
+use crate::pages::doc_owner::{OwnerFields, OwnerSelect};
 use crate::pages::mention::{MentionBox, with_handle};
 
 /// The kinds that a note can become, as `(value, label)`.
@@ -53,9 +51,6 @@ struct Appended {
 #[derive(Serialize)]
 struct PromoteBody {
     kind: String,
-    /// The ADR board, for an ADR only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    board: Option<String>,
     /// The owner, for a document only.
     #[serde(flatten)]
     owner: OwnerFields,
@@ -101,34 +96,13 @@ pub(super) fn promote_title(input: &str) -> Option<String> {
     note_text(input)
 }
 
-/// The body of a promote to `target`: an ADR board for an ADR, an owner for a
-/// document. Pure, host-tested.
+/// The body of a promote to the owner `target`. Pure, host-tested.
 fn promote_body(kind: &str, target: &str, title: Option<String>) -> PromoteBody {
-    let document = kind == "document";
     PromoteBody {
         kind: kind.to_string(),
-        board: (!document).then(|| target.to_string()),
-        owner: if document {
-            OwnerFields::of(target)
-        } else {
-            OwnerFields::default()
-        },
+        owner: OwnerFields::of(target),
         title,
     }
-}
-
-/// The boards that can get a new ADR, as `(slug, name)`: the ADR boards whose
-/// team the person is in, and each one for an organization admin. The team
-/// of the board owns the ADR (KAIROS-A-0094). Pure, host-tested.
-pub(super) fn adr_targets(
-    me: &crate::api::Whoami,
-    list: &[boards::data::Board],
-) -> Vec<(String, String)> {
-    list.iter()
-        .filter(|board| board.board_level == "adr")
-        .filter(|board| may_write_docs(me, board.team_id.as_deref()))
-        .map(|board| (board.slug.clone(), board.name.clone()))
-        .collect()
 }
 
 /// Does the page take the notes of a live read at once? Notes only grow,
@@ -385,26 +359,12 @@ fn PromoteForm(
     let auth = use_auth();
     let toaster = use_toaster();
     let path = StoredValue::new(promote_path(family, &code, &note_id));
-    let whoami = use_context::<LocalResource<Result<crate::api::Whoami, ApiError>>>();
-    let all_boards = LocalResource::new(move || {
-        auth.track_session();
-        boards::data::list_boards(auth)
-    });
     let kind = RwSignal::new(KINDS[0].0.to_string());
-    // An ADR board for an ADR, the owner for a document.
+    // The owner of the new item.
     let target = RwSignal::new(String::new());
     let title = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
-    let targets: Memo<Vec<(String, String)>> = Memo::new(move |_| {
-        let me = whoami
-            .and_then(|resource| resource.get())
-            .and_then(Result::ok);
-        let (Some(me), Some(Ok(list))) = (me, all_boards.get()) else {
-            return Vec::new();
-        };
-        adr_targets(&me, &list)
-    });
     let kinds: Vec<(String, String)> = KINDS
         .iter()
         .map(|(value, label)| (value.to_string(), label.to_string()))
@@ -415,9 +375,7 @@ fn PromoteForm(
         }
         let chosen = target.get_untracked();
         if chosen.is_empty() {
-            error.set(Some(
-                "The new item has no target. Select a board or an owner.".to_string(),
-            ));
+            error.set(Some("The new item has no owner. Select one.".to_string()));
             return;
         }
         busy.set(true);
@@ -453,41 +411,13 @@ fn PromoteForm(
     view! {
         <div class="kairos-note__promote" data-testid="note-promote">
             <Stack gap="xs">
-                <Select
-                    label="Kind"
-                    option_pairs=kinds
-                    value=kind
-                    on_change=Callback::new(move |_| target.set(String::new()))
-                />
+                <Select label="Kind" option_pairs=kinds value=kind/>
                 <TextInput
                     label="Title"
                     placeholder="Empty: the first line of the note"
                     value=title
                 />
-                {move || if kind.with(|kind| kind == "document") {
-                    view! {
-                        <OwnerSelect value=target label="Owner" testid="note-promote-owner"/>
-                    }.into_any()
-                } else { match all_boards.get() {
-                    None => view! { <Text size="sm" dimmed=true>"Kairos reads the boards…"</Text> }.into_any(),
-                    Some(Err(e)) => view! {
-                        <Text size="sm" dimmed=true>{api::error_text(&e)}</Text>
-                    }.into_any(),
-                    Some(Ok(_)) if targets.with(Vec::is_empty) => view! {
-                        <Text size="sm" dimmed=true>
-                            "You are in no team with an ADR board. Ask an organization admin to \
-                             add you to one."
-                        </Text>
-                    }.into_any(),
-                    Some(Ok(_)) => view! {
-                        <Select
-                            label="Target board"
-                            option_pairs=targets
-                            value=target
-                            placeholder="Select the target board"
-                        />
-                    }.into_any(),
-                }}}
+                <OwnerSelect value=target label="Owner" testid="note-promote-owner"/>
                 <Text size="xs" dimmed=true>
                     "The new item gets the text of the note. The note then shows the code of the \
                      new item."
@@ -519,8 +449,6 @@ fn PromoteForm(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{Whoami, WhoamiBoardCapabilities, WhoamiOrganization, WhoamiUser};
-    use crate::pages::boards::data::Board;
 
     fn note(id: &str, promoted_to: Option<&str>) -> Note {
         Note {
@@ -531,45 +459,6 @@ mod tests {
             text: "One.".to_string(),
             promoted_to: promoted_to.map(str::to_string),
         }
-    }
-
-    fn me(role: &str, grants: &[(&str, &str)]) -> Whoami {
-        Whoami {
-            user: WhoamiUser {
-                id: "u-1".into(),
-                email: "robin@kairos.test".into(),
-                display_name: "Robin".into(),
-            },
-            organization: WhoamiOrganization {
-                slug: "acme".into(),
-                role: role.into(),
-            },
-            teams: Vec::new(),
-            capabilities: grants
-                .iter()
-                .map(|(board, grant)| WhoamiBoardCapabilities {
-                    board_slug: board.to_string(),
-                    grants: vec![grant.to_string()],
-                    implied: Vec::new(),
-                })
-                .collect(),
-            implicit: Vec::new(),
-        }
-    }
-
-    fn board(slug: &str, level: &str) -> Board {
-        Board {
-            id: format!("b-{slug}"),
-            name: slug.to_uppercase(),
-            slug: slug.into(),
-            board_level: level.into(),
-            team_id: None,
-            size_warning: None,
-        }
-    }
-
-    fn slugs(targets: Vec<(String, String)>) -> Vec<String> {
-        targets.into_iter().map(|(slug, _)| slug).collect()
     }
 
     #[test]
@@ -616,37 +505,14 @@ mod tests {
         assert_eq!(note_byline("", "Sam", Some("")), " · Sam");
     }
 
-    /// An ADR goes to an ADR board of a team of the person. A grant on a board
-    /// gives no right (KAIROS-A-0094).
     #[test]
-    fn the_boards_for_an_adr_are_those_of_the_teams_of_the_person() {
-        let mut web = board("web-adrs", "adr");
-        web.team_id = Some("web".to_string());
-        let list = vec![board("adrs", "adr"), web, board("web-delivery", "delivery")];
-        let mut robin = me("member", &[("adrs", "*")]);
-        assert!(adr_targets(&robin, &list).is_empty());
-        robin.teams = vec![crate::api::WhoamiTeam {
-            id: "web".into(),
-            slug: "web".into(),
-            name: "Web".into(),
-        }];
-        assert_eq!(slugs(adr_targets(&robin, &list)), ["web-adrs"]);
-        let admin = me("admin", &[]);
-        assert_eq!(slugs(adr_targets(&admin, &list)), ["adrs", "web-adrs"]);
-    }
-
-    #[test]
-    fn a_promote_names_a_board_for_an_adr_and_an_owner_for_a_document() {
+    fn a_promote_names_the_owner_of_the_new_item() {
         let body = |kind: &str, target: &str| {
             serde_json::to_value(promote_body(kind, target, None)).expect("json")
         };
         assert_eq!(
-            body("adr", "web-adrs"),
-            serde_json::json!({"kind": "adr", "board": "web-adrs"})
-        );
-        assert_eq!(
-            body("document", "web"),
-            serde_json::json!({"kind": "document", "team": "web"})
+            body("adr", "web"),
+            serde_json::json!({"kind": "adr", "team": "web"})
         );
         assert_eq!(
             body("document", crate::pages::doc_owner::ORGANIZATION),

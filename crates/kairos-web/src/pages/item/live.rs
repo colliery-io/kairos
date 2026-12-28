@@ -149,6 +149,11 @@ pub(super) fn changed_parts(shown: &ItemDetail, read: &ItemDetail) -> Vec<&'stat
     note(read.repository != shown.repository, "the repository");
     note(read.claim != shown.claim, "the claim");
     note(read.state != shown.state, "the state");
+    note(
+        (&read.decision_maker, &read.decision_date)
+            != (&shown.decision_maker, &shown.decision_date),
+        "the decision",
+    );
     note(read.cancellation != shown.cancellation, "the cancel mark");
     note(read.owner != shown.owner, "the owner");
     note(read.impacts != shown.impacts, "the impacts");

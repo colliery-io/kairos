@@ -63,7 +63,6 @@ pub(crate) const LEVELS: &[(&str, &str)] = &[
     ("strategy", "Strategy boards"),
     ("initiative", "Initiative boards"),
     ("delivery", "Delivery boards"),
-    ("adr", "ADR boards"),
 ];
 
 /// One row of the grid: a board, what applies on it, what is stored, and
@@ -666,7 +665,7 @@ mod tests {
         assert!(COLUMNS.iter().all(|(name, _)| !name.contains('*')));
         assert_eq!(
             LEVELS.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
-            ["strategy", "initiative", "delivery", "adr"]
+            ["strategy", "initiative", "delivery"]
         );
     }
 }

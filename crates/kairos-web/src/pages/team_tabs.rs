@@ -430,7 +430,6 @@ mod tests {
             size_warning: None,
         };
         let boards = vec![
-            board("web-adrs", "adr", Some("web")),
             board("orphan", "strategy", None),
             board("initiatives", "initiative", Some("initiatives-team")),
         ];

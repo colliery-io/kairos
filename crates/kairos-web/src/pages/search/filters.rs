@@ -60,10 +60,15 @@ impl FilterGroup {
         let texts = |texts: &[&String]| texts.iter().filter(|text| !text.is_empty()).count();
         match self {
             FilterGroup::Type => {
-                [&state.entity_type, &state.task_type, &state.work_class]
-                    .iter()
-                    .filter(|words| !words.is_empty())
-                    .count()
+                [
+                    &state.entity_type,
+                    &state.task_type,
+                    &state.work_class,
+                    &state.state,
+                ]
+                .iter()
+                .filter(|words| !words.is_empty())
+                .count()
                     + usize::from(state.is_bucket.is_some())
             }
             FilterGroup::Place => {

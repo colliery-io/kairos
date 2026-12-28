@@ -1,7 +1,7 @@
 //! A picker that reads its list when its control opens (KAIROS-T-0618).
 //!
 //! The item page had four pickers that read a full list on each mount:
-//! the repository and the board move of a task, the owner board and the
+//! the repository and the board move of a task, the owner and the
 //! impacts of a document. Each read every page of the repositories or the
 //! boards, also for a person who could not use the picker. Now a closed
 //! picker reads nothing, and a button opens it.

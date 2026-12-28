@@ -450,7 +450,7 @@ async fn a_retired_code_finds_its_item_and_names_the_current_code() {
         .call_ok(
             "create_item",
             json!({
-                "item_type": "document", "board": "skadi",
+                "item_type": "document", "team": "skadi",
                 "title": "Download notes", "parent": "COLLIERY-T-2430",
             }),
         )

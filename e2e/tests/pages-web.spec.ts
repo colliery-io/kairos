@@ -85,7 +85,7 @@ test('pages in the web app: the switches and the links', async ({ page }) => {
     // KAIROS-T-0792: a create takes no content; the text is an update.
     const created = await page.request.post('/api/documents', {
       headers: { authorization: `Bearer ${token}` },
-      data: { board: 'platform-delivery', title: `E2E site doc ${Date.now()}` },
+      data: { team: 'platform', title: `E2E site doc ${Date.now()}` },
     });
     expect(created.ok(), await created.text()).toBeTruthy();
     const made = await created.json();

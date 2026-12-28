@@ -1,16 +1,17 @@
 //! COLLIERY-T-3108 — a member of a team writes ADRs on the ADR board of the
 //! team with no grant, against the booted production router.
 //!
-//! - The team rule gives a member of the team `manage_adrs` on the ADR
-//!   board of the team: `POST /api/adrs` and `PATCH /api/adrs/{code}` work
+//! - A member of the team writes the ADRs of the team (KAIROS-A-0094): `POST /api/adrs` and `PATCH /api/adrs/{code}` work
 //!   with no grant, and so does the MCP tool `create_item`.
-//! - A member of a different team does not get `manage_adrs` there (403).
-//! - The ADR board of the organization has no team: `manage_adrs` there
-//!   still needs a grant (403 with no grant, 201 with one).
-//! - The MCP tools `whoami` and `my_boards` show the capability.
+//! - A member of a different team does not (403), with each grant on the board
+//!   too.
+//! - The ADR board of the organization has no team: only an organization
+//!   admin writes there. No capability of a board gives the right.
+//! - The MCP tool `whoami` says so, and `my_boards` shows the capabilities of
+//!   the team on the board.
 //!
 //! The rule is computed when the server reads it
-//! (`kairos_db::abac::check_capability`). Nothing is stored. The db-layer
+//! (`kairos_db::abac::may_write_docs`). Nothing is stored. The db-layer
 //! half is `kairos-db/tests/team_adr_boards.rs`.
 //!
 //! Runs against the LIVE compose stack (`angreal services up`). The test
@@ -45,7 +46,7 @@ const TENANT: [(&str, &str); 1] = [("x-tenant", "acme")];
 /// The tenant resolves from the host, as for each MCP request.
 const HOST_HEADER: &str = "acme.kairos.test";
 
-const ADR_BOARD_TEAM_CAPS: &str = "manage_tasks, manage_documents, transition_items, manage_adrs";
+const ADR_BOARD_TEAM_CAPS: &str = "manage_tasks, transition_items";
 
 /// One in-process request against `/mcp`: the status, the headers and the
 /// body.
@@ -286,7 +287,7 @@ async fn team_members_write_adrs_on_the_adr_board_of_their_team_against_live_sta
     assert_eq!(body["short_code"], "SKADI-A-0001", "{body}");
 
     // ...and edits an ADR that a different user created: the edit rule
-    // passes on `manage_adrs`, not on "created it".
+    // passes on the membership of the team, not on "created it".
     let (status, body) = as_user(
         &svc,
         Method::POST,
@@ -306,7 +307,7 @@ async fn team_members_write_adrs_on_the_adr_board_of_their_team_against_live_sta
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    // --- AC2: a member of a different team does not get `manage_adrs`.
+    // --- AC2: a member of a different team does not write them.
     let (status, body) = as_user(
         &bob,
         Method::POST,
@@ -316,7 +317,7 @@ async fn team_members_write_adrs_on_the_adr_board_of_their_team_against_live_sta
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(error_code(&body), "FORBIDDEN");
-    assert!(body.to_string().contains("manage_adrs"), "{body}");
+    assert_eq!(body["error"]["details"]["owner"], "skadi", "{body}");
     let (status, body) = as_user(
         &bob,
         Method::PATCH,
@@ -326,17 +327,8 @@ async fn team_members_write_adrs_on_the_adr_board_of_their_team_against_live_sta
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 
-    // --- AC3: the ADR board of the organization has no team. A member
-    // --- needs a grant there.
-    let (status, body) = as_user(
-        &alice,
-        Method::POST,
-        "/api/adrs",
-        Some(json!({ "board_id": "adrs", "title": "Org decision" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert!(body.to_string().contains("manage_adrs"), "{body}");
+    // --- AC3: the ADR board of the organization has no team. Only an admin
+    // --- writes there, and a grant on the board does not change that.
     let (status, body) = as_user(&svc, Method::GET, "/api/boards/adrs", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body["team_id"].is_null(), "{body}");
@@ -345,18 +337,17 @@ async fn team_members_write_adrs_on_the_adr_board_of_their_team_against_live_sta
         &svc,
         Method::POST,
         &format!("/api/boards/{org_board}/members"),
-        Some(json!({ "user_id": alice_id, "capabilities": ["manage_adrs"] })),
+        Some(json!({ "user_id": alice_id, "capabilities": ["*"] })),
     )
     .await;
     assert!(status.is_success(), "{status}: {body}");
-    let (status, body) = as_user(
-        &alice,
-        Method::POST,
-        "/api/adrs",
-        Some(json!({ "board_id": "adrs", "title": "Org decision" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "with a grant: {body}");
+    let create = || Some(json!({ "board_id": "adrs", "title": "Org decision" }));
+    let (status, body) = as_user(&alice, Method::POST, "/api/adrs", create()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["details"]["owner"], "organization", "{body}");
+    let (status, body) = as_user(&svc, Method::POST, "/api/adrs", create()).await;
+    assert_eq!(status, StatusCode::CREATED, "an admin: {body}");
+    assert!(body["team_id"].is_null(), "{body}");
 
     // --- MCP: create_item writes an ADR on the board of the team.
     let session = connect(&router, &alice).await;
@@ -371,7 +362,7 @@ async fn team_members_write_adrs_on_the_adr_board_of_their_team_against_live_sta
     assert!(!is_error, "{text}");
     assert!(text.contains("SKADI-A-"), "{text}");
 
-    // --- AC4: whoami and my_boards show the capability.
+    // --- AC4: whoami says the right, and my_boards the capabilities.
     let (is_error, text) = call(&router, &alice, session.as_deref(), "whoami", json!({})).await;
     assert!(!is_error, "{text}");
     assert!(
@@ -381,10 +372,12 @@ async fn team_members_write_adrs_on_the_adr_board_of_their_team_against_live_sta
         "{text}"
     );
     assert!(
+        text.contains("You can write the documents and the ADRs of your teams."),
+        "{text}"
+    );
+    assert!(
         text.contains("- skadi-delivery (")
-            && text.contains(
-                "manage_tasks, manage_documents, transition_items (team skadi, no grant)"
-            ),
+            && text.contains("manage_tasks, transition_items (team skadi, no grant)"),
         "the delivery board of the team gives the delivery set: {text}"
     );
     let (is_error, text) = call(&router, &alice, session.as_deref(), "my_boards", json!({})).await;

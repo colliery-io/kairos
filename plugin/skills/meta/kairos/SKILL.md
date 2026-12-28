@@ -37,12 +37,14 @@ The team decides the board of a task, and the board decides its team (COLLIERY-A
 
 Your queue is the board of your team, filtered by the repository of the checkout. Call `board_items` with `board=<team_board>` and `repository=<slug>` (SessionStart context, from `/kairos:bootstrap`). `board_items` gives 200 items at most in one result. When the result is a part of the board, its first lines say so and give the `offset` of the next part. Call `board_items` again with that `offset` until you have each part. Then make the decision. The work of other teams in this repository is not in your queue. Find it with `search` (`filter.repository`). `get_repository <slug>` gives the owner of a repository, the "how to work here" description and the in-flight PRs.
 
-## Documents: the board is the owner, the repository is what the document is about
+## Documents: a team is the owner, the repository is what the document is about
 
-Each document has an owner board, and `create_item` for a document needs `board`: a call with no `board` is refused, and `parent` does not give one. The owner board gives the right to edit the document (`manage_documents` on that board, which each member of the team of a delivery board has), and the code of the document gets the prefix of that board. The document is not a card of the board.
+A document belongs to a team or to the organization. It has no board. `create_item` for a document names the owner: `team: <the slug of the team>`, or `organization: true`. A call with no owner, with two owners, or with `board` is refused, and `parent` gives no owner. `whoami` lists your teams.
 
-- **A document of a repository or a product as a whole** (its vision, its architecture overview): `create_item {item_type: document, board: <team_board>, template: "Product Vision", title: ...}`.
-- **A document of one work item** (a PRD of an initiative, the findings of a research task): `create_item {item_type: document, board: <team_board>, parent: <short code>, ...}`. `parent` writes the `supports` edge. Use the board of your team, or the board of the item.
+Each member of the owner team can write the document. Only an organization admin writes a document of the organization. The code of the document gets the prefix of the team. An ADR goes on an ADR board, and the team of that board owns it.
+
+- **A document of a repository or a product as a whole** (its vision, its architecture overview): `create_item {item_type: document, team: <your team>, template: "Product Vision", title: ...}`.
+- **A document of one work item** (a PRD of an initiative, the findings of a research task): `create_item {item_type: document, team: <your team>, parent: <short code>, ...}`. `parent` writes the `supports` edge. The owner is the team that writes the document, also when the item is on a different board.
 
 Then say what the document is about: `link_items {source: <document>, target: <repository slug>, relationship: impacts}`. The link goes from a document or an ADR to a repository. It gives no right, and you need no right on the repository. A task does not impact a repository: `set_repository` links a task.
 
@@ -52,7 +54,7 @@ In a checkout, read the documents and the ADRs of the repository before you plan
 
 An initiative gets its teams from its tasks: the team of the board of each task below it. A strategy gets the teams of its initiatives. `get_item` shows them (`- teams:`), and `board_items` tags each card (`[teams: a, b]`) and filters with `team` or `no_team: true`. When you plan an initiative before it has tasks, and you know the team, call `set_team {short_code, team}`. `clear_team` removes a team set by hand; a team from tasks stays. A team gives no right on the item.
 
-`move_item` gives a document to a different owner board. You need `manage_documents` on the board that owns the document now and on the new board.
+`move_item` gives a document to a different owner: `to_team`, or `to_organization: true`. You must be a member of the owner team now and of the new one, or an organization admin.
 
 **A request to a different team** — the recipe lives with the `implement` skill (model-invoked, so agents can reach it without this router): [workflow/implement/CROSS-TEAM-FILING.md](../../workflow/implement/CROSS-TEAM-FILING.md). In one line: `create_item {board: the delivery board of that team, parent: your initiative}` → `link_items blocks` back to your item → report the short code. The request goes to the entry column of that board, in the support lane.
 

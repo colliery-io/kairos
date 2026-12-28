@@ -145,6 +145,7 @@ mod tests {
     const KINDS: &[(&str, &[&str], &str, &[&str])] = &[
         ("team", &[], "team", &["slug", "UUID"]),
         ("from_team", &[], "team", &["slug", "UUID"]),
+        ("to_team", &[], "team", &["slug", "UUID"]),
         ("board", &[], "board", &["slug", "UUID"]),
         ("to_board", &[], "board", &["slug", "UUID"]),
         ("repository", &[], "repository", &["slug", "UUID"]),

@@ -185,6 +185,7 @@ pub(crate) fn list_for(conn: &mut PgConnection, user: Uuid) -> Result<Vec<Watche
                 .created_at
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             board: w.board,
+            owner: w.owner,
             column: w.column,
             claim: w.claim,
             updated_at: w

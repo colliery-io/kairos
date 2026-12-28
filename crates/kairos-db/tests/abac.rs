@@ -274,7 +274,7 @@ fn abac_capability_lifecycle() {
         initiative_board,
         manager,
         "manage_tasks",
-        rules::MANAGE_DOCUMENTS,
+        rules::MANAGE_INITIATIVES,
         false,
     );
     assert_check(
@@ -314,8 +314,6 @@ fn abac_capability_lifecycle() {
         rules::MANAGE_STRATEGIES,
         rules::MANAGE_INITIATIVES,
         rules::MANAGE_TASKS,
-        rules::MANAGE_DOCUMENTS,
-        rules::MANAGE_ADRS,
     ] {
         assert_check(
             &mut conn,
@@ -452,7 +450,7 @@ fn abac_capability_lifecycle() {
         "an unknown org slug grants nothing"
     );
 
-    // ---- a document authorizes against its owner board (COLLIERY-T-3109) -------
+    // ---- a document authorizes against its owner (KAIROS-A-0094) ---------------
     let discovery = first_column(&mut conn, initiative_board);
     let initiative_id: Uuid = diesel::insert_into(schema::initiatives::table)
         .values(NewInitiative {
@@ -477,7 +475,7 @@ fn abac_capability_lifecycle() {
             title: "PRD".into(),
             content: "".into(),
             template_id: None,
-            board_id: initiative_board,
+            team_id: None,
             created_by: org_admin,
             updated_by: org_admin,
         })
@@ -485,11 +483,10 @@ fn abac_capability_lifecycle() {
         .get_result(&mut conn)
         .expect("inserting document");
 
-    // With no edge, the document resolves to its owner board.
+    // A document of the organization has no board, and no grant writes it.
     assert_eq!(
         abac::resolve_authorization_board(&mut conn, document_id).expect("resolve"),
-        Some(initiative_board),
-        "a document with no supports edge resolves to its owner board"
+        None
     );
 
     // S-0004 edge semantics: target supports source (document supports
@@ -502,39 +499,28 @@ fn abac_capability_lifecycle() {
         })
         .execute(&mut conn)
         .expect("inserting supports edge");
-    assert_eq!(
-        abac::resolve_authorization_board(&mut conn, document_id).expect("resolve"),
-        Some(initiative_board),
-        "a supports edge does not change the owner board of a document"
-    );
-    // End-to-end per A-0006: editing the document requires manage_documents
-    // on its owner board — helper's manage_* covers it, manager's
-    // manage_tasks does not.
-    let doc_board = abac::resolve_authorization_board(&mut conn, document_id)
-        .expect("resolve")
-        .expect("document has a board");
-    assert!(
-        abac::authorize(
-            &mut conn,
-            "acme",
-            doc_board,
-            helper,
-            rules::MANAGE_DOCUMENTS
+    // The edge gives no right, and no board grant does: neither helper's
+    // manage_* on the board of the parent, nor manager's manage_tasks.
+    let edits = |conn: &mut PgConnection, user, admin| {
+        let (facts, item) = abac::edit_facts(
+            conn,
+            user,
+            admin,
+            ItemType::Document,
+            document_id,
+            rules::EditUse::Edit,
         )
-        .expect("authorize"),
-        "helper's manage_* on the parent board authorizes editing the document"
-    );
-    assert!(
-        !abac::authorize(
-            &mut conn,
-            "acme",
-            doc_board,
-            manager,
-            rules::MANAGE_DOCUMENTS
-        )
-        .expect("authorize"),
-        "manager's manage_tasks does not authorize editing the document"
-    );
+        .expect("edit facts");
+        assert_eq!(
+            item.expect("the document").authority,
+            rules::Authority::Organization
+        );
+        rules::may_edit_item(facts)
+    };
+    assert!(!edits(&mut conn, helper, false));
+    assert!(!edits(&mut conn, manager, false));
+    assert!(edits(&mut conn, helper, true), "an organization admin");
+    assert!(edits(&mut conn, org_admin, false), "the creator");
 
     // Board items resolve to their own board.
     assert_eq!(
@@ -566,6 +552,7 @@ fn abac_capability_lifecycle() {
             short_code: "A-0001".into(),
             title: "Off board".into(),
             content: "".into(),
+            team_id: None,
             board_id: None,
             column_id: None,
             decision_maker: None,
@@ -585,8 +572,8 @@ fn abac_capability_lifecycle() {
         None
     );
 
-    // KAIROS-T-0625: the one query of the edit rule gives what the probes
-    // of each table gave, for each type, and nothing for an id of a
+    // KAIROS-T-0625, KAIROS-T-0893: the one query of the edit rule gives the
+    // creator and the authority for each type, and nothing for an id of a
     // different type or an unknown id.
     for (item_type, id) in [
         (ItemType::Document, document_id),
@@ -597,18 +584,23 @@ fn abac_capability_lifecycle() {
         let creator = item_created_by(&mut conn, id).expect("created_by");
         let board = abac::resolve_authorization_board(&mut conn, id).expect("resolve");
         assert_eq!(
-            abac::creator_and_board(&mut conn, item_type, id).expect("creator and board"),
-            creator.map(|creator| (creator, board)),
-            "{item_type:?}: one query gives the creator and the board"
+            abac::creator_and_authority(&mut conn, item_type, id).expect("the authority"),
+            creator.map(|created_by| abac::ItemAuthority {
+                created_by,
+                authority: board.map_or(rules::Authority::Organization, rules::Authority::Board),
+                scope_board: board,
+            }),
+            "{item_type:?}: one query gives the creator and the authority"
         );
     }
     assert_eq!(
-        abac::creator_and_board(&mut conn, ItemType::Task, document_id).expect("wrong type"),
+        abac::creator_and_authority(&mut conn, ItemType::Task, document_id).expect("wrong type"),
         None,
         "an id of a different type is not found"
     );
     assert_eq!(
-        abac::creator_and_board(&mut conn, ItemType::Document, Uuid::new_v4()).expect("unknown"),
+        abac::creator_and_authority(&mut conn, ItemType::Document, Uuid::new_v4())
+            .expect("unknown"),
         None
     );
 
@@ -781,7 +773,7 @@ fn team_membership_implies_delivery_capabilities() {
         rules::ADMINISTER_MEMBERS,
         rules::MANAGE_STRATEGIES,
         rules::MANAGE_INITIATIVES,
-        rules::MANAGE_ADRS,
+        rules::WRITE_DOCS,
     ] {
         assert!(
             !check(&mut conn, team_board, member, withheld),
@@ -982,7 +974,7 @@ fn archived_items_resolve_the_same_capabilities_as_live_ones() {
         after, 2,
         "one edit: the row of the item, and the capability"
     );
-    assert_eq!(board, Some(team_board));
+    assert_eq!(board.and_then(|item| item.scope_board), Some(team_board));
     assert!(facts.created_item && facts.holds_manage && !facts.is_org_admin);
     // A refusal reads the claim too: one query more.
     let ((facts, _), refused) = count_queries(&mut conn, |conn| {
@@ -1252,8 +1244,7 @@ fn board_membership_gives_edit_and_move_on_strategy_and_initiative_boards() {
         rules::ADMINISTER_MEMBERS,
         rules::MANAGE_STRATEGIES,
         rules::MANAGE_TASKS,
-        rules::MANAGE_DOCUMENTS,
-        rules::MANAGE_ADRS,
+        rules::WRITE_DOCS,
         rules::PAGES,
     ] {
         assert!(
@@ -1284,7 +1275,7 @@ fn board_membership_gives_edit_and_move_on_strategy_and_initiative_boards() {
         EditUse::Edit,
     )
     .expect("edit facts");
-    assert_eq!(board, Some(initiatives));
+    assert_eq!(board.and_then(|item| item.scope_board), Some(initiatives));
     assert!(rules::may_edit_item(edit));
     let (archive, _) = abac::edit_facts(
         &mut conn,
@@ -1379,7 +1370,7 @@ fn board_membership_gives_edit_and_move_on_strategy_and_initiative_boards() {
     // there, and the member grant is not either.
     for (board, manage) in [
         (delivery, rules::MANAGE_TASKS),
-        (adr_board, rules::MANAGE_ADRS),
+        (adr_board, rules::WRITE_DOCS),
     ] {
         for grant in [rules::CONFIGURE_BOARDS, rules::MEMBER] {
             abac::grant_capability(&mut conn, board, member, grant, author)

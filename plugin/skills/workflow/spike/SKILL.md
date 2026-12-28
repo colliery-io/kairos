@@ -43,7 +43,7 @@ Do not continue after the date with no checkpoint note.
 ## End
 
 1. **Write the answer.** `append_note` the last note: the answer in one paragraph, and how sure you are. For no answer, write "No answer" and the reason. Fill in "Output" in the spike with a link to each output.
-2. **Write the findings, when they are necessary.** A spike that blocks an initiative needs a `research_findings` document, because an `informs` edge to an initiative comes only from a document or an ADR. Large research needs one too. `create_item` with `item_type: document`, `template: research_findings`, `board`: the board of the team, and `parent`: the spike. Then `update_item` (send version 1).
+2. **Write the findings, when they are necessary.** A spike that blocks an initiative needs a `research_findings` document, because an `informs` edge to an initiative comes only from a document or an ADR. Large research needs one too. `create_item` with `item_type: document`, `template: research_findings`, `team`: your team, and `parent`: the spike. Then `update_item` (send version 1).
 3. **Complete the spike.** `transition_item` to Completed, with an answer or with none. The server tells the claimant of each item that waited that the blocker is cleared. It does not say what the answer is.
 4. **Correct the links.**
    - With an answer, "yes" or "no": `link_items` with `informs` to each item that waited. From the spike to a task. From the findings document to an initiative, a strategy or a task.
@@ -58,7 +58,7 @@ Large research is an initiative. It has many questions, and each question is a s
 
 1. `create_item` with `item_type: initiative`, then fill in the template with `update_item` (send version 1). Delete each section that does not apply.
 2. `set_metadata` with `initiative_kind: research` and `timebox_end`.
-3. Write the brief: `create_item` with `item_type: document`, `template: research_brief`, and `parent`: the initiative. The team that asks and the team that answers agree on it before Ready.
+3. Write the brief: `create_item` with `item_type: document`, `template: research_brief`, `team`: your team, and `parent`: the initiative. The team that asks and the team that answers agree on it before Ready.
 4. `link_items` with `blocks` from the research initiative to each initiative that waits.
 5. In Decompose, create one spike for each question, with the research initiative as parent. The spikes start when the research initiative is in Active. Link the spikes with `blocks` when one must wait for a different one, and give no edge to spikes that can go in parallel.
 6. Each spike goes through "Start" to "End". At the end of the initiative, write one `research_findings` document with the initiative as parent, and do steps 4 and 5 of "End" for the items that the initiative blocked.

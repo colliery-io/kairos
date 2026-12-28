@@ -160,15 +160,6 @@ fn create_task(
     .short_code
 }
 
-fn board_of_level(conn: &mut PgConnection, level: &str) -> (Uuid, String) {
-    boards_table::table
-        .filter(boards_table::board_level.eq(level))
-        .filter(boards_table::deleted_at.is_null())
-        .select((boards_table::id, boards_table::slug))
-        .first(conn)
-        .unwrap_or_else(|e| panic!("a board of level {level}: {e}"))
-}
-
 #[tokio::test]
 async fn a_move_can_rename_the_item_and_the_links_change_one_time() {
     let mut admin_conn = recreate_scratch_db(SCRATCH_DB);
@@ -438,14 +429,15 @@ async fn a_move_can_rename_the_item_and_the_links_change_one_time() {
     assert_eq!(body["error"]["details"]["field"], "renames", "{body}");
 
     // =======================================================================
-    // A document: a rename on a move to a different owner board
+    // A document: a rename on a change of owner
     // =======================================================================
-    let (initiative_board, _) = board_of_level(&mut conn, "initiative");
-    let (_, strategy_slug) = board_of_level(&mut conn, "strategy");
+    // A team with no board gives the prefix of the tenant, as the
+    // organization does.
+    common::docs_team(&mut conn, "writers", &[]);
     let document = items::create_document(
         &mut conn,
         CreateDocument {
-            board_id: initiative_board,
+            team_id: None,
             title: "The design",
             content: Some("A note."),
             template_id: None,
@@ -466,7 +458,7 @@ async fn a_move_can_rename_the_item_and_the_links_change_one_time() {
         &format!("See {}.", document.short_code),
     );
 
-    // No board: refused, and nothing changes.
+    // No owner: refused, and nothing changes.
     let (text, is_error) = mcp
         .call(
             "move_item",
@@ -474,14 +466,14 @@ async fn a_move_can_rename_the_item_and_the_links_change_one_time() {
         )
         .await;
     assert!(is_error, "{text}");
-    assert!(text.contains("to_board"), "{text}");
+    assert!(text.contains("to_team"), "{text}");
 
-    // A board with the prefix that the code has: RENAME_NOT_NEEDED, and the
-    // owner board does not change either.
+    // An owner with the prefix that the code has: RENAME_NOT_NEEDED, and the
+    // owner does not change either.
     let (text, is_error) = mcp
         .call(
             "move_item",
-            json!({"short_code": document.short_code, "to_board": strategy_slug, "rename": true}),
+            json!({"short_code": document.short_code, "to_team": "writers", "rename": true}),
         )
         .await;
     assert!(is_error, "{text}");
@@ -493,7 +485,7 @@ async fn a_move_can_rename_the_item_and_the_links_change_one_time() {
         .call_ok("get_item", json!({"short_code": document.short_code}))
         .await;
     assert!(
-        !text.contains(&strategy_slug),
+        text.contains("- owner: the organization"),
         "the move was undone too:\n{text}"
     );
 
@@ -502,7 +494,7 @@ async fn a_move_can_rename_the_item_and_the_links_change_one_time() {
             "move_item",
             json!({
                 "short_code": document.short_code,
-                "to_board": "colliery-io-delivery",
+                "to_team": "colliery-io",
                 "rename": true,
             }),
         )

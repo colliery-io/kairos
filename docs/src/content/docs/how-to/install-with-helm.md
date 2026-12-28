@@ -712,6 +712,45 @@ These changes of 0.20.0 show after the upgrade. They apply to Compose too.
 - The list of the indexes shows each ref of a commit with its kind. That is
   `kairos repos indexes`, the GUI and the API field `refs`.
 
+### From 0.26.0 to the next release
+
+A team or the organization owns each document and each ADR (KAIROS-A-0094).
+These changes show after the upgrade. They apply to Compose too.
+
+- Upgrade the server, the CLI and the plugin together. The old names have no
+  shim. An old CLI or an old plugin sends `board` for a document, and the
+  server refuses it. The refusal says what to send.
+- These things go: the board of a document (`board_id`), the route
+  `PATCH /api/documents/{short_code}/board`, and the capabilities
+  `manage_documents` and `manage_adrs` on a board. The owner takes their place:
+  `team` or `organization: true`, and the route
+  `PATCH /api/documents/{short_code}/owner`.
+- A person who wrote documents or ADRs only through a grant on a board cannot
+  write them now. Add the person to the owner team. Only an organization admin
+  writes the documents and the ADRs of the organization.
+- 5 tenant migrations run:
+  - `doc_owner_team` gives each document and each ADR the team of its board. A
+    document of a strategy board and an ADR with no team get the organization.
+    Each code stays. `doc_owner_team_validate` validates the foreign keys.
+  - `write_docs_capability` gives `write_docs` to each agent key that had one of
+    the two capabilities. It deletes the grants of the two on the boards.
+  - `documents_have_no_board` removes the column `documents.board_id`.
+  - `dictionary_of_the_organization` changes one line of the template
+    `dictionary`. A public migration does the same for new tenants.
+- `write_docs_capability` writes a NOTICE for each deleted grant, with the
+  board, the id of the user and the capability. Keep the output of the
+  migration run: it is the list of the people to add to a team.
+- A NOTICE with `ONLY GRANT` names a person who has no other grant on a strategy
+  or initiative board. That person cannot own an item of the board now. Grant
+  `member` on the board to a person who must own its items.
+- Locks: `doc_owner_team` writes each row of `documents` and `adrs` one time and
+  builds an index on each. Writes to the two tables wait until it ends.
+  `documents_have_no_board` locks `documents` for a short time.
+- Scans: `doc_owner_team_validate` reads `documents` and `adrs`. Writes continue
+  during the scan.
+- A dictionary of the organization stays. A dictionary that a team owns cannot
+  come back from the archive.
+
 ## Trying it out without a database
 
 `helm install` with nothing but the two OIDC values works, because the chart

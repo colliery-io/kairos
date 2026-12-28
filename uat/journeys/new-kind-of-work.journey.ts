@@ -38,6 +38,7 @@ journey(
     let templateId = '';
     let request = '';
     let requestBoard = '';
+    let requestTeam = '';
     let writeUp = '';
 
     await step(alice, 'defines the field every support request will need', async () => {
@@ -125,6 +126,7 @@ journey(
       const team = (me.teams ?? [])[0]?.slug as string;
       expect(team, 'bob is on a team').toBeTruthy();
       requestBoard = `${team}-delivery`;
+      requestTeam = team;
       const created = await mcp.call('create_item', {
         item_type: 'task',
         board: requestBoard,
@@ -150,8 +152,8 @@ journey(
       const mcp = await bob.mcp();
       const created = await mcp.call('create_item', {
         item_type: 'document',
-        // COLLIERY-T-3109: each document names its owner board.
-        board: requestBoard,
+        // KAIROS-A-0094: each document names its owner.
+        team: requestTeam,
         parent: request,
         template: templateSlug,
         title: named('intake: invoices stopped arriving'),

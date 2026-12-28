@@ -228,8 +228,8 @@ pub struct DocumentCard {
     /// Tenant-scoped short code (`{PREFIX}-D-{NNNN}`).
     pub short_code: String,
     pub title: String,
-    /// The owner board (UUID).
-    pub board_id: String,
+    /// The owner team (UUID). Null: the organization (KAIROS-A-0094).
+    pub team_id: Option<String>,
     /// The repositories that the document impacts (COLLIERY-T-0269).
     #[serde(default)]
     pub impacts: Vec<Impact>,
@@ -264,6 +264,8 @@ pub struct AdrCard {
     /// has no notes (KAIROS-T-0630): the read of the item gives them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// The owner team (UUID). Null: the organization (KAIROS-A-0094).
+    pub team_id: Option<String>,
     /// ADR board (UUID), if placed on one.
     pub board_id: Option<String>,
     /// Current column (UUID), if placed on a board.

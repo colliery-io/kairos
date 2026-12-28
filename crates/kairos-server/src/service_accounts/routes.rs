@@ -351,8 +351,14 @@ pub(super) fn resolve_scope(
     };
     if let Some(names) = &request.capabilities {
         scope.capabilities = parse_capabilities(names).map_err(|name| {
+            // KAIROS-A-0094: `write_docs` took the place of two names.
+            let new_name = if kairos_core::abac::REMOVED_DOC_CAPABILITIES.contains(&name.as_str()) {
+                " Send \"write_docs\" for the documents and the ADRs."
+            } else {
+                ""
+            };
             ApiError::validation(format!(
-                "The scope names the capability {name:?}. A scope can name these \
+                "The scope names the capability {name:?}.{new_name} A scope can name these \
                  capabilities: {}.",
                 scope_capabilities().join(", ")
             ))

@@ -34,6 +34,10 @@ const UP: &str =
     include_str!("../migrations/tenant/2026-10-04-000000_document_board_required/up.sql");
 const DOWN: &str =
     include_str!("../migrations/tenant/2026-10-04-000000_document_board_required/down.sql");
+/// The column went with KAIROS-T-0893: a new tenant has it no more. Its down
+/// migration gives it back, as it was after the migration under test.
+const COLUMN_BACK: &str =
+    include_str!("../migrations/tenant/2026-12-28-000400_documents_have_no_board/down.sql");
 /// The version of the migration in `__diesel_schema_migrations`.
 const VERSION: &str = "20261004000000";
 
@@ -75,6 +79,8 @@ fn tenant(scratch_db: &str) -> (PgConnection, PgConnection) {
     run_public_migrations(&mut conn).expect("running public migrations");
     provision_tenant(&mut conn, "acme", "Acme Inc").expect("provisioning acme");
     pin(&mut conn);
+    conn.batch_execute(COLUMN_BACK)
+        .expect("the column documents.board_id");
     (admin_conn, conn)
 }
 
@@ -162,7 +168,7 @@ fn the_migration_refuses_while_a_document_has_no_board() {
     let _scratch_guard = crate::scratch::ScratchGuard::new(&SCRATCH_DB);
     let board = board_of_level(&mut conn, BoardLevel::Initiative);
 
-    // A new tenant has the migration, and the column is NOT NULL.
+    // After the migration, the column is NOT NULL.
     assert!(board_is_required(&mut conn));
 
     make_the_old_state(&mut conn);

@@ -734,15 +734,13 @@ async fn team_pages_endpoints_against_live_stack() {
         )
         .expect("fixture task")
     };
-    // COLLIERY-T-3109: a document has an owner board. This test is about
-    // what the document supports, so each one has the board of the
-    // organization.
+    // This test is about what the document supports, so the organization owns
+    // each one.
     let mk_doc = |conn: &mut PgConnection, title: &str, parent: Uuid| {
-        let board = initiative_board(conn);
         let doc = items::create_document(
             conn,
             items::CreateDocument {
-                board_id: board,
+                team_id: None,
                 title,
                 content: Some(""),
                 template_id: None,
@@ -788,13 +786,13 @@ async fn team_pages_endpoints_against_live_stack() {
     .expect("org-level initiative");
 
     let doc_c = mk_doc(&mut conn, "Doc C (another team's board)", t3.id);
-    // KAIROS-T-0393: a board of the team owns these documents. Most
+    // KAIROS-T-0393: the team owns these documents. Most
     // documents support an initiative on the shared board, or nothing.
     let mk_owned = |conn: &mut PgConnection, title: &str| {
         items::create_document(
             conn,
             items::CreateDocument {
-                board_id: platform_board,
+                team_id: Some(platform_uuid),
                 title,
                 content: Some(""),
                 template_id: None,

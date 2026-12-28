@@ -1185,6 +1185,13 @@ pub fn any_word_query(title: &str) -> Option<String> {
 /// sound like a finding while meaning almost nothing. Checking only what the
 /// claims actually rest on is the version that can be described honestly.
 ///
+/// A team owns a document or an ADR, and a document has no board
+/// (KAIROS-A-0094). So `same_board` is also true for the same owner TEAM of
+/// two documents, of two ADRs, and of a document with an ADR. That is
+/// intended: the team is for them what the board is for a task. Two items of
+/// the organization get no such prior: the organization is not a small group.
+/// A task has no owner team here, so for a task only its board counts.
+///
 /// This is also why KAIROS-A-0021 defers Apache AGE: nothing here needs a graph
 /// engine.
 pub fn graph_facts(
@@ -1210,9 +1217,12 @@ pub fn graph_facts(
     }
     let rows = sql_query(
         "WITH me AS ( \
-            SELECT t.repository_id, d.board_id \
+            SELECT t.repository_id, d.board_id, \
+                   COALESCE(doc.team_id, adr.team_id) AS owner_team \
               FROM entity_directory d \
               LEFT JOIN tasks t ON t.id = d.id \
+              LEFT JOIN documents doc ON doc.id = d.id \
+              LEFT JOIN adrs adr ON adr.id = d.id \
              WHERE d.id = $1 \
          ), \
          my_parents AS ( \
@@ -1234,9 +1244,13 @@ pub fn graph_facts(
                          AND t.repository_id = (SELECT repository_id FROM me), false) \
                     AS same_repository, \
                 COALESCE(d.board_id IS NOT NULL \
-                         AND d.board_id = (SELECT board_id FROM me), false) AS same_board \
+                         AND d.board_id = (SELECT board_id FROM me), false) \
+                    OR COALESCE(COALESCE(doc.team_id, adr.team_id) \
+                                = (SELECT owner_team FROM me), false) AS same_board \
            FROM entity_directory d \
            LEFT JOIN tasks t ON t.id = d.id \
+           LEFT JOIN documents doc ON doc.id = d.id \
+           LEFT JOIN adrs adr ON adr.id = d.id \
           WHERE d.id = ANY($2)",
     )
     .bind::<SqlUuid, _>(item_id)
@@ -1268,7 +1282,8 @@ pub struct GraphFacts {
     pub shared_parent: bool,
     /// Same repository (KAIROS-A-0019: a strong prior for real coupling).
     pub same_repository: bool,
-    /// Same board.
+    /// Same board. For two items that are each a document or an ADR: also the
+    /// same owner team (KAIROS-T-0893).
     pub same_board: bool,
 }
 

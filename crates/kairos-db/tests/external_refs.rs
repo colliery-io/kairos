@@ -217,7 +217,7 @@ fn an_item_links_to_a_uri_with_a_label() {
     let document = items::create_document(
         conn,
         CreateDocument {
-            board_id: skadi,
+            team_id: None,
             title: "Vision",
             content: Some(""),
             template_id: None,

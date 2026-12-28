@@ -220,8 +220,8 @@ pub struct TeamPageVersion {
 }
 
 /// One document or ADR in the tree of a team (KAIROS-T-0437): `GET
-/// /api/teams/{id}/tree-items`. Each document and ADR whose owner board is a
-/// board of the team. The board owns it; this is where it sits in the tree.
+/// /api/teams/{id}/tree-items`. Each live document and ADR that the team owns
+/// (KAIROS-A-0094).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct TeamTreeItem {
     /// The item id (UUID).

@@ -1,13 +1,13 @@
 // J25 — "A team writes the vision of its product" (COLLIERY-T-0269,
-// COLLIERY-I-0019).
+// COLLIERY-I-0019, KAIROS-A-0094).
 //
 // The vision of a repository is a document. It says why the repository
 // exists. Until COLLIERY-T-0269 a document had to support a work item to
 // have an owner, so a team hung its vision off some strategy that the
-// vision was not about. The owner decided the model on 2026-09-29:
+// vision was not about. The model of today (KAIROS-T-0893):
 //
-//   document -> board                        THE OWNER. The board gives the
-//                                            right to edit.
+//   document -> team, or the organization    THE OWNER. Its members have the
+//                                            right to write.
 //   document -> repository, by `impacts`     What the document is ABOUT. It
 //                                            gives no right.
 //
@@ -15,7 +15,7 @@
 // use: an engineer makes the vision with the CLI, an agent that stands in
 // the repository finds it with `get_repository`, an engineer of a
 // different team reads it and cannot change it, and an admin gives it to a
-// different board.
+// different team.
 //
 // It uses the seeded repositories: `payments-api` of the team platform,
 // and `portal-web` of the team web. The one thing that it makes is the
@@ -28,8 +28,9 @@ import { field } from '../surfaces/mcp';
 
 const PRODUCT_REPO = process.env.UAT_PLATFORM_REPO ?? 'payments-api';
 const OTHER_REPO = process.env.UAT_WEB_REPO ?? 'portal-web';
+const OWNER_TEAM = process.env.UAT_PLATFORM_TEAM ?? 'platform';
+const OTHER_TEAM = process.env.UAT_WEB_TEAM ?? 'web';
 const OWNER_BOARD = process.env.UAT_PLATFORM_BOARD ?? 'platform-delivery';
-const OTHER_BOARD = process.env.UAT_WEB_BOARD ?? 'web-delivery';
 
 /**
  * The reply of a tool without the notification footer that MCP adds when
@@ -64,20 +65,21 @@ journey(
       return { template: template.name, sections: 10 };
     });
 
-    await step(bob, 'makes the vision with no work item above it, and his team board is its owner', async () => {
+    await step(bob, 'makes the vision with no work item above it, and his team is its owner', async () => {
       const cli = await bob.cli();
-      // A document must have an owner board: the CLI does not send a
-      // create with no board (COLLIERY-T-3109).
+      // A document must have an owner: the CLI does not send a create that
+      // names none (KAIROS-A-0094).
       const refused = await cli.run(['documents', 'create', '--title', title]);
       expect(refused.code).not.toBe(0);
-      expect(refused.stderr).toContain('--board');
+      expect(refused.stderr).toContain('--team');
+      expect(refused.stderr).toContain('--organization');
 
       const templates = (await (await bob.api()).get('/api/templates?limit=200')).items as any[];
       const template = templates.find((t) => t.name === 'Product Vision');
       const created = await cli.json([
         'documents', 'create',
         '--title', title,
-        '--board', OWNER_BOARD,
+        '--team', OWNER_TEAM,
         '--template', template.id,
       ]);
       vision = created.short_code;
@@ -86,12 +88,12 @@ journey(
         label: vision,
         delete: async () => { await api.delete(`/api/documents/${vision}`); },
       });
-      const board = await api.boardBySlug(OWNER_BOARD);
-      expect(created.board_id).toBe(board.id);
+      const team = await api.get(`/api/teams/${OWNER_TEAM}`);
+      expect(created.team_id).toBe(team.id);
       expect(created.impacts).toEqual([]);
       const relationships = await api.get(`/api/documents/${vision}/relationships`);
       expect(relationships.incoming).toEqual([]);
-      return { document: vision, owner_board: OWNER_BOARD, supports: 'nothing' };
+      return { document: vision, owner: OWNER_TEAM, supports: 'nothing' };
     });
 
     await step(bob, 'says which repository the vision is about', async () => {
@@ -118,13 +120,13 @@ journey(
       expect(repository).toContain('## Documents and ADRs that impact this repository');
       expect(repository).toContain(`- ${vision} — ${title} · document (vision) · lifecycle: draft`);
       const item = await mcp.call('get_item', { short_code: vision });
-      expect(field(item, '- owner board')).toBe(OWNER_BOARD);
+      expect(field(item, '- owner')).toBe(`team ${OWNER_TEAM}`);
       expect(field(item, '- impacts')).toContain(`repository ${PRODUCT_REPO}`);
       expect(item).toContain('## Purpose');
-      // The document is not a card of its owner board.
+      // The document is not a card of the board of its owner.
       const board = await mcp.call('board_items', { board: OWNER_BOARD });
       expect(board).not.toContain(vision);
-      return { reads: vision, owner_board: OWNER_BOARD, on_the_board: false };
+      return { reads: vision, owner: OWNER_TEAM, on_the_board: false };
     });
 
     await step(bob, 'says that the vision is about the portal too, which a different team owns', async () => {
@@ -153,14 +155,14 @@ journey(
       const listed = await cli.json(['documents', 'list', '--repo', OTHER_REPO]);
       expect((listed.items as any[]).map((d) => d.short_code)).toContain(vision);
       // The link gives no right: carol is a member of the team that owns
-      // the portal, and the owner of the vision is the board of platform.
+      // the portal, and the owner of the vision is the team platform.
       const refused = await mcp.refused('edit_item', {
         short_code: vision,
         search: '## Purpose',
         replace: '## Purpose\n\nThe portal decides.',
       });
       expect(refused).toContain('FORBIDDEN');
-      expect(refused).toContain('manage_documents');
+      expect(refused).toContain('write_docs');
       const unlink = await mcp.refused('unlink_items', {
         source: vision,
         target: OTHER_REPO,
@@ -174,11 +176,9 @@ journey(
     await step(alice, 'opens the vision and sees its owner and what it is about', async () => {
       const page = await alice.gui();
       await openItem(page, vision);
-      const board = await api.boardBySlug(OWNER_BOARD);
-      await expect(panel(page, 'Owner board')).toContainText(board.name);
-      await expect(panel(page, 'Owner board')).toContainText(
-        'The document is not a card on the board.',
-      );
+      const team = await api.get(`/api/teams/${OWNER_TEAM}`);
+      await expect(panel(page, 'Owner')).toContainText(team.name);
+      await expect(panel(page, 'Owner')).toContainText('Each member of the team can write it.');
       await expect(panel(page, 'Impacts')).toContainText(PRODUCT_REPO);
       await expect(panel(page, 'Impacts')).toContainText(OTHER_REPO);
       await openTeam(page, 'platform');
@@ -187,29 +187,29 @@ journey(
       await expect(row.getByRole('link', { name: new RegExp(`^${vision} — `) })).toBeVisible({
         timeout: 15_000,
       });
-      return { document: vision, owner_board: board.name, shown_for: PRODUCT_REPO };
+      return { document: vision, owner: team.name, shown_for: PRODUCT_REPO };
     });
 
-    await step(bob, 'tries to give the vision to the board of a different team, and is told what he needs', async () => {
+    await step(bob, 'tries to give the vision to a different team, and is told what he needs', async () => {
       const mcp = await bob.mcp();
-      const refused = await mcp.refused('move_item', { short_code: vision, to_board: OTHER_BOARD });
+      const refused = await mcp.refused('move_item', { short_code: vision, to_team: OTHER_TEAM });
       expect(refused).toContain('FORBIDDEN');
-      expect(refused).toContain(`You do not have it on the board "${OTHER_BOARD}", the new board.`);
-      // And the owner board of the vision cannot go.
+      expect(refused).toContain(`You are not a member of the team "${OTHER_TEAM}", the new owner.`);
+      // And the owner of the vision cannot go.
       const last = await mcp.refused('move_item', { short_code: vision });
-      // COLLIERY-T-3109: the owner board of a document cannot be removed.
-      expect(last).toContain('to_board');
-      expect(last).toContain('you cannot remove it');
-      return { refused_move_to: OTHER_BOARD, needs: 'manage_documents on the two boards' };
+      expect(last).toContain('names no owner');
+      expect(last).toContain('to_team');
+      expect(last).toContain('to_organization');
+      return { refused_move_to: OTHER_TEAM, needs: 'membership of the two teams' };
     });
 
-    await step(alice, 'gives the vision to the board of the team web, and that team can change it', async () => {
+    await step(alice, 'gives the vision to the team web, and that team can change it', async () => {
       const cli = await alice.cli();
-      const moved = await cli.ok(['documents', 'move', vision, '--to-board', OTHER_BOARD]);
-      // KAIROS-T-0607: the line names the owner board after the call, by its
-      // id, from the answer of the server.
-      const otherBoard = await api.boardBySlug(OTHER_BOARD);
-      expect(moved).toContain(`The owner board of the document ${vision} is ${otherBoard.id}.`);
+      const moved = await cli.ok(['documents', 'move', vision, '--to-team', OTHER_TEAM]);
+      // KAIROS-T-0607: the line names the owner after the call, by its id,
+      // from the answer of the server.
+      const other = await api.get(`/api/teams/${OTHER_TEAM}`);
+      expect(moved).toContain(`The owner of the document ${vision} is the team ${other.id}.`);
       const mcp = await carol.mcp();
       const edited = await mcp.call('edit_item', {
         short_code: vision,
@@ -219,9 +219,9 @@ journey(
       expect(edited).toContain(`Edited ${vision}`);
       // bob made the document, so he can edit it as before.
       const item = await (await bob.mcp()).call('get_item', { short_code: vision });
-      expect(field(item, '- owner board')).toBe(OTHER_BOARD);
+      expect(field(item, '- owner')).toBe(`team ${OTHER_TEAM}`);
       expect(item).toContain('One place to pay.');
-      return { document: vision, owner_board: OTHER_BOARD, edited_by: carol.credentials.email };
+      return { document: vision, owner: OTHER_TEAM, edited_by: carol.credentials.email };
     });
 
     await step(carol, 'removes the link to the portal, because the vision is about the payments service', async () => {
@@ -240,11 +240,11 @@ journey(
 
     await step(alice, 'gives the vision back to the team that owns the product', async () => {
       const mcp = await alice.mcp();
-      const moved = await mcp.call('move_item', { short_code: vision, to_board: OWNER_BOARD });
-      expect(firstLine(moved)).toBe(`Moved ${vision}: owner board ${OTHER_BOARD} -> ${OWNER_BOARD}.`);
-      const again = await mcp.call('move_item', { short_code: vision, to_board: OWNER_BOARD });
-      expect(firstLine(again)).toBe(`No change to ${vision}: its owner board is ${OWNER_BOARD} already.`);
-      return { document: vision, owner_board: OWNER_BOARD };
+      const moved = await mcp.call('move_item', { short_code: vision, to_team: OWNER_TEAM });
+      expect(firstLine(moved)).toBe(`Moved ${vision}: owner team ${OTHER_TEAM} -> team ${OWNER_TEAM}.`);
+      const again = await mcp.call('move_item', { short_code: vision, to_team: OWNER_TEAM });
+      expect(firstLine(again)).toBe(`No change to ${vision}: its owner is team ${OWNER_TEAM} already.`);
+      return { document: vision, owner: OWNER_TEAM };
     });
   },
 );

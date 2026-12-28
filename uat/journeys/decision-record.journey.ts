@@ -61,7 +61,8 @@ journey(
     await step(bob, 'starts to write the decision down, and is told architecture decisions are not his to record', async () => {
       const mcp = await bob.mcp();
       // A team member can read every ADR and none of them is his to
-      // write: the ADR board is org-level and gated on `manage_adrs`.
+      // write: the ADR board has no team, so the organization owns the ADR
+      // and only an admin writes it (KAIROS-A-0094).
       const refused = await mcp.refused('create_item', {
         item_type: 'adr',
         board: 'adrs',
@@ -69,8 +70,8 @@ journey(
         content: '## Decision\n\nOne outbound queue.\n',
       });
       expect(refused).toContain('FORBIDDEN');
-      expect(refused).toContain('manage_adrs');
-      return { who: bob.credentials.email, refused_on: 'adrs', needs: 'manage_adrs' };
+      expect(refused).toContain('Only an organization admin');
+      return { who: bob.credentials.email, refused_on: 'adrs', needs: 'the organization admin role' };
     });
 
     await step(alice, 'writes down the decision the team is about to argue about', async () => {
@@ -147,7 +148,7 @@ journey(
       const doc = await cli.json([
         'documents', 'create',
         '--title', named('note: rolling out the outbound queue'),
-        '--board', 'initiatives',
+        '--organization',
         '--parent', initiative,
         '--content', '# Rollout\n\nOne service at a time, starting with sign-up mail.\n',
       ]);

@@ -276,7 +276,7 @@ mod tests {
             "It is below ACME-I-0002."
         );
         assert_eq!(
-            left_reason(&item(Some("manage_adrs"), None, None)),
+            left_reason(&item(Some("write_docs"), None, None)),
             "It has no board. Ask an organization admin."
         );
         assert_eq!(left_reason(&item(None, None, None)), "You cannot edit it.");

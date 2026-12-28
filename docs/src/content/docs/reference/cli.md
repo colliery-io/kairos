@@ -335,7 +335,8 @@ differ.
 carry an editorial lifecycle instead of a column. `documents lifecycle` sets
 it. `move` exists on `tasks`
 and on `documents`. `tasks move` moves a task to a different delivery board.
-`documents move` gives a document to a different owner board. See
+`documents move` gives a document to a different owner: a team or the
+organization. See
 [Flight levels](../../explanation/flight-levels/) and
 [Teams and boards](../../explanation/teams-and-boards/).
 
@@ -480,8 +481,8 @@ the command prints the item of the server only, and makes no more requests.
 `tasks show` prints the line `repository`. It has the slug of the repository
 of the task, or `-`.
 
-`documents show` prints the line `owner board`. It has the id of the owner
-board of the document.
+`documents show` and `adrs show` print the line `owner`. It has the id of the
+owner team, or `organization`.
 
 `documents show` and `adrs show` print the line `impacts`. It has the slugs of
 the repositories that the item impacts, or `-`. The mark `[archived]` shows a
@@ -549,8 +550,9 @@ Board placement per noun:
 | `initiatives` | `--column <COLUMN>` | name or UUID | the board's first column | Only the entry column (Discovery). An initiative starts there, and a different column is refused with `VALIDATION` (KAIROS-T-0643). |
 | `tasks` | `--board <BOARD>` | slug or UUID | required unless `--team` is given | Delivery board to create the task on. The board decides the team of the task. With `--team` and no `--board`, the task goes to the delivery board of that team. |
 | `tasks` | `--column <COLUMN>` | name or UUID | the board's first column | Only the entry column. A name is a column of `--board`, else of the delivery board of `--team`. A task starts there, and a different column is refused with `VALIDATION`, for each caller (KAIROS-T-0566). Move the task after the create. |
-| `documents` | `--board <BOARD>` | slug or UUID | required | The owner board of the document. It gives the right to edit the document, and the code of the document gets the prefix of this board. The document is not a card of the board. |
-| `documents` | `--parent <SHORT_CODE>` | string | none | The workflow item the document supports. It does not give the document an owner board. |
+| `documents` | `--team <TEAM>` | slug or UUID | required, or `--organization` | The owner team of the document. Its members can write the document. The code of the document gets the prefix of the team. A document has no board. |
+| `documents` | `--organization` | flag | required, or `--team` | The organization is the owner. Only an organization admin can do this. |
+| `documents` | `--parent <SHORT_CODE>` | string | none | The workflow item the document supports. It does not give the document an owner. |
 | `adrs` | `--board <BOARD>` | slug or UUID | none | ADR board. Omitting it creates an off-board ADR, which is an org-admin operation. |
 | `adrs` | `--column <COLUMN>` | name (with `--board`) or UUID | the board's first column | Column to place it in. |
 
@@ -578,9 +580,9 @@ Options specific to one noun:
 of the hierarchy, so it has no parent. To link an item after the create, use
 [`kairos link`](#kairos-link).
 
-`documents create` needs `--board`: each document has an owner board. With
-`--parent` too, the document also supports that item. The command needs
-`manage_documents` on the owner board. To say that the document impacts a
+`documents create` needs `--team` or `--organization`, and not the two. With
+`--parent` too, the document also supports that item. You must be a member of
+the team, or an organization admin. To say that the document impacts a
 repository, use [`kairos repos link`](#kairos-repos-link).
 
 A caller without `manage_tasks` on the board creates a request. The request
@@ -632,7 +634,8 @@ ACME-T-0012". With `--json`, the response has `note_id`.
 ### `<noun> promote-note`
 
 ```
-kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind <KIND> --board <BOARD> [--title <TITLE>] [OPTIONS]
+kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind adr --board <BOARD> [--title <TITLE>] [OPTIONS]
+kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind document (--team <TEAM> | --organization) [--title <TITLE>] [OPTIONS]
 ```
 
 | Argument / Option | Type | Default | Description |
@@ -640,7 +643,9 @@ kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind <KIND> --board <BOARD> 
 | `<SHORT_CODE>` | string | required | The item's short code. |
 | `<NOTE_ID>` | string | required | The id of the note, as `show` lists it: `n-3`. |
 | `--kind <KIND>` | `adr` \| `document` | required | What the note becomes. |
-| `--board <BOARD>` | slug or UUID | required | The board that gets the new item: an ADR board for an ADR, the owner board for a document. |
+| `--board <BOARD>` | slug or UUID | required for an ADR | The ADR board that gets the ADR. |
+| `--team <TEAM>` | slug or UUID | required for a document, or `--organization` | The owner team of the document. |
+| `--organization` | flag | required for a document, or `--team` | The organization owns the document. Only an organization admin can do this. |
 | `--title <TITLE>` | string | the first line of the note | The title of the new item. |
 
 Turns a note into a draft ADR or document. The new item has the text of the
@@ -651,8 +656,8 @@ The note gets the mark of the new item, and `get` shows it after the note. Kairo
 promotes a note one time only. A second promote gets 409 `CONFLICT`, which
 names the item.
 
-You need the edit rule on the item, and `manage_adrs` or `manage_documents`
-on the board. The command prints one line:
+You need the edit rule on the item. You must also be a member of the team that
+owns the new item, or an organization admin. The command prints one line:
 
 ```text
 Kairos promoted note n-3 on ACME-T-0012 to the draft adr ACME-A-0029. ACME-A-0029 supports ACME-T-0012.
@@ -905,27 +910,24 @@ State of ACME-T-0001: branch acme-t-0001 at abc1234, pushed, PR https://github.c
 ### `documents move`
 
 ```
-kairos documents move <SHORT_CODE> --to-board <BOARD> [OPTIONS]
+kairos documents move <SHORT_CODE> (--to-team <TEAM> | --to-organization) [OPTIONS]
 ```
 
 | Argument / Option | Type | Default | Description |
 |---|---|---|---|
 | `<SHORT_CODE>` | string | required | The short code of the document. |
-| `--to-board <BOARD>` | slug or UUID | required | The new owner board. It can be a board of each level. |
-| `--rename` | flag | off | Give the document the next code of the new owner board. |
+| `--to-team <TEAM>` | slug or UUID | required, or `--to-organization` | The new owner team. |
+| `--to-organization` | flag | required, or `--to-team` | Give the document to the organization. Only an organization admin can do this. |
+| `--rename` | flag | off | Give the document the next code of the new owner. |
 
-The command changes the owner board of the document. The document gets no
-column. The command needs `manage_documents` on the board that owns the
-document now and on the new board. The creator of the document gets no right
-to move it.
+The command changes the owner of the document. You must be a member of the owner
+team now and of the new owner team, or an organization admin. The creator of the
+document gets no right to change its owner.
 
-Each document has an owner board, so the command cannot remove it. The
-command refuses `--no-board` as an unknown argument.
-
-The command prints the owner board of the document after the call:
+The command prints the owner of the document after the call:
 
 ```text
-The owner board of the document ACME-D-0004 is <board-id>.
+The owner of the document ACME-D-0004 is the team <team-id>.
 ```
 
 ### `documents lifecycle`
@@ -942,8 +944,8 @@ kairos documents lifecycle <SHORT_CODE> --to <STATE> [OPTIONS]
 The command sets the editorial lifecycle of a document (KAIROS-A-0018). You
 can move a document from each value to each other value. A value that the
 document already has changes nothing. The edit rule applies: the creator of
-the document, or `manage_documents` on its owner board. The CLI refuses
-another value and lists the four values.
+the document, a member of its owner team, or an organization admin. The CLI
+refuses another value and lists the four values.
 
 The `archived` lifecycle is a label: the document stays live. To put the
 document away, use `documents archive`.

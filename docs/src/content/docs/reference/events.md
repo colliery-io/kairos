@@ -88,7 +88,7 @@ ignore it.
 | `item_moved` | A task moved to another delivery board. Emitted **twice**: once for the board it left (`board_id` = the source, no `column_id`) and once for the board it joined, so both boards' subscribers re-fetch |
 | `item_deleted` | An item was soft-deleted (put away). An archive cascade sends one event for each item that it puts away, each with the board of that item |
 | `item_restored` | An archived item was put back. **Distinct from `item_created`**: the item and its history existed all along, so a client that treats this as a create shows a new card carrying an old version number. A restore puts back only the named item, so it sends one event |
-| `relationship_changed` | A relationship edge touching the item was added or removed. An `impacts` link of the item was added or removed. The owner board of a document changed |
+| `relationship_changed` | A relationship edge touching the item was added or removed. An `impacts` link of the item was added or removed. The owner of a document changed |
 | `metadata_changed` | The item's metadata values changed |
 | `item_links_changed` | The item's forge links (branches, pull or merge requests) changed |
 | `code_index_build_changed` | A run of the code index builder started or ended for a repository. `entity_type` is `repository`, `short_code` is its slug, and `board_id` is `null`. Read its runs again: `GET /api/repositories/{slug}/code-indexes/builds` |

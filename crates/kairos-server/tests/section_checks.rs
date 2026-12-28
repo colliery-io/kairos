@@ -12,9 +12,9 @@
 //! 3. A fix clears the mark: a REST write with passing content.
 //! 4. An MCP edit of the "Notes" section of a failing document is saved
 //!    (only the changed sections are refused), and the mark stays.
-//! 5. A dictionary on the team board is refused (KAIROS-A-0079). The
+//! 5. A dictionary of a team is refused (KAIROS-A-0079). The
 //!    dictionary of the organization (on `strategy`) makes each check
-//!    stale, also of a document on a team board, and the pass checks them
+//!    stale, also of a document of a team, and the pass checks them
 //!    again: "widget" passes.
 //! 6. A change of the typed sections of the template makes the checks
 //!    stale; the pass checks again, and the mark goes.
@@ -254,7 +254,6 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
         })
         .await
         .expect("team");
-    let board = team.delivery_board_id.clone().expect("delivery board");
     let template = admin
         .create_template(&CreateTemplateRequest {
             name: "Brief".into(),
@@ -279,7 +278,8 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
         .expect("template");
     let create = |title: &str, content: &str| CreateDocumentRequest {
         title: title.into(),
-        board: board.clone(),
+        team: Some(team.slug.clone()),
+        organization: false,
         content: Some(content.into()),
         template_id: Some(template.id.clone()),
         parent_short_code: None,
@@ -322,7 +322,8 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
     let free = admin
         .create_document(&CreateDocumentRequest {
             title: "Free".into(),
-            board: board.clone(),
+            team: Some(team.slug.clone()),
+            organization: false,
             content: Some(FAILING.into()),
             template_id: None,
             parent_short_code: None,
@@ -394,9 +395,9 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
     assert!(!check.passes);
     assert_eq!(check.version, 3);
 
-    // 5. KAIROS-A-0079: a dictionary on the team board is refused. The
+    // 5. KAIROS-A-0079: a dictionary of a team is refused. The
     // dictionary of the organization makes each check stale, also of a
-    // document on the team board, and the pass checks them again.
+    // document of a team, and the pass checks them again.
     let widget = admin
         .create_document(&create("Widget", WIDGET))
         .await
@@ -410,22 +411,23 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
             .any(|v| v.text == "widget"),
         "{check:?}"
     );
-    let dictionary = |board: &str| {
+    let dictionary = |owner: &str, value: Value| {
         json!({
             "item_type": "document",
             "title": "Dictionary",
-            "board": board,
+            owner: value,
             "template": "dictionary",
         })
     };
-    let (is_error, text) = mcp.call("create_item", dictionary(&board)).await;
-    assert!(
-        is_error && text.starts_with("DICTIONARY_NOT_ON_STRATEGY"),
-        "{text}"
-    );
+    let (is_error, text) = mcp
+        .call("create_item", dictionary("team", json!(team.slug)))
+        .await;
+    assert!(is_error && text.starts_with("DICTIONARY_OF_TEAM"), "{text}");
     assert_eq!(stale(&mut conn, &widget.short_code), Some(false));
     // KAIROS-T-0792: a create takes no content; the terms are an update.
-    let created = mcp.call_ok("create_item", dictionary("strategy")).await;
+    let created = mcp
+        .call_ok("create_item", dictionary("organization", json!(true)))
+        .await;
     let dictionary_code = created
         .split_whitespace()
         .nth(2)
@@ -525,7 +527,8 @@ async fn documents_that_fail_their_typed_sections_get_a_mark() {
     let doc = admin
         .create_document(&CreateDocumentRequest {
             title: "A spec".into(),
-            board: board.clone(),
+            team: Some(team.slug.clone()),
+            organization: false,
             content: Some(requirements.into()),
             template_id: Some(spec.id.clone()),
             parent_short_code: None,

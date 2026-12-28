@@ -927,10 +927,6 @@ pub(crate) fn set_board_policy_as(
 /// (422 `BOARD_NOT_EMPTY` otherwise — the T-0010 empty rule applied at
 /// board scope). Requires `configure_boards` on the board.
 ///
-/// A board that is the owner of a live document is not deleted
-/// (COLLIERY-T-0269): 422 `BOARD_OWNS_DOCUMENTS`. A document always has
-/// an owner. Name a different board for each document, or archive it.
-///
 /// The only delivery board of a team is not deleted (COLLIERY-T-0241): 422
 /// `LAST_DELIVERY_BOARD`. A team always has a delivery board. To remove
 /// the board, delete the team (`DELETE /api/teams/{id}`), which removes
@@ -945,7 +941,7 @@ pub(crate) fn set_board_policy_as(
         (status = 200, description = "Soft-deleted", body = dto::OrgDeleteResponse),
         (status = 403, description = "Missing capability", body = kairos_client::types::ErrorEnvelope),
         (status = 404, description = "Unknown board", body = kairos_client::types::ErrorEnvelope),
-        (status = 422, description = "BOARD_NOT_EMPTY, LAST_DELIVERY_BOARD, or BOARD_OWNS_DOCUMENTS", body = kairos_client::types::ErrorEnvelope),
+        (status = 422, description = "BOARD_NOT_EMPTY, or LAST_DELIVERY_BOARD", body = kairos_client::types::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn delete_board(
@@ -982,14 +978,6 @@ pub(crate) async fn delete_board(
                     )
                     .with_details(json!({ "item_count": item_count, "items": items })));
                 }
-                // COLLIERY-T-0269: a document that names the board is not a
-                // card, and the board is its owner.
-                super::check_board_owns_no_document(
-                    conn,
-                    board_id,
-                    &board.name,
-                    "Then delete the board.",
-                )?;
                 diesel::update(dsl::boards.filter(dsl::id.eq(board_id)))
                     .set((
                         dsl::deleted_at.eq(diesel::dsl::now),

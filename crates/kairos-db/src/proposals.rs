@@ -348,7 +348,8 @@ fn load(conn: &mut PgConnection, id: Uuid) -> Result<EdgeProposal, ProposalError
 /// The boards that decide a proposal of an edge from `source_id` to
 /// `target_id` (KAIROS-T-0659): the board of each end, as
 /// [`crate::abac::resolve_authorization_board`] gives it. A document gives
-/// its owner board.
+/// the delivery board of its owner team, and a document of the organization
+/// gives none: an org admin decides, or the board of the other end.
 pub fn approval_boards(
     conn: &mut PgConnection,
     source_id: Uuid,

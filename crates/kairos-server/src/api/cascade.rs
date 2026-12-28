@@ -32,7 +32,7 @@ use kairos_core::short_code::ItemType;
 use uuid::Uuid;
 
 use super::meta::resolve_family_item;
-use super::{map_item_error, require_item_archive};
+use super::{atomically, map_item_error, require_item_archive};
 use crate::api::Liveness;
 use crate::app::AppState;
 use crate::error::ApiError;
@@ -71,12 +71,16 @@ pub(crate) fn archive_item(
     item_id: Uuid,
     item_type: ItemType,
 ) -> Result<items::SoftDeleteOutcome, ApiError> {
-    require_item_archive(conn, role, user_id, item_id, item_type)?;
-    let principal = items::Principal {
-        org_slug: slug,
-        user_id,
-    };
-    items::soft_delete_item_as(conn, principal, item_type, item_id).map_err(map_item_error)
+    // One transaction: the check locks the row of a document or an ADR
+    // (KAIROS-T-0893).
+    atomically(conn, |conn| {
+        require_item_archive(conn, role, user_id, item_id, item_type)?;
+        let principal = items::Principal {
+            org_slug: slug,
+            user_id,
+        };
+        items::soft_delete_item_as(conn, principal, item_type, item_id).map_err(map_item_error)
+    })
 }
 
 /// The response of an archive. `not_reached` is absent on the wire when

@@ -1,15 +1,14 @@
 //! KAIROS-T-0733, KAIROS-A-0079 — the dictionary of the organization: the
-//! system template `dictionary`, one dictionary for the organization on the
-//! board `strategy`, and no team dictionaries.
+//! system template `dictionary`, one dictionary that the organization owns
+//! (KAIROS-A-0094), and no team dictionaries.
 //!
 //! - a new tenant has the template, and the migration
 //!   `dictionary_template` gives it to a tenant that has none, one time,
 //!   with the text of the system default,
-//! - a dictionary on a team board is refused and the refusal names the
-//!   board `strategy`: at create, at a change of the owner board, and at a
-//!   restore,
-//! - a second dictionary on the board `strategy` is refused and the first
-//!   is named: at create and at a restore,
+//! - a dictionary of a team is refused and the refusal names the
+//!   organization: at create, at a change of owner, and at a restore,
+//! - a second dictionary is refused and the first is named: at create and at
+//!   a restore, and when two creates run at the same time,
 //! - `organization_dictionary` gives the terms and the bad rows, and the
 //!   check of the typed sections takes its terms (`dictionary_terms`),
 //! - a defined term passes the vocabulary check, and a word that is in no
@@ -29,7 +28,7 @@ use uuid::Uuid;
 
 use kairos_core::short_code::ItemType;
 use kairos_db::dictionaries;
-use kairos_db::items::{ItemError, restore_item, set_document_board};
+use kairos_db::items::{ItemError, restore_item, set_document_owner};
 use kairos_db::models::enums::BoardLevel;
 use kairos_db::models::teams::NewTeam;
 use kairos_db::models::{NewUser, TeamType, User};
@@ -39,6 +38,7 @@ use kairos_db::{
 };
 
 static SCRATCH_DB: scratch::ScratchName = scratch::ScratchName::new("kairos_dictionaries_t0733");
+static RACE_DB: scratch::ScratchName = scratch::ScratchName::new("kairos_dictionary_race_t0893");
 
 const UP: &str = include_str!("../migrations/tenant/2026-10-30-000700_dictionary_template/up.sql");
 
@@ -53,23 +53,26 @@ struct Fixture {
     conn: PgConnection,
     alice: Uuid,
     dictionary_template: Uuid,
-    strategy: Uuid,
-    platform_board: Uuid,
+    platform: Uuid,
 }
 
 fn fixture() -> (Fixture, scratch::ScratchGuard) {
+    fixture_in(&SCRATCH_DB)
+}
+
+fn fixture_in(db: &'static scratch::ScratchName) -> (Fixture, scratch::ScratchGuard) {
     let admin_url = scratch::admin_database_url();
     let mut admin = PgConnection::establish(&admin_url).unwrap_or_else(|e| {
         panic!("cannot connect to compose postgres at {admin_url}: {e} (is the stack up?)")
     });
-    sql_query(format!("DROP DATABASE IF EXISTS {SCRATCH_DB} WITH (FORCE)"))
+    sql_query(format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"))
         .execute(&mut admin)
         .expect("dropping scratch database");
-    sql_query(format!("CREATE DATABASE {SCRATCH_DB}"))
+    sql_query(format!("CREATE DATABASE {db}"))
         .execute(&mut admin)
         .expect("creating scratch database");
-    let guard = scratch::ScratchGuard::new(&SCRATCH_DB);
-    let mut conn = PgConnection::establish(&with_database(&admin_url, &SCRATCH_DB))
+    let guard = scratch::ScratchGuard::new(db);
+    let mut conn = PgConnection::establish(&with_database(&admin_url, db))
         .expect("connecting to scratch database");
     run_public_migrations(&mut conn).expect("public migrations");
     provision_tenant(&mut conn, "acme", "Acme Inc").expect("provisioning acme");
@@ -117,42 +120,39 @@ fn fixture() -> (Fixture, scratch::ScratchGuard) {
         .expect("delivery board")
         .id
     };
-    let platform_board = board(platform, "platform");
+    board(platform, "platform");
 
-    let (dictionary_template, strategy) = {
-        use kairos_db::schema::{boards, templates};
-        let template: Uuid = templates::table
+    let dictionary_template: Uuid = {
+        use kairos_db::schema::templates;
+        templates::table
             .filter(templates::slug.eq("dictionary"))
             .filter(templates::is_system_default.eq(true))
             .select(templates::id)
             .first(&mut conn)
-            .expect("a new tenant has the template dictionary");
-        let strategy: Uuid = boards::table
-            .filter(boards::slug.eq("strategy"))
-            .select(boards::id)
-            .first(&mut conn)
-            .expect("the board strategy");
-        (template, strategy)
+            .expect("a new tenant has the template dictionary")
     };
     (
         Fixture {
             conn,
             alice,
             dictionary_template,
-            strategy,
-            platform_board,
+            platform,
         },
         guard,
     )
 }
 
-fn dictionary(f: &mut Fixture, board: Uuid, rows: &str) -> Result<(Uuid, String), ItemError> {
+fn dictionary(
+    f: &mut Fixture,
+    team: Option<Uuid>,
+    rows: &str,
+) -> Result<(Uuid, String), ItemError> {
     let content =
         format!("# Dictionary\n\n| Word | Part of speech | Meaning |\n|---|---|---|\n{rows}");
     create_document(
         &mut f.conn,
         CreateDocument {
-            board_id: board,
+            team_id: team,
             title: "Dictionary",
             content: Some(&content),
             template_id: Some(f.dictionary_template),
@@ -212,25 +212,20 @@ fn one_dictionary_for_the_organization() {
     let empty = dictionaries::organization_dictionary(&mut f.conn).expect("no dictionary");
     assert_eq!(empty, dictionaries::OrganizationDictionary::default());
 
-    // --- a dictionary on a team board is refused, and names `strategy` ----
-    let platform_board = f.platform_board;
-    let err = dictionary(
-        &mut f,
-        platform_board,
-        "| lane | noun | The kind of work. |\n",
-    )
-    .expect_err("a dictionary on a team board");
+    // --- a dictionary of a team is refused, and names the organization ----
+    let platform = Some(f.platform);
+    let err = dictionary(&mut f, platform, "| lane | noun | The kind of work. |\n")
+        .expect_err("a dictionary of a team");
     match &err {
-        ItemError::DictionaryNotOnStrategy { board } => assert_eq!(board, "platform"),
-        other => panic!("expected DictionaryNotOnStrategy, got {other}"),
+        ItemError::DictionaryOfTeam { team } => assert_eq!(team, "platform"),
+        other => panic!("expected DictionaryOfTeam, got {other}"),
     }
-    assert!(err.to_string().contains("the board strategy"), "{err}");
+    assert!(err.to_string().contains("to the organization"), "{err}");
 
     // --- the dictionary of the organization -------------------------------
-    let strategy = f.strategy;
     let (org_dict, org_code) = dictionary(
         &mut f,
-        strategy,
+        None,
         "| production | noun | Code that runs for the users. |\n\
          | Board | noun | A set of columns. |\n\
          | production document | noun | A document that a team uses for its work. |\n\
@@ -238,46 +233,41 @@ fn one_dictionary_for_the_organization() {
     )
     .expect("the organization dictionary");
 
-    // A second dictionary on the board `strategy` is refused, and the
-    // first is named.
-    let err = dictionary(&mut f, strategy, "| card | noun | A task. |\n")
-        .expect_err("a second dictionary");
+    // A second dictionary is refused, and the first is named.
+    let err =
+        dictionary(&mut f, None, "| card | noun | A task. |\n").expect_err("a second dictionary");
     match &err {
-        ItemError::DictionaryExists { board, existing } => {
-            assert_eq!(board, "strategy");
-            assert_eq!(existing, &org_code);
-        }
+        ItemError::DictionaryExists { existing } => assert_eq!(existing, &org_code),
         other => panic!("expected DictionaryExists, got {other}"),
     }
     // A document with no template is not a dictionary: no refusal.
     create_document(
         &mut f.conn,
         CreateDocument {
-            board_id: f.strategy,
+            team_id: None,
             title: "Notes",
             content: Some("free text"),
             template_id: None,
         },
         f.alice,
     )
-    .expect("a plain document on the same board");
+    .expect("a plain document of the organization");
 
-    // A change of the owner board of the dictionary to a team board is
-    // refused, and names `strategy`.
-    let err = set_document_board(&mut f.conn, org_dict, f.platform_board, f.alice)
-        .expect_err("a dictionary leaves the board strategy");
+    // A change of the owner of the dictionary to a team is refused.
+    let err = set_document_owner(&mut f.conn, org_dict, platform, f.alice)
+        .expect_err("a dictionary leaves the organization");
     assert!(
-        matches!(&err, ItemError::DictionaryNotOnStrategy { board } if board == "platform"),
+        matches!(&err, ItemError::DictionaryOfTeam { team } if team == "platform"),
         "{err}"
     );
 
     // --- restore -------------------------------------------------------------
-    // A dictionary on a team board from before KAIROS-A-0079 (written here
+    // A dictionary of a team from before KAIROS-A-0079 (written here
     // by SQL) does not come back.
     let old_team_dict = create_document(
         &mut f.conn,
         CreateDocument {
-            board_id: f.platform_board,
+            team_id: platform,
             title: "Old team dictionary",
             content: Some("| Word | Part of speech | Meaning |\n|---|---|---|\n"),
             template_id: None,
@@ -294,22 +284,22 @@ fn one_dictionary_for_the_organization() {
     soft_delete_item(&mut f.conn, ItemType::Document, old_team_dict, f.alice).expect("archive");
     let blocked = restore_item(&mut f.conn, ItemType::Document, old_team_dict, f.alice)
         .expect("restore")
-        .expect_err("a dictionary on a team board");
+        .expect_err("a dictionary of a team");
     assert!(
         blocked
             .missing
             .iter()
-            .any(|m| m.contains("the board strategy") && m.contains("platform")),
+            .any(|m| m.contains("the organization") && m.contains("platform")),
         "{blocked:?}"
     );
 
     // An archived dictionary does not come back next to a live one.
     soft_delete_item(&mut f.conn, ItemType::Document, org_dict, f.alice).expect("archive");
-    let (second, _) = dictionary(&mut f, strategy, "| card | noun | A task. |\n")
-        .expect("no live dictionary on the board now");
+    let (second, _) =
+        dictionary(&mut f, None, "| card | noun | A task. |\n").expect("no live dictionary now");
     let blocked = restore_item(&mut f.conn, ItemType::Document, org_dict, f.alice)
         .expect("restore")
-        .expect_err("a live dictionary is on the board");
+        .expect_err("the organization has a live dictionary");
     assert!(
         blocked.missing.iter().any(|m| m.contains("dictionary")),
         "{blocked:?}"
@@ -318,7 +308,7 @@ fn one_dictionary_for_the_organization() {
     soft_delete_item(&mut f.conn, ItemType::Document, second, f.alice).expect("archive");
     restore_item(&mut f.conn, ItemType::Document, org_dict, f.alice)
         .expect("restore")
-        .expect("no live dictionary on the board now");
+        .expect("no live dictionary now");
 
     // --- the terms and the bad rows of the organization dictionary --------
     let read = dictionaries::organization_dictionary(&mut f.conn).expect("terms");
@@ -344,7 +334,7 @@ fn one_dictionary_for_the_organization() {
     assert_eq!(read.problems[0].line, 8);
 
     // The check of the typed sections takes the same terms, for a
-    // document on any board.
+    // document of any owner.
     assert_eq!(
         kairos_db::section_checks::dictionary_terms(&mut f.conn).expect("terms"),
         ["Board", "production", "production document"]
@@ -362,4 +352,63 @@ fn one_dictionary_for_the_organization() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].rule, "STE-V1");
     assert!(found[0].message.contains("widget"), "{}", found[0].message);
+}
+
+/// KAIROS-T-0893: the organization has no row of its own to lock, so the
+/// check locks the template. Two creates at the same time make one
+/// dictionary.
+#[test]
+fn two_creates_at_the_same_time_make_one_dictionary() {
+    let (mut f, _guard) = fixture_in(&RACE_DB);
+    let url = with_database(&scratch::admin_database_url(), &RACE_DB);
+    let (template, alice) = (f.dictionary_template, f.alice);
+    let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let writers: Vec<_> = (0..2)
+        .map(|_| {
+            let (url, start) = (url.clone(), start.clone());
+            std::thread::spawn(move || {
+                let mut conn = PgConnection::establish(&url).expect("a connection");
+                sql_query("SET search_path TO org_acme, public")
+                    .execute(&mut conn)
+                    .expect("pinning search_path");
+                conn.transaction::<_, ItemError, _>(|conn| {
+                    start.wait();
+                    let made = create_document(
+                        conn,
+                        CreateDocument {
+                            team_id: None,
+                            title: "Dictionary",
+                            content: Some(""),
+                            template_id: Some(template),
+                        },
+                        alice,
+                    );
+                    // The other writer must wait for this commit.
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    made
+                })
+                .map(|_| ())
+            })
+        })
+        .collect();
+    let results: Vec<_> = writers
+        .into_iter()
+        .map(|w| w.join().expect("a writer"))
+        .collect();
+    assert_eq!(
+        results.iter().filter(|r| r.is_ok()).count(),
+        1,
+        "{results:?}"
+    );
+    assert!(
+        results
+            .iter()
+            .any(|r| matches!(r, Err(ItemError::DictionaryExists { .. }))),
+        "{results:?}"
+    );
+    assert!(
+        dictionaries::live_dictionary(&mut f.conn)
+            .expect("the dictionary")
+            .is_some()
+    );
 }

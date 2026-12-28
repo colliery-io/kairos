@@ -211,7 +211,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-1/promote"),
         token.clone(),
-        Some(json!({"kind": "document", "board": "payments-delivery"})),
+        Some(json!({"kind": "document", "team": "payments"})),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{answer}");
@@ -229,7 +229,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-2/promote"),
         token.clone(),
-        Some(json!({"kind": "document", "board": "payments-delivery"})),
+        Some(json!({"kind": "document", "team": "payments"})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
@@ -302,6 +302,54 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
     assert_eq!(answer["supports"], false, "{answer}");
 
     // --- refusals ---------------------------------------------------------------
+    // KAIROS-A-0094: an ADR goes on a board, and a document has an owner. Each
+    // refusal says what to send.
+    let (status, answer) = send(
+        Method::POST,
+        format!("/api/tasks/{code}/notes"),
+        token.clone(),
+        Some(json!({"text": "Not promoted."})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    for (body, field, says) in [
+        (json!({"kind": "adr"}), "board", "Send board"),
+        (
+            json!({"kind": "adr", "board": "adrs", "team": "payments"}),
+            "team",
+            "The team of the ADR board owns the ADR.",
+        ),
+        (
+            json!({"kind": "document", "board": "payments-delivery"}),
+            "board",
+            "Send team",
+        ),
+        (json!({"kind": "document"}), "team", "Send team"),
+        (
+            json!({"kind": "document", "team": "payments", "organization": true}),
+            "team",
+            "names two owners",
+        ),
+    ] {
+        let (status, answer) = send(
+            Method::POST,
+            format!("/api/tasks/{code}/notes/n-3/promote"),
+            token.clone(),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}: {answer}");
+        assert_eq!(
+            answer["error"]["details"]["field"], field,
+            "{body}: {answer}"
+        );
+        assert!(
+            answer["error"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains(says)),
+            "{body}: {answer}"
+        );
+    }
     let (status, answer) = send(
         Method::POST,
         format!("/api/tasks/{code}/notes/n-9/promote"),

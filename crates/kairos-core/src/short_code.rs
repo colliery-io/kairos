@@ -12,11 +12,11 @@
 //! Each board has a prefix (`boards.code_prefix`). An admin sets it when
 //! the board is created, and it does not change. It matches [`PREFIX_RULE`]
 //! ([`is_valid_prefix`]). An item takes the prefix of its board: the board
-//! of a strategy, an initiative, a task or an ADR, and the owner board of a
-//! document.
+//! of a strategy, an initiative, a task or an ADR. A document has no board: it
+//! takes the prefix of the delivery board of its owner team (KAIROS-A-0094).
 //!
-//! An item with no board (an ADR off the boards, a document with no owner
-//! board) takes the prefix of the tenant ([`tenant_prefix`]). Before
+//! An item with no such board (an ADR off the boards, a document of the
+//! organization) takes the prefix of the tenant ([`tenant_prefix`]). Before
 //! COLLIERY-T-3099 each item took that prefix (KAIROS-T-0012).
 //!
 //! [`prefix_from_slug`] makes a prefix from a slug. The migration, the

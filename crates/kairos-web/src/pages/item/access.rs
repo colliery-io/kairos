@@ -68,21 +68,59 @@ pub(crate) fn membership_implies(
 pub(crate) const ARCHIVED_REASON: &str =
     "This item is put away (archived). Its content is read-only until a person restores it.";
 
+/// May the person edit this item, by the facts that do not need its claim?
+/// `manage_<type>` on the board for a strategy, an initiative or a task
+/// ([`crate::pages::boards::may_edit_item`]), and the owner for a document
+/// or an ADR ([`crate::pages::doc_owner::may_edit_doc`], KAIROS-A-0094). Each
+/// panel with an edit control asks this function.
+pub(crate) fn may_edit(
+    me: &crate::api::Whoami,
+    family: Family,
+    created_by: &str,
+    board: Option<&super::api::BoardInfo>,
+    team_id: Option<&str>,
+) -> bool {
+    match family {
+        Family::Document | Family::Adr => {
+            crate::pages::doc_owner::may_edit_doc(me, created_by, team_id)
+        }
+        _ => crate::pages::boards::may_edit_item(
+            me,
+            created_by,
+            board.map(|board| board.slug.as_str()),
+            board.and_then(|board| board.team_id.as_deref()),
+            super::manage_capability(family),
+        ),
+    }
+}
+
 /// Why the person may not edit this item. It names each fact of the
 /// edit rule that the person does not have. `board_slug` is the board of
-/// the item, when the page knows it.
-pub(crate) fn refusal_reason(family: Family, board_slug: Option<&str>) -> String {
-    let capability = super::manage_capability(family);
+/// the item, when the page knows it. `of_team` says whether a team owns a
+/// document or an ADR; `false` is the organization.
+pub(crate) fn refusal_reason(family: Family, board_slug: Option<&str>, of_team: bool) -> String {
     let not_creator = if family == Family::Task {
         "You cannot edit this item: you did not create it, and you do not have its claim."
     } else {
         "You cannot edit this item: you did not create it."
     };
-    let no_grant = match board_slug {
-        Some(board) => format!("You do not have {capability} on the board {board}."),
-        None => format!("You do not have {capability} for this item."),
+    let no_right = match (family, board_slug) {
+        (Family::Document | Family::Adr, _) if of_team => {
+            "You are not a member of the team that owns it.".to_string()
+        }
+        (Family::Document | Family::Adr, _) => {
+            "Only an organization admin edits an item of the organization.".to_string()
+        }
+        (_, Some(board)) => format!(
+            "You do not have {} on the board {board}.",
+            super::manage_capability(family)
+        ),
+        (_, None) => format!(
+            "You do not have {} for this item.",
+            super::manage_capability(family)
+        ),
     };
-    format!("{not_creator} {no_grant}")
+    format!("{not_creator} {no_right}")
 }
 
 /// The decision of the page. `archived` wins: an archived item is
@@ -93,6 +131,7 @@ pub(crate) fn edit_access(
     may_edit: Option<bool>,
     family: Family,
     board_slug: Option<&str>,
+    of_team: bool,
 ) -> EditAccess {
     if archived {
         return EditAccess::ReadOnly(ARCHIVED_REASON.to_string());
@@ -100,7 +139,7 @@ pub(crate) fn edit_access(
     match may_edit {
         None => EditAccess::Loading,
         Some(true) => EditAccess::Editable,
-        Some(false) => EditAccess::ReadOnly(refusal_reason(family, board_slug)),
+        Some(false) => EditAccess::ReadOnly(refusal_reason(family, board_slug, of_team)),
     }
 }
 
@@ -206,18 +245,24 @@ mod tests {
     #[test]
     fn edit_access_reads_archive_first_then_the_rule() {
         assert_eq!(
-            edit_access(true, Some(true), Family::Task, Some("b")),
+            edit_access(true, Some(true), Family::Task, Some("b"), true),
             EditAccess::ReadOnly(ARCHIVED_REASON.to_string())
         );
         assert_eq!(
-            edit_access(false, None, Family::Task, None),
+            edit_access(false, None, Family::Task, None, true),
             EditAccess::Loading
         );
         assert_eq!(
-            edit_access(false, Some(true), Family::Task, None),
+            edit_access(false, Some(true), Family::Task, None, true),
             EditAccess::Editable
         );
-        let refused = edit_access(false, Some(false), Family::Task, Some("platform-delivery"));
+        let refused = edit_access(
+            false,
+            Some(false),
+            Family::Task,
+            Some("platform-delivery"),
+            true,
+        );
         assert!(refused.is_read_only());
         assert!(refused.reason().starts_with("You cannot edit this item: "));
         assert!(EditAccess::Loading.is_read_only());
@@ -230,16 +275,21 @@ mod tests {
     #[test]
     fn the_reason_names_the_missing_facts() {
         assert_eq!(
-            refusal_reason(Family::Task, Some("platform-delivery")),
+            refusal_reason(Family::Task, Some("platform-delivery"), true),
             "You cannot edit this item: you did not create it, and you do not have its claim. \
              You do not have manage_tasks on the board platform-delivery."
         );
         assert_eq!(
-            refusal_reason(Family::Adr, None),
+            refusal_reason(Family::Adr, None, true),
             "You cannot edit this item: you did not create it. \
-             You do not have manage_adrs for this item."
+             You are not a member of the team that owns it."
         );
-        assert!(!refusal_reason(Family::Document, Some("d")).contains("claim"));
+        assert_eq!(
+            refusal_reason(Family::Document, None, false),
+            "You cannot edit this item: you did not create it. \
+             Only an organization admin edits an item of the organization."
+        );
+        assert!(!refusal_reason(Family::Document, None, true).contains("claim"));
     }
 
     /// Simplified Technical English: each sentence has 20 words or fewer.
@@ -247,8 +297,10 @@ mod tests {
     fn each_text_has_short_sentences() {
         let texts = [
             ARCHIVED_REASON.to_string(),
-            refusal_reason(Family::Initiative, Some("initiatives")),
-            refusal_reason(Family::Task, Some("platform-delivery")),
+            refusal_reason(Family::Initiative, Some("initiatives"), true),
+            refusal_reason(Family::Document, None, true),
+            refusal_reason(Family::Document, None, false),
+            refusal_reason(Family::Task, Some("platform-delivery"), true),
             no_definitions_text(true).to_string(),
             no_definitions_text(false).to_string(),
             no_values_text(true).to_string(),

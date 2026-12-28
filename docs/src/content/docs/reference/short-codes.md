@@ -41,7 +41,8 @@ The board of an item gives its prefix:
 | Initiative | Its initiative board. |
 | ADR | Its ADR board. |
 | Strategy | Its strategy board. |
-| Document | Its owner board. Each document has an owner board, so a document always gets the prefix of a board. |
+| Document of a team | The delivery board of the team. With no live delivery board, the prefix of the organization. |
+| Document of the organization | None: the prefix of the organization. |
 | An ADR with no board | The prefix of the organization: the organization slug in capitals, with letters and digits only. |
 
 ### Two boards with one prefix

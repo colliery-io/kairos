@@ -224,13 +224,16 @@ pub struct Hit {
     /// older server.
     #[serde(default)]
     pub snippet: Option<String>,
-    /// The board (UUID). A document has its owner board; an ADR can have
-    /// none.
+    /// The board (UUID). A document has none, and an ADR can have none.
     #[serde(default)]
     pub board_id: Option<String>,
     /// The column (UUID). A document has none.
     #[serde(default)]
     pub column_id: Option<String>,
+    /// The team (UUID): for a document, its owner, and `None` is the
+    /// organization.
+    #[serde(default)]
+    pub team_id: Option<String>,
     /// Tasks only: the claim, while the task is in Active.
     #[serde(default)]
     pub claim: Option<HitPerson>,
@@ -295,6 +298,8 @@ pub async fn board_columns(auth: Auth, board_id: &str) -> Result<Vec<BoardColumn
 /// mirror of: `kairos_client::types_org::Team` (partial).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Team {
+    #[serde(default)]
+    pub id: String,
     pub slug: String,
     pub name: String,
 }
@@ -642,7 +647,7 @@ mod tests {
         let body = serde_json::json!({
             "results": {"documents": [{
                 "id": "d", "short_code": "DEMO-D-0001", "title": "Login design",
-                "board_id": "b", "impacts": [], "template_id": null,
+                "team_id": "t", "impacts": [], "template_id": null,
                 "lifecycle": "draft", "version": 1,
                 "created_at": "2026-07-01T10:00:00Z",
                 "updated_at": "2026-07-01T10:00:00Z",
@@ -683,7 +688,7 @@ mod tests {
                 }],
                 "documents": [{
                     "id": "d", "short_code": "DEMO-D-0001", "title": "Doc",
-                    "board_id": "b3", "impacts": [], "lifecycle": "draft",
+                    "team_id": "t3", "impacts": [], "lifecycle": "draft",
                     "version": 1,
                     "created_at": "2026-07-01T10:00:00Z",
                     "updated_at": "2026-07-01T10:00:00Z"
@@ -705,7 +710,8 @@ mod tests {
         assert_eq!(owner.display_name, "Sam");
         assert!(!owner.agent);
         let doc = &response.results.documents[0];
-        assert_eq!(doc.board_id.as_deref(), Some("b3"));
+        assert_eq!(doc.team_id.as_deref(), Some("t3"));
+        assert_eq!(doc.board_id, None);
         assert_eq!(doc.column_id, None);
         assert_eq!(doc.claim, None);
     }

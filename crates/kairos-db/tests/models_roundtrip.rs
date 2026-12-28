@@ -400,7 +400,7 @@ async fn models_round_trip() {
             title: "Roundtrip PRD".into(),
             content: "prd content".into(),
             template_id: Some(prd.id),
-            board_id: initiative_board.id,
+            team_id: Some(team.id),
             created_by: user.id,
             updated_by: user.id,
         })
@@ -409,6 +409,7 @@ async fn models_round_trip() {
         .await
         .expect("inserting document");
     assert_eq!(document.template_id, Some(prd.id));
+    assert_eq!(document.team_id, Some(team.id));
 
     // adrs: on the ADR board, with a DATE column.
     let (adr_board, adr_columns) = board_with_columns(&mut conn, BoardLevel::Adr).await;
@@ -418,6 +419,7 @@ async fn models_round_trip() {
             short_code: "A-0001".into(),
             title: "Use diesel models".into(),
             content: "adr content".into(),
+            team_id: Some(team.id),
             board_id: Some(adr_board.id),
             column_id: Some(adr_columns[0].id),
             decision_maker: Some("Dylan".into()),

@@ -1427,7 +1427,7 @@ mod tests {
                 "kairos",
                 "documents",
                 "create",
-                "--board",
+                "--team",
                 "b",
                 "--title",
                 "t",
@@ -1505,10 +1505,16 @@ mod tests {
         // KAIROS-T-0794 (KAIROS-A-0088): a create has no `--content` and no
         // `--content-file` since 0.26.0. `edit` has them.
         for flag in ["--content", "--content-file"] {
-            for noun in ["strategies", "initiatives", "tasks", "documents", "adrs"] {
+            for (noun, place) in [
+                ("strategies", "--board"),
+                ("initiatives", "--board"),
+                ("tasks", "--board"),
+                ("documents", "--team"),
+                ("adrs", "--board"),
+            ] {
                 assert!(
                     Cli::try_parse_from([
-                        "kairos", noun, "create", "--board", "b-1", "--title", "x", flag, "body",
+                        "kairos", noun, "create", place, "b-1", "--title", "x", flag, "body",
                     ])
                     .is_err(),
                     "{noun} create {flag} is gone"
@@ -1648,6 +1654,40 @@ mod tests {
             Cli::try_parse_from(["kairos", "documents", "transition", "ACME-D-0001"]).is_err(),
             "documents must not offer transition"
         );
+
+        // KAIROS-T-0893 (KAIROS-A-0094): a document names one owner, a team or
+        // the organization, at the create and at the move. It has no board,
+        // and the refusal shows the two flags.
+        for (verb, team, organization) in [
+            (&["create", "--title", "t"][..], "--team", "--organization"),
+            (
+                &["move", "ACME-D-0001"][..],
+                "--to-team",
+                "--to-organization",
+            ),
+        ] {
+            let parse = |owner: &[&'static str]| {
+                let args = ["kairos", "documents"].iter().chain(verb).chain(owner);
+                Cli::try_parse_from(args.copied().collect::<Vec<_>>())
+            };
+            assert!(parse(&[team, "web"]).is_ok(), "{verb:?} {team}");
+            assert!(parse(&[organization]).is_ok(), "{verb:?} {organization}");
+            for refused in [
+                &[][..],
+                &[team, "web", organization][..],
+                &["--board", "web-delivery"][..],
+            ] {
+                let Err(error) = parse(refused) else {
+                    panic!("{verb:?} {refused:?} must be refused");
+                };
+                let error = error.to_string();
+                assert!(error.contains(team), "{verb:?} {refused:?}: {error}");
+                assert!(
+                    error.contains(organization),
+                    "{verb:?} {refused:?}: {error}"
+                );
+            }
+        }
 
         // KAIROS-I-0012: tasks (and only tasks) move between delivery boards.
         let cli = Cli::try_parse_from([

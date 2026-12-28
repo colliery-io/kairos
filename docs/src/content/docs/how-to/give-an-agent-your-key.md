@@ -118,7 +118,7 @@ kairos keys create --name ci-bot --scope manage_tasks,transition_items --scope-b
 kairos keys create --name reader --read-only
 
 # Each capability, purge and manage_structure too:
-kairos keys create --name admin-bot --scope manage_strategies,manage_initiatives,manage_tasks,manage_documents,manage_adrs,transition_items,configure_boards,administer_members,member,approve_proposals,pages,purge,manage_structure,file_backlog
+kairos keys create --name admin-bot --scope manage_strategies,manage_initiatives,manage_tasks,write_docs,transition_items,configure_boards,administer_members,member,approve_proposals,pages,purge,manage_structure,file_backlog
 ```
 
 The names come from [Capabilities](../../reference/capabilities/#the-names-of-a-scope).

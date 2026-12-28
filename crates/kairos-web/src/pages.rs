@@ -323,6 +323,10 @@ pub(crate) mod editor;
 pub(crate) mod mention;
 
 pub(crate) mod teams;
+
+/// The owner of a document or an ADR: a team, or the organization
+/// (KAIROS-T-0893).
+pub(crate) mod doc_owner;
 pub use teams::TeamPage;
 pub use teams::doc::TeamDocPage;
 

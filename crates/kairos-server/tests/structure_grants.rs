@@ -696,7 +696,7 @@ async fn an_admin_agent_sets_up_a_team_with_manage_structure() {
     let text = board_mcp
         .ok(
             "create_item",
-            json!({"item_type": "document", "board": "home-ops-delivery", "title": "Network plan"}),
+            json!({"item_type": "document", "team": "home-ops", "title": "Network plan"}),
         )
         .await;
     let doc_code = text
@@ -757,7 +757,7 @@ async fn an_admin_agent_sets_up_a_team_with_manage_structure() {
     org_mcp
         .ok(
             "grant_capability",
-            json!({"user": "alice@kairos.test", "capability": "manage_adrs", "board": "data-delivery"}),
+            json!({"user": "alice@kairos.test", "capability": "manage_tasks", "board": "data-delivery"}),
         )
         .await;
     // Not manage_structure: only an organization admin grants it.

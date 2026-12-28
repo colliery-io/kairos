@@ -373,7 +373,7 @@ fn a_rename_to_the_same_prefix_is_refused_and_changes_nothing() {
         &mut f.conn,
         ItemType::Task,
         task,
-        Some(f.colliery),
+        "COLLIERY",
         f.user,
         "test",
     )

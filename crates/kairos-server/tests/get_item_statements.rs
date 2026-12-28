@@ -195,12 +195,12 @@ async fn get_item_runs_few_statements_against_live_stack() {
         &send(
             Method::POST,
             "/api/documents".into(),
-            Some(json!({"title": "Design", "board": "payments-delivery", "content": "Why."})),
+            Some(json!({"title": "Design", "team": "payments", "content": "Why."})),
         )
         .await,
     );
-    // KAIROS-T-0735: the dictionary of the organization, on the board
-    // `strategy` (KAIROS-A-0079: the only dictionary).
+    // KAIROS-T-0735: the dictionary of the organization (KAIROS-A-0079:
+    // the only dictionary).
     #[derive(QueryableByName)]
     struct TemplateRow {
         #[diesel(sql_type = SqlUuid)]
@@ -218,7 +218,7 @@ async fn get_item_runs_few_statements_against_live_stack() {
             "/api/documents".into(),
             Some(json!({
                 "title": "Words of Acme",
-                "board": "strategy",
+                "organization": true,
                 "template_id": dictionary_template,
                 "content": format!(
                     "{table}| body | noun | The organization meaning. |\n\

@@ -251,7 +251,7 @@ pub const DEFAULT_TEMPLATES: [DefaultTemplate; 25] = [
         name: "Dictionary",
         item_type: "document",
         task_type: None,
-        use_when: "Use when you define a term of the organization. The organization has one dictionary, on the board strategy.",
+        use_when: "Use when you define a term of the organization. The organization has one dictionary, and the organization owns it.",
         content: include_str!("../default_templates/dictionary.md"),
         replaces: Some(
             "# Dictionary\n\nThe terms of the organization. Write one row for each term. The organization has one dictionary, on the board strategy.\n\n| Word | Part of speech | Meaning |\n|---|---|---|\n",
@@ -396,6 +396,31 @@ mod tests {
         include_str!("../migrations/tenant/2026-12-26-000100_support_template_plain/up.sql");
     const PUBLIC_SUPPORT_PLAIN_UP: &str =
         include_str!("../migrations/public/2026-12-26-000100_system_support_template_plain/up.sql");
+
+    const TENANT_DICTIONARY_UP: &str = include_str!(
+        "../migrations/tenant/2026-12-28-000500_dictionary_of_the_organization/up.sql"
+    );
+    const PUBLIC_DICTIONARY_UP: &str = include_str!(
+        "../migrations/public/2026-12-28-000100_system_dictionary_of_the_organization/up.sql"
+    );
+
+    /// KAIROS-T-0893: the new migrations replace the "use when" of the
+    /// dictionary, only where a released migration wrote it.
+    #[test]
+    fn the_dictionary_migrations_replace_the_released_use_when() {
+        for (name, released, migration) in [
+            ("tenant", TENANT_UP, TENANT_DICTIONARY_UP),
+            ("public", PUBLIC_UP, PUBLIC_DICTIONARY_UP),
+        ] {
+            let (_, old) = migration
+                .split_once("AND use_when = ")
+                .expect("the match on the old line");
+            assert!(
+                released.contains(old.trim().trim_end_matches(';')),
+                "{name}"
+            );
+        }
+    }
 
     /// KAIROS-T-0854: the new migrations replace the text of 0.26.0 with
     /// the text of the file, only where the template has the text of
@@ -636,10 +661,10 @@ mod tests {
     #[test]
     fn the_migrations_have_the_text_of_the_files() {
         let tenant = format!(
-            "{TENANT_UP}{TENANT_RESEARCH_UP}{TENANT_DESIGN_PACK_UP}{TENANT_SUPPORT_PLAIN_UP}"
+            "{TENANT_UP}{TENANT_RESEARCH_UP}{TENANT_DESIGN_PACK_UP}{TENANT_SUPPORT_PLAIN_UP}{TENANT_DICTIONARY_UP}"
         );
         let public = format!(
-            "{PUBLIC_UP}{PUBLIC_RESEARCH_UP}{PUBLIC_DESIGN_PACK_UP}{PUBLIC_SUPPORT_PLAIN_UP}"
+            "{PUBLIC_UP}{PUBLIC_RESEARCH_UP}{PUBLIC_DESIGN_PACK_UP}{PUBLIC_SUPPORT_PLAIN_UP}{PUBLIC_DICTIONARY_UP}"
         );
         for template in DEFAULT_TEMPLATES {
             let content = sql_literal(template.content);

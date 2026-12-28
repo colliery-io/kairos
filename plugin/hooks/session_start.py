@@ -408,7 +408,8 @@ def live_state_hint(values, board_folder=False):
             "delivery board of that team in `board`. The request goes to the "
             "entry column, in the support lane. An ADR about the work of your "
             "team goes on the ADR board of your team: `create_item` with "
-            f"`item_type: adr` and `board={adr_board}`. The "
+            f"`item_type: adr` and `board={adr_board}`. A document has no "
+            "board: name the owner in `team` (`whoami` lists your teams). The "
             "MCP client holds the authenticated session; this hook "
             "intentionally carries no credentials."
         )

@@ -23,7 +23,7 @@ async function mermaidDocument(page: Page, bearer: string): Promise<string> {
   // KAIROS-T-0792: a create takes no content; the text is an update.
   const response = await page.request.post('/api/documents', {
     headers: { authorization: `Bearer ${bearer}` },
-    data: { board: 'platform-delivery', title: 'A diagram' },
+    data: { team: 'platform', title: 'A diagram' },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   const made = await response.json();

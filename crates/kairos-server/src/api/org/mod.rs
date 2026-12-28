@@ -125,6 +125,17 @@ pub fn validate_capabilities(capabilities: &[String]) -> Result<(), ApiError> {
             ))
             .with_details(json!({ "field": "capabilities" })));
         }
+        // KAIROS-A-0094: the right on documents and ADRs is not a grant.
+        if kairos_core::abac::REMOVED_DOC_CAPABILITIES.contains(&capability.as_str())
+            || capability == kairos_core::abac::WRITE_DOCS
+        {
+            return Err(ApiError::validation(format!(
+                "{capability:?} is not a board capability. A member of a team writes the \
+                 documents and the ADRs of the team. To give a person that right, add the \
+                 person to the team."
+            ))
+            .with_details(json!({ "field": "capabilities" })));
+        }
         if !capability_vocabulary().any(|known| known == capability.as_str()) {
             return Err(ApiError::validation(format!(
                 "{capability:?} is not a capability. The capabilities are: {}.",
@@ -289,38 +300,37 @@ pub fn count_live_board_items(conn: &mut PgConnection, board_id: Uuid) -> Result
     Ok(total)
 }
 
-/// Refuse the delete of a board that is the OWNER of live documents
-/// (COLLIERY-T-0269): 422 `BOARD_OWNS_DOCUMENTS`. A document that names a
-/// board is not a card of it, so [`count_live_board_items`] does not count
-/// it. But a document always has an owner, and a deleted board is none.
+/// Refuse the delete of a team that OWNS live documents or ADRs
+/// (KAIROS-A-0094): 422 `TEAM_OWNS_DOCS`. Each one has an owner, and a
+/// deleted team is none. `details.items` has 20 short codes at most.
 ///
-/// `then` is the last sentence of the refusal: what the caller wanted to
-/// delete. `details.items` has 20 short codes at most.
-pub fn check_board_owns_no_document(
+/// Call it in the transaction of the delete, after
+/// `kairos_db::boards_for_team_delete`, which locks the team: no document can
+/// get this owner between the check and the delete.
+pub fn check_team_owns_no_docs(
     conn: &mut PgConnection,
-    board_id: Uuid,
-    board_name: &str,
-    then: &str,
+    team_id: Uuid,
+    team_name: &str,
 ) -> Result<(), ApiError> {
-    let documents =
-        kairos_db::items::live_documents_of_board(conn, board_id).map_err(ApiError::internal)?;
-    if documents.is_empty() {
+    let docs = kairos_db::items::live_docs_of_team(conn, team_id).map_err(ApiError::internal)?;
+    if docs.is_empty() {
         return Ok(());
     }
-    let count = documents.len();
-    let named: Vec<String> = documents.into_iter().take(20).collect();
+    let count = docs.len();
+    let named: Vec<String> = docs.into_iter().take(20).collect();
     Err(ApiError::unprocessable(
-        "BOARD_OWNS_DOCUMENTS",
+        "TEAM_OWNS_DOCS",
         format!(
-            "The board {board_name:?} is the owner of {count} live document{}: [{}]. Name a \
-             different board for each document (PATCH /api/documents/{{code}}/board) or \
-             archive it. {then}",
+            "The team {team_name:?} owns {count} live document{} or ADR{}: [{}]. Archive each \
+             one, or give a document to a different owner (PATCH \
+             /api/documents/{{code}}/owner). Then delete the team.",
+            if count == 1 { "" } else { "s" },
             if count == 1 { "" } else { "s" },
             named.join(", ")
         ),
     )
     .with_details(serde_json::json!({
-        "board_id": board_id,
+        "team_id": team_id,
         "item_count": count,
         "items": named,
     })))

@@ -129,16 +129,16 @@ test('a move with rename retires the old code, and its item page goes to the cur
 });
 
 // COLLIERY-T-3104: the owner control of a document has the same switch. A
-// document that platform-delivery owns moves to web-delivery with a rename:
+// document of the team platform goes to the team web with a rename:
 // it gets a WEB-D code, and the old code goes to the page of the new code.
-test('a document that moves to a new owner board with rename gets a code of that board', async ({
+test('a document that moves to a new owner with rename gets a code of that owner', async ({
   page,
 }) => {
   const token = await mintToken();
   const document = await createItem(SERVER, token, 'documents', {
     title: `E2E: a document with a new code ${Date.now().toString(36)}`,
-    content: 'The owner board changes, and the code too.',
-    board: BOARD_SLUG,
+    content: 'The owner changes, and the code too.',
+    team: 'platform',
   });
   const oldCode: string = document.short_code;
   expect(oldCode).toMatch(/^PLATFORM-D-\d{4,}$/);
@@ -148,15 +148,15 @@ test('a document that moves to a new owner board with rename gets a code of that
   let newCode = '';
   await test.step('the owner control moves the document with rename', async () => {
     await page.goto(`/items/${oldCode}`);
-    const control = page.locator('[data-testid="owner-board-control"]');
+    const control = page.locator('[data-testid="doc-owner-control"]');
     await expect(control).toBeVisible({ timeout: 15_000 });
-    await control.getByRole('button', { name: 'Change owner board' }).click();
-    await control.locator('select').selectOption(TARGET_SLUG);
-    const rename = control.getByRole('switch', { name: 'Give it a code of the new board' });
+    await control.getByRole('button', { name: 'Change owner' }).click();
+    await control.locator('select').selectOption('web');
+    const rename = control.getByRole('switch', { name: 'Give it a code of the new owner' });
     await expect(rename).toHaveAttribute('aria-checked', 'false');
     await rename.click();
     await expect(rename).toHaveAttribute('aria-checked', 'true');
-    await control.getByRole('button', { name: 'Set owner board' }).click();
+    await control.getByRole('button', { name: 'Set owner' }).click();
     await expect(page).toHaveURL(
       (url) => /^\/items\/WEB-D-\d{4,}$/.test(url.pathname) && !url.searchParams.has('retired'),
       { timeout: 15_000 },
@@ -164,7 +164,7 @@ test('a document that moves to a new owner board with rename gets a code of that
     newCode = new URL(page.url()).pathname.split('/').pop() ?? '';
     const moved = await api(token, 'GET', `/api/documents/${newCode}`);
     expect(moved.short_code).toBe(newCode);
-    expect(moved.content).toBe('The owner board changes, and the code too.');
+    expect(moved.content).toBe('The owner changes, and the code too.');
   });
 
   await test.step('the old code goes to the page of the current code', async () => {

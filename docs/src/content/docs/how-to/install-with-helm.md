@@ -2,7 +2,7 @@
 title: "Install Kairos on Kubernetes with Helm"
 ---
 
-Get a Kairos 0.26.0 deployment serving on a cluster you already run.
+Get a Kairos 0.27.0 deployment serving on a cluster you already run.
 
 **Before you start**, have all four:
 
@@ -123,7 +123,7 @@ mounts the Swagger UI at `/api/docs`.
 
 ```sh
 helm install kairos oci://ghcr.io/colliery-io/charts/kairos \
-  --version 0.26.0 -f my-values.yaml
+  --version 0.27.0 -f my-values.yaml
 ```
 
 `--version` is not optional in practice: the chart publishes no floating tag.
@@ -595,7 +595,7 @@ Changes that people and agents see:
   and its `.sha256` from the server. An upgrade of the CLI needs no access
   to github.com.
 - A CLI of 0.18 cannot read a link that is a path. When `KAIROS_PUBLIC_URL`
-  is not set, run `kairos self-update --version 0.26.0` once. That command
+  is not set, run `kairos self-update --version 0.27.0` once. That command
   downloads from GitHub. The next upgrades use the server.
 
 ### From 0.19.0 to 0.19.1
@@ -790,6 +790,16 @@ An ADR has no board now. It has one of three states: draft, decided or supersede
 - A person who had `approve_proposals` on an ADR board only cannot decide the
   proposals of its ADRs now. Grant it on the delivery board of the owner team.
 - Remove `adr_board` from `config.toml`. The CLI ignores it.
+
+An item can show images now (KAIROS-A-0091). These changes show too:
+
+- 4 migrations add the empty tables `images`, `image_bytes`, `image_uses` and
+  `image_removals`, and the triggers that fill `image_uses`. No row changes.
+- Kairos keeps the images in Postgres. Set `KAIROS_IMAGES_STORE=s3` to keep each
+  new image in a bucket. The page
+  [Configuration](../reference/configuration.md) gives the variables.
+- 2 migrations change one sentence of the template `support`: one for each tenant,
+  and one for new tenants. A template that you changed keeps its text.
 
 ## Trying it out without a database
 

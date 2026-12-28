@@ -165,6 +165,7 @@ async fn call(
 /// web, bob is in data.
 struct World {
     conn: PgConnection,
+    url: String,
     router: Router,
     svc: String,
     alice: String,
@@ -197,6 +198,7 @@ impl World {
         let router = app::router(app::state_with(base_config(&scratch_url), pool, auth));
         let mut world = World {
             conn,
+            url: scratch_url.clone(),
             router,
             svc,
             alice,
@@ -246,6 +248,10 @@ impl World {
                 .await;
         }
         world
+    }
+
+    fn connect(&self) -> PgConnection {
+        PgConnection::establish(&self.url).expect("the scratch database")
     }
 
     async fn send(&self, token: &str, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
@@ -715,6 +721,111 @@ async fn a_supersedes_edge_gives_and_takes_the_state() {
     )
     .await;
     assert_eq!(w.state(&old).await, "decided");
+}
+
+/// A `supersedes` edge changes the state of its target, so the right is that of
+/// the owner of the target: for the create and for the remove, with a source
+/// that is a draft too, and not for the creator of the target.
+#[tokio::test]
+async fn only_the_owner_of_the_target_lets_an_adr_supersede_it() {
+    let w = World::boot("kairos_adr_writes_cross_team_t0894_test").await;
+    let path = |code: &str, end: &str| format!("/api/adrs/{code}/{end}");
+    let of_web = w
+        .adr(&w.alice, json!({"title": "Use rows", "team": "web"}))
+        .await;
+    let of_data = w
+        .adr(&w.bob, json!({"title": "Use columns", "team": "data"}))
+        .await;
+    w.ok(&w.alice, "POST", &path(&of_web, "decide"), decision())
+        .await;
+    let edge = json!({"source_short_code": of_data, "target_short_code": of_web,
+                      "relationship": "supersedes"});
+    // Bob owns the source only, first as a draft and then decided.
+    w.no(
+        &w.bob,
+        ("POST", "/api/relationships"),
+        edge.clone(),
+        (403, "FORBIDDEN"),
+    )
+    .await;
+    w.ok(&w.bob, "POST", &path(&of_data, "decide"), decision())
+        .await;
+    w.no(
+        &w.bob,
+        ("POST", "/api/relationships"),
+        edge.clone(),
+        (403, "FORBIDDEN"),
+    )
+    .await;
+    let session = connect(&w.router, &w.bob).await;
+    let (is_error, text) = call(
+        &w.router,
+        &w.bob,
+        session.as_deref(),
+        "link_items",
+        json!({"source": of_data, "target": of_web, "relationship": "supersedes"}),
+    )
+    .await;
+    assert!(is_error && text.contains("web"), "{text}");
+    assert_eq!(w.state(&of_web).await, "decided");
+
+    // The creator of the target is not its owner after a change of owner.
+    let moved = w
+        .adr(&w.alice, json!({"title": "Use pages", "team": "web"}))
+        .await;
+    w.ok(
+        &w.svc,
+        "PATCH",
+        &path(&moved, "owner"),
+        json!({"team": "data"}),
+    )
+    .await;
+    w.no(
+        &w.alice,
+        ("POST", "/api/relationships"),
+        json!({"source_short_code": of_web, "target_short_code": moved,
+               "relationship": "supersedes"}),
+        (403, "FORBIDDEN"),
+    )
+    .await;
+
+    // Alice owns the target: she links, and Bob cannot take the edge away.
+    w.ok(
+        &w.bob,
+        "PUT",
+        &format!("/api/items/{of_web}/watch"),
+        json!({}),
+    )
+    .await;
+    let made = w.ok(&w.alice, "POST", "/api/relationships", edge).await;
+    assert_eq!(w.state(&of_web).await, "superseded");
+    let edge = format!(
+        "/api/relationships/{}",
+        made["id"].as_str().expect("the edge")
+    );
+    w.no(&w.bob, ("DELETE", &edge), Value::Null, (403, "FORBIDDEN"))
+        .await;
+
+    // The watcher of the target is told of the new state.
+    #[derive(diesel::QueryableByName)]
+    struct Text {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        body: String,
+    }
+    let mut conn = w.connect();
+    let told: Vec<Text> = diesel::sql_query(
+        "SELECT to_jsonb(n)::text AS body FROM org_acme.notifications n WHERE n.kind = 'watch'",
+    )
+    .load(&mut conn)
+    .expect("the notifications");
+    assert_eq!(told.len(), 1, "one change of state");
+    assert!(
+        told[0].body.contains(&of_web) && told[0].body.contains("superseded"),
+        "{}",
+        told[0].body
+    );
+    w.ok(&w.alice, "DELETE", &edge, Value::Null).await;
+    assert_eq!(w.state(&of_web).await, "decided");
 }
 
 #[tokio::test]

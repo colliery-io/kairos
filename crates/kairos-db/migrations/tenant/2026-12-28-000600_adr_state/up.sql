@@ -8,17 +8,17 @@
 -- 1. From the column of its board, by the name in any case: Draft and
 --    Discussion give `draft`, Decided gives `decided`, Superseded gives
 --    `superseded`. A column with a different name gives `decided` when it is
---    a done column, else `draft`, and a NOTICE names the board and the
+--    a done column, else `draft`, and a WARNING names the board and the
 --    column. An ADR on no board gives `draft`.
 -- 2. A draft that has a decision date AND a named decision maker gives
 --    `decided`: a person or an agent wrote the decision and did not move the
---    card. A NOTICE names each one. A draft with a date and no name stays a
---    draft, and a NOTICE names it.
--- 3. An ADR that a decided ADR supersedes gives `superseded`, with a NOTICE:
+--    card. A WARNING names each one. A draft with a date and no name stays a
+--    draft, and a WARNING names it.
+-- 3. An ADR that a decided ADR supersedes gives `superseded`, with a WARNING:
 --    the edge says so, and the card was not moved. From now on the edge
 --    alone gives that state.
 -- 4. An ADR of the column Superseded that no decided ADR supersedes stays
---    `superseded`, and a NOTICE names it.
+--    `superseded`, and a WARNING names it.
 --
 -- `superseded_from` is the state before `superseded`, for the way back when
 -- the edge goes. It is NULL in each other state. For an ADR of the column
@@ -29,6 +29,9 @@
 --
 -- Locks: ALTER TABLE takes the table for the time of the UPDATEs. `adrs` has
 -- some hundreds of rows (KAIROS-A-0062).
+--
+-- The messages are WARNINGs, not NOTICEs: the migration runner drops both, and
+-- Postgres writes a WARNING to its log by default.
 --
 -- Re-runnable: when the column `state` is there, nothing changes.
 DO $$
@@ -62,7 +65,7 @@ BEGIN
          GROUP BY b.slug, c.name, c.is_done
          ORDER BY b.slug, c.name
     LOOP
-        RAISE NOTICE 'KAIROS-T-0894: the ADR board % has the column "%", which is no default name. Its % ADR(s) get the state %.',
+        RAISE WARNING 'KAIROS-T-0894: the ADR board % has the column "%", which is no default name. Its % ADR(s) get the state %.',
             row_of.slug, row_of.name, row_of.adrs,
             CASE WHEN row_of.is_done THEN 'decided' ELSE 'draft' END;
     END LOOP;
@@ -86,10 +89,10 @@ BEGIN
          ORDER BY short_code
     LOOP
         IF btrim(COALESCE(row_of.decision_maker, '')) <> '' THEN
-            RAISE NOTICE 'KAIROS-T-0894: % is decided now: % decided it on %.',
+            RAISE WARNING 'KAIROS-T-0894: % is decided now: % decided it on %.',
                 row_of.short_code, row_of.decision_maker, row_of.decision_date;
         ELSE
-            RAISE NOTICE 'KAIROS-T-0894: % stays a draft: it has the decision date % and names no person.',
+            RAISE WARNING 'KAIROS-T-0894: % stays a draft: it has the decision date % and names no person.',
                 row_of.short_code, row_of.decision_date;
         END IF;
     END LOOP;
@@ -112,7 +115,7 @@ BEGIN
          GROUP BY t.short_code, t.state
          ORDER BY t.short_code
     LOOP
-        RAISE NOTICE 'KAIROS-T-0894: % is superseded now, and was %: % supersedes it.',
+        RAISE WARNING 'KAIROS-T-0894: % is superseded now, and was %: % supersedes it.',
             row_of.short_code, row_of.state, row_of.source;
     END LOOP;
     UPDATE adrs t
@@ -136,16 +139,16 @@ BEGIN
                               AND s.deleted_at IS NULL)
          ORDER BY t.short_code
     LOOP
-        RAISE NOTICE 'KAIROS-T-0894: % stays superseded: no decided ADR supersedes it.',
+        RAISE WARNING 'KAIROS-T-0894: % stays superseded: no decided ADR supersedes it.',
             row_of.short_code;
     END LOOP;
 
     FOR row_of IN SELECT state, count(*) AS adrs FROM adrs GROUP BY state ORDER BY state LOOP
-        RAISE NOTICE 'KAIROS-T-0894: % ADR(s) in the state %.', row_of.adrs, row_of.state;
+        RAISE WARNING 'KAIROS-T-0894: % ADR(s) in the state %.', row_of.adrs, row_of.state;
     END LOOP;
     SELECT count(*) INTO n FROM adrs WHERE column_id IS NULL;
     IF n > 0 THEN
-        RAISE NOTICE 'KAIROS-T-0894: % ADR(s) were on no board.', n;
+        RAISE WARNING 'KAIROS-T-0894: % ADR(s) were on no board.', n;
     END IF;
 END
 $$;

@@ -731,6 +731,7 @@ async fn mcp_endpoint_against_live_stack() {
         // KAIROS-T-0694: the count of the refusals (an organization admin).
         "refusal_counts",
         // KAIROS-T-0428: who decides the triage of intake on a board.
+        "set_adr_state",
         "set_agent_triage",
         // KAIROS-T-0641: the policies of a board.
         "set_board_policy",
@@ -814,6 +815,7 @@ async fn mcp_endpoint_against_live_stack() {
             "set_repository",
             "set_parent",
             "set_work_class",
+            "set_adr_state",
             "set_complexity",
             "set_team",
             "clear_team",
@@ -3045,7 +3047,7 @@ async fn mcp_endpoint_against_live_stack() {
         text.contains("VALIDATION") && text.contains("Send `board`"),
         "{text}"
     );
-    // Only tasks: an initiative is told to use transition_item instead.
+    // An initiative does not move: it is told to use transition_item instead.
     let text = session
         .call_ok(
             "create_item",
@@ -3059,7 +3061,7 @@ async fn mcp_endpoint_against_live_stack() {
             json!({"short_code": other, "to_board": "web-delivery"}),
         )
         .await;
-    assert!(text.contains("is not a task"), "{text}");
+    assert!(text.contains("Only a task can move"), "{text}");
     assert!(text.contains("transition_item"), "{text}");
     // Two-sided: bob may manage neither board. He did not file this task, so
     // the refusal names the missing capability and no more

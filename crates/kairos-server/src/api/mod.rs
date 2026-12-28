@@ -651,6 +651,11 @@ fn note_claim(
 /// function refuses that case: no other path writes a `blocks` edge. The
 /// remove keeps either end ([`require_edge_remove`]).
 ///
+/// A SECOND EXCEPTION (KAIROS-T-0894): a `supersedes` edge needs the right of
+/// the owner of the TARGET ADR, for the create and for the remove, because the
+/// edge changes its state ([`require_target_owner`]). So team A cannot retire
+/// a decision of team B.
+///
 /// Until COLLIERY-T-0228 `supports`, `informs` and `supersedes` needed
 /// the admin role, and `parent` and `blocks` looked at the creator of the
 /// source only (KAIROS-T-0111).
@@ -722,11 +727,41 @@ pub fn edge_create_rule(
         source.is_none(),
         target.is_none(),
     );
+    if outcome == EdgeCreate::Link && kind == RelationshipType::Supersedes {
+        require_target_owner(conn, role, user_id, target_id)?;
+    }
     if outcome == EdgeCreate::Link {
         note_claim(conn, user_id, (source_id, source_type))?;
         note_claim(conn, user_id, (target_id, target_type))?;
     }
     Ok(outcome)
+}
+
+/// The right on the TARGET of a `supersedes` edge (KAIROS-A-0095): the edge
+/// gives and takes the state of the target, so it needs the right that marks
+/// the target as decided. The right on the source is not enough, and neither
+/// is the creation of the target. The row is locked: an owner that changes at
+/// the same time is the owner of the check. An archived target too.
+fn require_target_owner(
+    conn: &mut PgConnection,
+    role: OrgRole,
+    user_id: Uuid,
+    target_id: Uuid,
+) -> Result<(), ApiError> {
+    use kairos_db::schema::adrs::dsl;
+    let owner: Option<Option<Uuid>> = dsl::adrs
+        .filter(dsl::id.eq(target_id))
+        .select(dsl::team_id)
+        .for_update()
+        .first(conn)
+        .optional()
+        .map_err(ApiError::internal)?;
+    // A target that is no ADR: the type rules of the graph refuse the edge.
+    let Some(owner) = owner else {
+        return Ok(());
+    };
+    let scope_board = abac::scope_board_of_owner(conn, owner).map_err(map_abac_error)?;
+    require_docs_write(conn, role, user_id, owner, scope_board)
 }
 
 /// The relationship type of a name, for the link rule. Each caller sends
@@ -1063,6 +1098,9 @@ pub fn require_edge_remove(
     target: EdgeEnd,
 ) -> Result<(), ApiError> {
     let (document_id, target_type) = target;
+    if relationship == RelationshipType::Supersedes.as_str() {
+        return require_target_owner(conn, role, user_id, target.0);
+    }
     if !is_document_parent_edge(relationship, target_type) {
         return require_edge_either_end(conn, role, user_id, relationship, source, target);
     }

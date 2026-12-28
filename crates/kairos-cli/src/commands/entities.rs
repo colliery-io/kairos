@@ -1552,7 +1552,7 @@ fn renamed_line(before: &str, after: &str) -> Option<String> {
 fn emit_owner(
     common: &Common,
     noun: &str,
-    item: &(impl EntityView + serde::Serialize),
+    item: &impl EntityView,
     team_id: Option<&str>,
 ) -> Result<(), CliError> {
     if common.json {

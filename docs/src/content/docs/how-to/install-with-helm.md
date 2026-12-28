@@ -737,10 +737,11 @@ These changes show after the upgrade. They apply to Compose too.
   - `documents_have_no_board` removes the column `documents.board_id`.
   - `dictionary_of_the_organization` changes one line of the template
     `dictionary`. A public migration does the same for new tenants.
-- `write_docs_capability` writes a NOTICE for each deleted grant, with the
-  board, the id of the user and the capability. Keep the output of the
-  migration run: it is the list of the people to add to a team.
-- A NOTICE with `ONLY GRANT` names a person who has no other grant on a strategy
+- `write_docs_capability` writes a WARNING for each deleted grant, with the
+  board, the id of the user and the capability. Each WARNING is in the log of
+  Postgres, not in the output of Kairos. Keep it: it is the list of the people to
+  add to a team.
+- A WARNING with `ONLY GRANT` names a person who has no other grant on a strategy
   or initiative board. That person cannot own an item of the board now. Grant
   `member` on the board to a person who must own its items.
 - Locks: `doc_owner_team` writes each row of `documents` and `adrs` one time and
@@ -768,22 +769,24 @@ An ADR has no board now. It has one of three states: draft, decided or supersede
   | Draft, Discussion | `draft` |
   | Decided | `decided` |
   | Superseded | `superseded` |
-  | A different name | `decided` in a done column, else `draft`. A NOTICE names it. |
+  | A different name | `decided` in a done column, else `draft`. A WARNING names it. |
 
 - `adr_state` then marks a draft as decided when it has a decision maker **and** a
-  decision date. A NOTICE names each one. To keep a draft, clear its decision date
-  before the upgrade, or run `kairos adrs reopen` after it. A draft with a date and
-  no name stays a draft, and a NOTICE names it.
+  decision date. A WARNING names each one. To keep a draft, run
+  `kairos adrs reopen` after the upgrade. A draft with a date and
+  no name stays a draft, and a WARNING names it.
 - `adr_state` makes an ADR superseded when a decided ADR has a `supersedes` edge to
-  it, also when its card was in a different column. A NOTICE names each one. An ADR
-  in the column Superseded with no such edge stays superseded, with a NOTICE.
+  it, also when its card was in a different column. A WARNING names each one. An ADR
+  in the column Superseded with no such edge stays superseded, with a WARNING.
 - `adrs_have_no_board` deletes the ADR boards, with their transitions and grants.
   The rows of the boards stay, so the old activity keeps its names. A link to an
   old ADR board opens the list of the ADRs of its owner.
-- `adrs_have_no_board` writes a NOTICE for each deleted grant and for each
+- `adrs_have_no_board` writes a WARNING for each deleted grant and for each
   dispatch target on an ADR board. It writes one for each agent key with a list
   of boards that has an ADR board. Such a key writes no ADR through it. It needs
   `write_docs` and the delivery board of the owner team.
+- A key with `write_docs` and a list of boards that has a delivery board can write
+  the ADRs of that team now.
 - A person who had `approve_proposals` on an ADR board only cannot decide the
   proposals of its ADRs now. Grant it on the delivery board of the owner team.
 - Remove `adr_board` from `config.toml`. The CLI ignores it.

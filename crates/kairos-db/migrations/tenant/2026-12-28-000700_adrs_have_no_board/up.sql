@@ -12,16 +12,19 @@
 --    a move has the names of the columns in its text.
 -- 3. The transitions and the grants of the ADR boards are deleted. No grant
 --    on such a board gave a right to write an ADR since `write_docs`. A
---    NOTICE names each grant: a person with `approve_proposals` there decides
+--    WARNING names each grant: a person with `approve_proposals` there decides
 --    the edge proposals of the ADRs of the team no more. The delivery board of
 --    the team has that right now, as for a document.
--- 4. A NOTICE names each dispatch target of an ADR board, which stays and
+-- 4. A WARNING names each dispatch target of an ADR board, which stays and
 --    sends nothing, and each agent key whose scope names an ADR board. Such a
 --    key writes no ADR now. It gets no other board: that would give it more.
 -- 5. A CHECK stops a live board with the level `adr`.
 --
 -- What is lost: which ADR board an ADR was on. The text of each version, the
 -- activity and the edges do not change.
+--
+-- The messages are WARNINGs, not NOTICEs: the migration runner drops both, and
+-- Postgres writes a WARNING to its log by default.
 --
 -- Re-runnable.
 DO $$
@@ -38,7 +41,7 @@ BEGIN
          WHERE b.board_level = 'adr'
          ORDER BY 1, 2, 3
     LOOP
-        RAISE NOTICE 'KAIROS-T-0894: deleted the grant % on the ADR board % of the user %.',
+        RAISE WARNING 'KAIROS-T-0894: deleted the grant % on the ADR board % of the user %.',
             gone.capability, gone.slug, gone.user_id;
     END LOOP;
     FOR gone IN
@@ -47,7 +50,7 @@ BEGIN
          WHERE b.board_level = 'adr' AND b.deleted_at IS NULL
          ORDER BY b.slug, w.name
     LOOP
-        RAISE NOTICE 'KAIROS-T-0894: the dispatch target "%" of the ADR board % sends nothing now.',
+        RAISE WARNING 'KAIROS-T-0894: the dispatch target "%" of the ADR board % sends nothing now.',
             gone.name, gone.slug;
     END LOOP;
     FOR gone IN
@@ -57,7 +60,7 @@ BEGIN
          GROUP BY k.id, k.name, k.user_id
          ORDER BY k.name
     LOOP
-        RAISE NOTICE 'KAIROS-T-0894: the agent key "%" of the user % is limited to the ADR board(s) %. It writes no ADR now. Make a new key.',
+        RAISE WARNING 'KAIROS-T-0894: the agent key "%" of the user % is limited to the ADR board(s) %. It writes no ADR now. Make a new key.',
             gone.name, gone.user_id, gone.slugs;
     END LOOP;
     FOR gone IN
@@ -66,7 +69,7 @@ BEGIN
          WHERE b.board_level = 'adr' AND b.deleted_at IS NULL
          ORDER BY b.slug
     LOOP
-        RAISE NOTICE 'KAIROS-T-0894: deleted the ADR board % (owner: %).', gone.slug, gone.owner;
+        RAISE WARNING 'KAIROS-T-0894: deleted the ADR board % (owner: %).', gone.slug, gone.owner;
     END LOOP;
 END
 $$;

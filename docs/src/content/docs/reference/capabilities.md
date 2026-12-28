@@ -467,10 +467,12 @@ principal can edit the item at one end. The source is sufficient, and the
 target is sufficient. [The edit rule](#the-edit-rule) decides each end. The
 create of a `blocks` edge needs the target: see
 [A `blocks` edge needs the blocked item](#a-blocks-edge-needs-the-blocked-item).
+A `supersedes` edge needs the owner of the target.
 
 | Relationship | Who can write it |
 |---|---|
-| `parent`, `supports`, `informs`, `supersedes`, `amends` | A principal who can edit the source **or** the target: its creator, **or** a holder of `manage_<type>` on its authorization board (for a document or an ADR, a member of the owner team), **or** an organization admin |
+| `parent`, `supports`, `informs`, `amends` | A principal who can edit the source **or** the target: its creator, **or** a holder of `manage_<type>` on its authorization board (for a document or an ADR, a member of the owner team), **or** an organization admin |
+| `supersedes` | A member of the owner team of the target ADR, **or** an organization admin. The edge changes the state of the target. The creator of the target has no right from that |
 | Create `blocks` | A principal who can edit the target, the blocked item. With the source only, the call makes a proposal |
 | Remove `blocks` | A principal who can edit the source **or** the target |
 

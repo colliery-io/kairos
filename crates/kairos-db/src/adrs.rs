@@ -203,12 +203,29 @@ fn write(
         format!("adr_state:{from}->{state} {decision}")
     };
     log(conn, actor, adr.id, details)?;
+    if from != state {
+        tell_of_state(conn, adr.id, state, actor)?;
+    }
     events::emit_item_event_by_id(conn, EventKind::ItemUpdated, "adr", adr.id, actor)?;
     Ok(AdrChange {
         adr: updated,
         from,
         changed: true,
     })
+}
+
+/// Tell the watchers of an ADR of its new state, and its linked pull requests:
+/// what the move of its card did.
+fn tell_of_state(
+    conn: &mut PgConnection,
+    id: Uuid,
+    state: AdrState,
+    actor: Uuid,
+) -> Result<(), DieselError> {
+    let event = kairos_core::notifications::WatchEvent::Moved;
+    crate::watches::on_watched(conn, id, event, Some(state.as_str()), actor)?;
+    crate::writeback::on_item_changed(conn, id)?;
+    Ok(())
 }
 
 fn log(
@@ -409,6 +426,7 @@ pub(crate) fn refresh_targets(
             target.id,
             format!("adr_state:{}->{state}{why}", target.state),
         )?;
+        tell_of_state(conn, target.id, state, actor)?;
         events::emit_item_event_by_id(conn, EventKind::ItemUpdated, "adr", target.id, actor)?;
     }
     Ok(())

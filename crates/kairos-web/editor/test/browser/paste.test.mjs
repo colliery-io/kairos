@@ -26,14 +26,21 @@ async function paste(data, { stored = EMPTY, shift = false } = {}) {
     window.handle = await KairosEditor.mount(document.getElementById('editor'), { markdown });
   }, stored);
   await page.locator('.ProseMirror').focus();
-  await page.evaluate(() => {
-    const walker = document.createTreeWalker(document.querySelector('.ProseMirror'), NodeFilter.SHOW_TEXT);
-    while (!walker.nextNode().data?.includes('HERE'));
-    const { currentNode: node } = walker;
-    const at = node.data.indexOf('HERE');
-    getSelection().setBaseAndExtent(node, at, node, at + 4);
+  // ProseMirror puts its own selection back 20 ms after the first focus. A
+  // selection that a script sets in that time can go, so set it until it stays.
+  const selected = await page.evaluate(async () => {
+    for (let turn = 0; turn < 50; turn += 1) {
+      const walker = document.createTreeWalker(document.querySelector('.ProseMirror'), NodeFilter.SHOW_TEXT);
+      while (!walker.nextNode().data?.includes('HERE'));
+      const { currentNode: node } = walker;
+      const at = node.data.indexOf('HERE');
+      getSelection().setBaseAndExtent(node, at, node, at + 4);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      if (getSelection().toString() === 'HERE') return true;
+    }
+    return false;
   });
-  await page.waitForTimeout(60);
+  assert.ok(selected, 'the editor did not take the selection');
   if (shift) await page.keyboard.down('Shift');
   await page.evaluate((given) => {
     const clipboardData = new DataTransfer();

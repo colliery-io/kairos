@@ -701,8 +701,14 @@ async fn a_supersedes_edge_gives_and_takes_the_state() {
             .map(|adr| adr["short_code"].as_str().expect("a code").to_string())
             .collect()
     };
-    assert_eq!(found(json!({"state": ["superseded"]})).await, [old.clone()]);
-    assert_eq!(found(json!({"state": ["decided"]})).await, [new.clone()]);
+    assert_eq!(
+        found(json!({"state": ["superseded"]})).await,
+        std::slice::from_ref(&old)
+    );
+    assert_eq!(
+        found(json!({"state": ["decided"]})).await,
+        std::slice::from_ref(&new)
+    );
     assert!(found(json!({"state": ["draft"]})).await.is_empty());
     w.no(
         &w.bob,

@@ -155,6 +155,9 @@ test('a hand-off to alice shows in her bell, and Mark read clears it', async ({ 
     await post(alice, `/api/tasks/${code}/hand-off`, { to: 'bob@kairos.test' });
     await post(bob, `/api/tasks/${code}/hand-off`, { to: 'alice@kairos.test' });
     await expect(count).toHaveCount(1, { timeout: 15_000 });
+    // The bell and the page read their lists apart. The button marks only what
+    // the page shows, so wait for the new row.
+    await expect(row.first()).toHaveAttribute('data-unread', 'true', { timeout: 15_000 });
     await page
       .locator('.cl-appshell__main')
       .getByRole('button', { name: 'Mark all read', exact: true })

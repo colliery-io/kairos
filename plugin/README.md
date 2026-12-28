@@ -349,8 +349,8 @@ the command; when they fail, it asks.
 `hooks/memory_reminder.py` is a `PreToolUse` hook on `Write`, `Edit` and `MultiEdit`
 (KAIROS-T-0502, COLLIERY-I-0628). When the file is in a memory folder
 (`.claude/projects/<name>/memory/`, or `CLAUDE_MEMORY_DIR`), it reminds: a fact about the
-system under work belongs in Kairos, in an ADR (`create_item` with `item_type: adr` on the
-`adr_board` of the wiring), the spec document or a note on the initiative; local memory holds
+system under work belongs in Kairos, in an ADR (`create_item` with `item_type: adr` and
+the owner in `team`), the spec document or a note on the initiative; local memory holds
 the preferences and the tooling of the person. It reminds and never refuses: the output is
 `additionalContext` only, with no `permissionDecision`, so the normal permission flow of the
 tool decides. It does not read the text of the write.
@@ -363,13 +363,13 @@ tool decides. It does not read the text of the write.
 
 `hooks/adr_context.py` is a `PreToolUse` hook on `Write`, `Edit` and `MultiEdit`
 (KAIROS-T-0702, COLLIERY-I-0659). When the file cites ADRs by short code (for example
-`KAIROS-A-0031`), it gives the agent one block before the edit: the code, the column and the
+`KAIROS-A-0031`), it gives the agent one block before the edit: the code, the state and the
 title of each cited ADR, the successor of a superseded ADR, the amendments, the revisit
 condition and date (`revisit_when`, `revisit_on`, KAIROS-A-0070), and a line for a code that
 the deployment does not know. The states come from
 `kairos adrs check <file> --board-prefixes --json`, with the login or the key of the person
 (KAIROS-T-0711). The CLI uses the binding of the checkout of the file, and reads only the codes
-with the prefix of an ADR board of that deployment. A code of another organization or
+with the prefix of a board of that deployment. A code of another organization or
 deployment is "not known to this deployment": the hook does not tell the agent to remove it.
 
 - It runs in a wired checkout only: the nearest folder with `.git` above the file has the
@@ -387,8 +387,7 @@ deployment is "not known to this deployment": the hook does not tell the agent t
 
 `/kairos:bootstrap` records the checkout's repository (`repository` of the `[[project]]` in
 `config.toml`, matched from `git remote get-url origin` against the tenant's
-directory), the delivery board of the team of the principal that connects (`team_board`), and the
-ADR board of that team, or of the organization when the team has none (`adr_board`).
+directory), and the delivery board of the team of the principal that connects (`team_board`).
 The team decides the board of a task; the repository is an optional link that says where the
 code is (COLLIERY-A-0023). Every repository has exactly one owning team, and a task on any
 team's board may link to it. `implement` works the team board filtered by this repository and

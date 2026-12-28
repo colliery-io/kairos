@@ -41,7 +41,7 @@ Run `kairos <command> --help` for the arguments. Show the person each command be
 
 ## 1. Read the state
 
-Find the team with `whoami` (your teams) and `my_boards` (boards, columns, the team of each ADR board). For a team that does not exist yet, go to step 2.
+Find the team with `whoami` (your teams) and `my_boards` (boards, columns). For a team that does not exist yet, go to step 2.
 
 Collect:
 
@@ -51,7 +51,6 @@ Collect:
 | Members | `kairos teams members list <TEAM>` (slug or UUID; no MCP tool reads members) |
 | Delivery board: prefix, columns, entry column, WIP limits | `my_boards`; `kairos boards show <BOARD>` |
 | Transitions | `kairos boards transitions list <BOARD>` (no MCP tool reads them) |
-| ADR board | `my_boards` (`ADR board of the team <slug>`) |
 | Repositories, each with one owner team | `list_repositories {team}`, `get_repository` |
 | Team page: the charter and the tree | `team_pages {team}`, then `team_pages {team, page: "charter"}` |
 | Dispatch rules of the board | `list_dispatch_rules {board}` |
@@ -62,7 +61,6 @@ Then show the checklist. Mark each line **ok**, **missing** or **to check**. Exa
 Team platform — checklist
   ok       team, stream_aligned, 4 members
   ok       delivery board platform-delivery (PLAT), entry column Backlog
-  to check ADR board: none (does the team record its own decisions?)
   missing  repository payments-api has no owner team here
   missing  charter: still the empty skeleton
   to check dispatch: no rules (does the team use a board session?)
@@ -72,7 +70,7 @@ Ask the person which lines to work on, in which order.
 
 ## 2. The team and its members
 
-- **No team:** `create_team {name, slug, code_prefix}`. It makes the team and its delivery board (`{slug}-delivery`); an ADR board is a question of step 3. The prefix does not change later, so agree it with the person first.
+- **No team:** `create_team {name, slug, code_prefix}`. It makes the team and its delivery board (`{slug}-delivery`). The prefix does not change later, so agree it with the person first.
 - **A different name or type:** `update_team`.
 - **Members:** `add_team_member {team, user}` for each person. Membership gives `manage_tasks` and `transition_items` on the boards of the team. It also gives the right to write the documents, the ADRs and the pages of the team. `remove_team_member` takes a person off.
 - **An agent of the team** (a service account or the agent key of a person) must also be a member to edit the team page. A board capability does not give that right.
@@ -86,7 +84,7 @@ The delivery board gets the default columns and transitions. Change them only wh
 
 - **Columns:** `add_column`, `update_column` (name, position, WIP limit, done column), `remove_column`.
 - **Transitions:** `set_transition`. A board allows one-column hops by default.
-- **No ADR board, and the team wants one:** `create_board {board_level: "adr", team, ...}` with the prefix of the team.
+- **Decisions:** an ADR has no board. `create_item {item_type: adr, team, ...}` makes a draft of the team, and `set_adr_state` marks it as decided.
 
 ## 4. Repositories
 

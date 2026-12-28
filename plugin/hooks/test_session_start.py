@@ -28,8 +28,8 @@ SPEC.loader.exec_module(session_start)
 
 
 class LiveStateHint(unittest.TestCase):
-    def test_an_adr_goes_on_the_adr_board_of_the_team(self):
-        # COLLIERY-T-3102: a team can have an ADR board of its own.
+    def test_an_adr_has_an_owner_and_no_board(self):
+        # KAIROS-T-0894: an old `adr_board` of the wiring changes nothing.
         hint = session_start.live_state_hint(
             {
                 "repository": "payments-api",
@@ -37,8 +37,9 @@ class LiveStateHint(unittest.TestCase):
                 "adr_board": "platform-adrs",
             }
         )
-        self.assertIn("`board=platform-adrs`", hint)
-        self.assertIn("ADR board of your team", hint)
+        self.assertIn("A document and an ADR have no board", hint)
+        self.assertIn("`set_adr_state`", hint)
+        self.assertNotIn("platform-adrs", hint)
 
     def repo_hint(self):
         return session_start.live_state_hint(
@@ -327,7 +328,7 @@ class WorktreeWiring(unittest.TestCase):
 
     WIRING = {
         "deployment_url": "http://127.0.0.1:9", "tenant": "acme",
-        "repository": "payments-api", "team_board": "platform", "adr_board": "platform-adrs",
+        "repository": "payments-api", "team_board": "platform",
     }
 
     def setUp(self):
@@ -393,7 +394,7 @@ class WorktreeWiring(unittest.TestCase):
         out = self.run_script("session_start.py")
         context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("- repository: payments-api", context)
-        self.assertIn("- adr_board: platform-adrs", context)
+        self.assertIn("- team_board: platform", context)
 
     def test_the_compaction_hook_in_a_worktree_gives_the_wiring_of_the_clone(self):
         import json
@@ -405,7 +406,7 @@ class WorktreeWiring(unittest.TestCase):
         context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("- repository: payments-api", context)
 
-    def test_the_rules_and_the_reminder_in_a_worktree_read_the_clone(self):
+    def test_the_rules_in_a_worktree_read_the_clone(self):
         def load(name):
             spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + ".py"))
             module = importlib.util.module_from_spec(spec)
@@ -414,7 +415,6 @@ class WorktreeWiring(unittest.TestCase):
 
         with unittest.mock.patch.dict(os.environ, self.env):
             self.assertEqual(load("kairos_rules").deployment_url(), "http://127.0.0.1:9")
-            self.assertEqual(load("memory_reminder").adr_board(), "platform-adrs")
             self.assertTrue(load("index_update").is_wired(self.worktree))
 
 

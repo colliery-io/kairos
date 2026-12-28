@@ -362,7 +362,7 @@ class Subagents(Harness):
                 "deployment": {"value": "https://kairos.example.test", "from": "project", "entry": "x"},
                 "tenant": {"value": "acme", "from": "project", "entry": "x"},
                 "team_board": {"value": "web", "from": "project", "entry": "x"},
-                "adr_board": {"value": "web-adrs", "from": "default"},
+                "initiative_board": {"value": "initiatives", "from": "default"},
             },
         }
         path = os.path.join(bin_dir, "kairos")
@@ -388,7 +388,7 @@ class Subagents(Harness):
         self.assertLess(rules, index)
         self.assertLess(index, lead)
         self.assertIn("- tenant: acme [config.toml [[project]] x]", text)
-        self.assertIn("- adr_board: web-adrs [config.toml [default]]", text)
+        self.assertIn("- initiative_board: initiatives [config.toml [default]]", text)
         self.assertIn("https://kairos.example.test/items/<CODE>", text)
         self.assertIn(f"Checkouts: {self.project}.", text)
         # The lines for the main agent only are not there.

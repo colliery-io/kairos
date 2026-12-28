@@ -2,14 +2,14 @@
 """The ADRs of a file before an edit (KAIROS-T-0702, COLLIERY-I-0659): a
 PreToolUse hook on Write, Edit and MultiEdit. When the file cites ADRs by
 short code (`KAIROS-A-0031`), it gives the agent one short block: the code,
-the title and the column of each cited ADR, the successor of a superseded
+the title and the state of each cited ADR, the successor of a superseded
 ADR, and the amendments. Then the agent edits with the decisions of the
 file in view, not only the decisions of the repository.
 
 The states come from `kairos adrs check <file> --board-prefixes --json`
 (the resolver of KAIROS-T-0701), with the exit code and the JSON only
 (KAIROS-A-0031 rule 4). The CLI uses the binding of the checkout of the
-file, and reads only the codes with the prefix of an ADR board of that
+file, and reads only the codes with the prefix of a board of that
 deployment (KAIROS-T-0711). A code that the deployment does not know (a
 code of another organization or deployment, or a typo) is "not known to
 this deployment": the hook does not tell the agent to remove it. The hook

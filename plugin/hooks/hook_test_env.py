@@ -132,7 +132,6 @@ BINDING_KEYS = {
     "delivery_stream": "delivery_stream",
     "team_board": "team_board",
     "initiative_board": "initiative_board",
-    "adr_board": "adr_board",
 }
 
 

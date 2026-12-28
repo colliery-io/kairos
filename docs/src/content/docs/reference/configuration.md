@@ -1224,11 +1224,10 @@ transitions are data and may be changed afterwards.
 | `strategy` | Draft, Review, Active, Monitoring, Completed | Draft → Review → Active → Monitoring → Completed |
 | `initiative` | Discovery, Design, Decompose, Ready, Active, Monitoring, Completed | Discovery → Design → Decompose → Ready → Active → Monitoring → Completed |
 | `delivery` | Backlog, Todo, Blocked, Active, Completed | Backlog → Todo → Active → Completed, plus Todo ↔ Blocked and Active ↔ Blocked |
-| `adr` | Draft, Discussion, Decided, Superseded | Draft → Discussion → Decided → Superseded |
 
 The delivery graph is the only one that is not a straight line: Blocked is
 reachable from Todo and from Active, and returns to whichever it came from.
-The strategy, initiative and ADR graphs are forward-only, so an item cannot be
+The strategy and initiative graphs are forward-only, so an item cannot be
 moved back a column — a correction is a new item, not a reversal.
 
 Stored in `public.system_board_defaults`, one row per level.
@@ -1291,7 +1290,8 @@ team_board = "other-delivery"
 | `deployment` | The deployment URL. |
 | `tenant` | The tenant of a login. A key carries its tenant, so the CLI does not send this value with a key. |
 | `repository` | The slug of the repository in Kairos. |
-| `team_board`, `initiative_board`, `adr_board` | The slugs of the boards. |
+| `team_board`, `initiative_board` | The slugs of the boards. |
+| `adr_board` | Retired: an ADR has an owner and no board (KAIROS-A-0095). The CLI reads the key and ignores it, and `kairos config show` says so. Remove it. |
 | `delivery_stream` | The delivery stream of the team. |
 
 The CLI, the plugin hooks and the plugin MCP server (`kairos mcp-proxy`) use
@@ -1628,7 +1628,7 @@ ADR, by file, with its line, its context and its symbol.
 
 `get_repository` lists the ADRs that the code cites, in the section "ADRs
 that the code cites". The list comes from the newest code index of the
-default branch. Each line has the ADR, its column, and the count of its
+default branch. Each line has the ADR, its state, and the count of its
 places and of its files. For a code that no ADR of the organization has,
 the line says so.
 

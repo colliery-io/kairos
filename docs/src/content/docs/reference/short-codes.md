@@ -39,11 +39,9 @@ The board of an item gives its prefix:
 |---|---|
 | Task | Its delivery board. |
 | Initiative | Its initiative board. |
-| ADR | Its ADR board. |
 | Strategy | Its strategy board. |
-| Document of a team | The delivery board of the team. With no live delivery board, the prefix of the organization. |
-| Document of the organization | None: the prefix of the organization. |
-| An ADR with no board | The prefix of the organization: the organization slug in capitals, with letters and digits only. |
+| Document or ADR of a team | The delivery board of the team. With no live delivery board, the prefix of the organization. |
+| Document or ADR of the organization | None: the prefix of the organization. It is the organization slug in capitals, with letters and digits only. |
 
 ### Two boards with one prefix
 
@@ -54,22 +52,21 @@ board gives its types:
 |---|---|
 | strategy | `S` |
 | initiative | `I` |
-| delivery | `T`, `D` |
-| ADR | `A` |
+| delivery | `T`, `D`, `A` |
 
 Two live boards of the same level cannot have the same prefix. A create with
 such a prefix gets 409 `CONFLICT`. The refusal names the board that has the
 prefix. Thus a short code alone always finds one item.
 
-Example: the boards `initiatives`, `adrs`, `strategy` and
+Example: the boards `initiatives`, `strategy` and
 `colliery-io-delivery` all have the prefix `COLLIERY`. The board `skadi` has
 the prefix `SKADI`.
 
-### The ADR board of a team
+### The code of an ADR
 
-A team can have one ADR board for its delivery ADRs. That board has the prefix
-of the team: the prefix of the delivery board of the team. An ADR on it gets a
-code such as `SKADI-A-0001`. See [Set up a board](../../how-to/set-up-a-board/).
+An ADR gets its code from its owner, as a document does (KAIROS-A-0095). An ADR of
+the team Skadi gets a code such as `SKADI-A-0001`. The ADRs from before 0.27.0 keep
+their codes.
 
 ## Numbers
 

@@ -311,13 +311,15 @@ differ.
 | `promote-note` | yes | yes | yes | yes | yes |
 | `diff` | yes | yes | yes | yes | yes |
 | `links` | yes | yes | yes | yes | yes |
-| `transition` | yes | yes | yes | no | yes |
-| `move` | no | no | yes | yes | no |
+| `transition` | yes | yes | yes | no | no |
+| `move` | no | no | yes | yes | yes |
 | `claim` | no | no | yes | no | no |
 | `hand-off` | no | no | yes | no | no |
 | `release` | no | no | yes | no | no |
 | `cancel` | no | no | yes | no | no |
-| `reopen` | no | no | yes | no | no |
+| `reopen` | no | no | yes | no | yes |
+| `decide` | no | no | no | no | yes |
+| `decision` | no | no | no | no | yes |
 | `lane` | no | no | yes | no | no |
 | `set-parent` | no | yes | yes | no | no |
 | `complexity` | no | yes | no | no | no |
@@ -331,12 +333,12 @@ differ.
 `adrs check` checks the ADR citations of a tree; see
 [`adrs check`](#adrs-check). `adr` is an alias of the noun `adrs`.
 
-`documents` has no `transition` verb: documents have no board placement, and
-carry an editorial lifecycle instead of a column. `documents lifecycle` sets
-it. `move` exists on `tasks`
-and on `documents`. `tasks move` moves a task to a different delivery board.
-`documents move` gives a document to a different owner: a team or the
-organization. See
+`documents` and `adrs` have no `transition` verb: they have an owner and no
+board. A document has an editorial lifecycle, and `documents lifecycle` sets
+it. An ADR has a state (KAIROS-A-0095), and `adrs decide` and `adrs reopen` set
+it. `tasks move` moves a task to a different delivery board.
+`documents move` and `adrs move` give the item to a different owner: a team or
+the organization. See
 [Flight levels](../../explanation/flight-levels/) and
 [Teams and boards](../../explanation/teams-and-boards/).
 
@@ -484,6 +486,9 @@ of the task, or `-`.
 `documents show` and `adrs show` print the line `owner`. It has the id of the
 owner team, or `organization`.
 
+`adrs show` prints the lines `state`, `decision_maker` and `decision_date`.
+`adrs list` has the column `STATE`.
+
 `documents show` and `adrs show` print the line `impacts`. It has the slugs of
 the repositories that the item impacts, or `-`. The mark `[archived]` shows a
 repository that is not live.
@@ -553,8 +558,8 @@ Board placement per noun:
 | `documents` | `--team <TEAM>` | slug or UUID | required, or `--organization` | The owner team of the document. Its members can write the document. The code of the document gets the prefix of the team. A document has no board. |
 | `documents` | `--organization` | flag | required, or `--team` | The organization is the owner. Only an organization admin can do this. |
 | `documents` | `--parent <SHORT_CODE>` | string | none | The workflow item the document supports. It does not give the document an owner. |
-| `adrs` | `--board <BOARD>` | slug or UUID | none | ADR board. Omitting it creates an off-board ADR, which is an org-admin operation. |
-| `adrs` | `--column <COLUMN>` | name (with `--board`) or UUID | the board's first column | Column to place it in. |
+| `adrs` | `--team <TEAM>` | slug or UUID | required, or `--organization` | The owner team of the ADR. Its members can write the ADR. The code of the ADR gets the prefix of the team. An ADR has no board. |
+| `adrs` | `--organization` | flag | required, or `--team` | The organization is the owner. Only an organization admin can do this. |
 
 Options specific to one noun:
 
@@ -570,7 +575,7 @@ Options specific to one noun:
 | `tasks` | `--repo <REPOSITORY>` | slug or UUID | none | Repository the task links to. It can be any repository, of any team. It does not choose the board. |
 | `tasks` | `--parent <INITIATIVE>` | short code | none | The parent initiative. Kairos writes the task and the `parent` edge in one transaction: a refused parent leaves no task (KAIROS-T-0572). In a claims column, `parent_gate` applies. |
 | `documents` | `--template <TEMPLATE>` | slug or UUID | none | Template to stamp content and metadata defaults from. |
-| `adrs` | `--decision-maker <DECISION_MAKER>` | string | none | Decision maker. |
+| `adrs` | `--decision-maker <DECISION_MAKER>` | string | none | Who decides. The new ADR is a draft: [`adrs decide`](#adrs-decide) marks it as decided. |
 | `adrs` | `--decision-date <DATE>` | `YYYY-MM-DD` | none | Decision date. |
 | `adrs` | `--parent <SHORT_CODE>` | short code | none | The strategy, initiative or task that the ADR supports. Kairos writes the ADR and the `supports` edge in one transaction: a refused parent leaves no ADR (KAIROS-T-0591). |
 
@@ -580,9 +585,9 @@ Options specific to one noun:
 of the hierarchy, so it has no parent. To link an item after the create, use
 [`kairos link`](#kairos-link).
 
-`documents create` needs `--team` or `--organization`, and not the two. With
-`--parent` too, the document also supports that item. You must be a member of
-the team, or an organization admin. To say that the document impacts a
+`documents create` and `adrs create` need `--team` or `--organization`, and not
+the two. With `--parent` too, the new item also supports that item. You must be a member of
+the team, or an organization admin. To say that the item impacts a
 repository, use [`kairos repos link`](#kairos-repos-link).
 
 A caller without `manage_tasks` on the board creates a request. The request
@@ -634,8 +639,7 @@ ACME-T-0012". With `--json`, the response has `note_id`.
 ### `<noun> promote-note`
 
 ```
-kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind adr --board <BOARD> [--title <TITLE>] [OPTIONS]
-kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind document (--team <TEAM> | --organization) [--title <TITLE>] [OPTIONS]
+kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind <KIND> (--team <TEAM> | --organization) [--title <TITLE>] [OPTIONS]
 ```
 
 | Argument / Option | Type | Default | Description |
@@ -643,9 +647,8 @@ kairos <noun> promote-note <SHORT_CODE> <NOTE_ID> --kind document (--team <TEAM>
 | `<SHORT_CODE>` | string | required | The item's short code. |
 | `<NOTE_ID>` | string | required | The id of the note, as `show` lists it: `n-3`. |
 | `--kind <KIND>` | `adr` \| `document` | required | What the note becomes. |
-| `--board <BOARD>` | slug or UUID | required for an ADR | The ADR board that gets the ADR. |
-| `--team <TEAM>` | slug or UUID | required for a document, or `--organization` | The owner team of the document. |
-| `--organization` | flag | required for a document, or `--team` | The organization owns the document. Only an organization admin can do this. |
+| `--team <TEAM>` | slug or UUID | required, or `--organization` | The owner team of the new item. |
+| `--organization` | flag | required, or `--team` | The organization owns the new item. Only an organization admin can do this. |
 | `--title <TITLE>` | string | the first line of the note | The title of the new item. |
 
 Turns a note into a draft ADR or document. The new item has the text of the
@@ -679,7 +682,7 @@ Active.` Before KAIROS-T-0589, it gave the id of the column.
 
 A target outside the board's transition graph is rejected with 422
 `INVALID_TRANSITION`, and the rejection lists the allowed target columns by
-name and id. Not available on `documents`.
+name and id. Not available on `documents` and `adrs`.
 
 A task that a person moves to Active gets the [claim](../glossary/#claim) of the
 person. `tasks show` shows it in the field `claim`. A task with a live state
@@ -907,28 +910,69 @@ command prints one line:
 State of ACME-T-0001: branch acme-t-0001 at abc1234, pushed, PR https://github.com/acme/app/pull/12. Next: Wait for CI. (updated 2026-10-15 by Robin)
 ```
 
-### `documents move`
+### `documents move`, `adrs move`
 
 ```
 kairos documents move <SHORT_CODE> (--to-team <TEAM> | --to-organization) [OPTIONS]
+kairos adrs move <SHORT_CODE> (--to-team <TEAM> | --to-organization) [OPTIONS]
 ```
 
 | Argument / Option | Type | Default | Description |
 |---|---|---|---|
-| `<SHORT_CODE>` | string | required | The short code of the document. |
+| `<SHORT_CODE>` | string | required | The short code of the document or the ADR. |
 | `--to-team <TEAM>` | slug or UUID | required, or `--to-organization` | The new owner team. |
-| `--to-organization` | flag | required, or `--to-team` | Give the document to the organization. Only an organization admin can do this. |
-| `--rename` | flag | off | Give the document the next code of the new owner. |
+| `--to-organization` | flag | required, or `--to-team` | Give the item to the organization. Only an organization admin can do this. |
+| `--rename` | flag | off | Give the item the next code of the new owner. |
 
-The command changes the owner of the document. You must be a member of the owner
+The command changes the owner of the item. An ADR keeps its state. You must be a member of the owner
 team now and of the new owner team, or an organization admin. The creator of the
-document gets no right to change its owner.
+item gets no right to change its owner.
 
-The command prints the owner of the document after the call:
+The command prints the owner of the item after the call:
 
 ```text
 The owner of the document ACME-D-0004 is the team <team-id>.
 ```
+
+### `adrs decide`
+
+```
+kairos adrs decide <SHORT_CODE> --by <NAME> --on <DATE> [--commit <SHA>] [OPTIONS]
+```
+
+| Argument / Option | Type | Default | Description |
+|---|---|---|---|
+| `<SHORT_CODE>` | string | required | The short code of the ADR. |
+| `--by <NAME>` | string | required, when the ADR has none | Who decided: the name of a person or of a group. |
+| `--on <DATE>` | `YYYY-MM-DD` | required, when the ADR has none | When they decided. |
+| `--commit <SHA>` | string | none | The commit of the main branch at the decision. It goes in the metadata `accepted_commit`, which [`adrs check`](#adrs-check) reads. |
+
+Marks an ADR as decided (KAIROS-A-0095). The state, the name, the date and the
+commit are one write. On a decided ADR, the command corrects the name and the
+date. You must be a member of the owner team, or an organization admin.
+
+Each ADR to which this one has a `supersedes` edge becomes `superseded`. No
+command sets that state. A superseded ADR refuses `decide` and `reopen` with
+[`ADR_SUPERSEDED`](../errors/).
+
+### `adrs reopen`
+
+```
+kairos adrs reopen <SHORT_CODE> [OPTIONS]
+```
+
+Takes the mark back: a decided ADR is a draft again. The ADR keeps who decided
+and when. An ADR that this one supersedes gets its state from before. The right
+is that of `adrs decide`.
+
+### `adrs decision`
+
+```
+kairos adrs decision <SHORT_CODE> [--by <NAME>] [--on <DATE>] [OPTIONS]
+```
+
+Sets or corrects who decided and when. Give one option or the two. The state
+does not change. The right is that of `adrs decide`.
 
 ### `documents lifecycle`
 
@@ -1071,7 +1115,7 @@ kairos adrs check [PATH]... [OPTIONS]
 | `--snapshot <FILE>` | path | none | Read the states of the ADRs from this file, not from the deployment. |
 | `--save-snapshot <FILE>` | path | none | Write the states of the cited ADRs to this file, for a later `--snapshot`. |
 | `--stale-lines <N>` | integer | 50 | Flag an ADR when the files that cite it changed by this count of lines (added and removed) since its `accepted_commit`. |
-| `--board-prefixes` | flag | off | Read only the codes with the prefix of an ADR board of the deployment. Each other code is an `unknown_prefix` info. Not with `--snapshot`. |
+| `--board-prefixes` | flag | off | Read only the codes with the prefix of a board of the deployment. Each other code is an `unknown_prefix` info. Not with `--snapshot`. |
 
 Finds each ADR short code (for example `KAIROS-A-0031`) in the files of the
 paths. Gives a finding for each citation. The walk reads the hidden folders
@@ -1098,14 +1142,13 @@ does.
 | `missing` | fail | No ADR has the code. |
 | `archived` | fail | The ADR is archived. |
 | `not_in_snapshot` | warn | The snapshot of `--snapshot` has no state for the code. Save the snapshot again. |
-| `superseded` | warn | An ADR supersedes the cited ADR. The finding names the successor. |
-| `ended_column` | warn | The ADR is in the column Superseded, Rejected or Deprecated, and no ADR supersedes it. |
+| `superseded` | warn | The cited ADR has the state `superseded`. The finding names the successor, when there is one. |
 | `retired_code` | warn | The citation uses a retired code. The finding names the current code. |
 | `revisit_due` | warn | The `revisit_on` date of the ADR is today or earlier. The finding gives `revisit_when`. |
 | `stale_code` | warn | The files that cite the ADR changed by `--stale-lines` lines or more since its `accepted_commit`. The finding names each file with its count. |
 | `amended` | info | ADRs amend the cited ADR. The finding names them. |
 | `commit_unknown` | info | The checkout does not have the `accepted_commit` of the ADR, so the check cannot compare. |
-| `unknown_prefix` | info | With `--board-prefixes`: no ADR board of the deployment has the prefix of the code. It is not known to this deployment. |
+| `unknown_prefix` | info | With `--board-prefixes`: no board of the deployment has the prefix of the code. It is not known to this deployment. |
 
 The text output gives one line for each finding, `FILE:LINE: CODE SEVERITY:
 MESSAGE`, and then the counts. A citation of a live ADR gives no line.
@@ -1521,12 +1564,13 @@ Filters:
 |---|---|---|---|
 | `-q`, `--query <QUERY>` | string | none | Full-text query. Websearch semantics: quoted phrases, `OR`, `-negation`. |
 | `--type <ENTITY_TYPE>` | `strategy` \| `initiative` \| `task` \| `document` \| `adr` | all | Entity type filter. Repeatable. |
-| `--board <BOARD>` | slug or UUID | none | Restrict to items on this board. A document is not a card, so this filter gives no document. |
+| `--board <BOARD>` | slug or UUID | none | Restrict to items on this board. A document and an ADR are on no board, so this filter gives none of them. |
 | `--column <COLUMN>` | name or UUID | none | Restrict to items in this column. A name needs `--board`; an unknown name is refused with the columns of the board (KAIROS-T-0552). |
-| `--team <TEAM>` | slug or UUID | none | Restrict to tasks assigned to this team. |
+| `--team <TEAM>` | slug or UUID | none | Restrict to the tasks of this team, and to the documents and the ADRs that it owns. |
 | `--repo <REPOSITORY>` | slug or UUID | none | Restrict to the items of this repository: the tasks that link to it, and the documents and the ADRs that impact it. |
 | `--kind <KIND>` | `task` \| `bug` \| `tech_debt` \| `support` \| `spike` | all | The kind of a task. Repeatable. The old name `--task-type` still works. |
 | `--work-class <WORK_CLASS>` | `planned` \| `support` | all | Lane filter. Repeatable. |
+| `--state <STATE>` | `draft` \| `decided` \| `superseded` | all | ADR state filter. Repeatable. |
 | `--is-bucket <BOOL>` | `true` \| `false` | both | Restrict to bucket or non-bucket initiatives. |
 | `--metadata <KEY=VALUE>` | `slug=value` | none | Metadata condition. Repeatable. Values support trailing-`*` globs, e.g. `component=auth*`. |
 | `--after <RFC3339>` | RFC 3339 instant | none | Only items created strictly after this instant. |
@@ -1605,7 +1649,7 @@ kairos boards show <BOARD> [OPTIONS]
 | `--limit <LIMIT>` | integer | server default 200, maximum 1000 | Page size. |
 | `--offset <OFFSET>` | integer | 0 | Items to skip. |
 | `--all` | flag | off | Read each page. The CLI asks for one page after the other and shows each item. Not with `--limit` or `--offset`. |
-| `--team <TEAM>` | slug or UUID | all | Show only the strategies and the initiatives of this team, from tasks or set by hand. Tasks and ADRs do not change. Do not use with `--no-team`. |
+| `--team <TEAM>` | slug or UUID | all | Show only the strategies and the initiatives of this team, from tasks or set by hand. Tasks do not change. Do not use with `--no-team`. |
 | `--no-team` | flag | off | Show only the strategies and the initiatives that have no team. |
 | `--details` | flag | off | Show more on each item: the date of its last change, the claim of a task, and the metadata values, for example `{updated 2026-10-08; claimed by Alice; priority: high}`. |
 
@@ -1820,9 +1864,9 @@ kairos boards create --name <NAME> --slug <SLUG> --level <LEVEL> --code-prefix <
 |---|---|---|---|
 | `--name <NAME>` | string | required | Board name. |
 | `--slug <SLUG>` | string | required | Board slug. It must match `^[a-z][a-z0-9_-]{1,62}$`. |
-| `--level <LEVEL>` | `strategy` \| `initiative` \| `delivery` \| `adr` | required | The level of the board. |
-| `--code-prefix <PREFIX>` | string | required | The short-code prefix of the board. A capital letter, then 1 to 9 capital letters or digits. The ADR board of a team takes the prefix of the team. |
-| `--team <TEAM>` | slug or UUID | none | The owner team. A delivery board needs a team. An ADR board with a team is the ADR board of that team. A strategy or initiative board with no team gets its own empty team. |
+| `--level <LEVEL>` | `strategy` \| `initiative` \| `delivery` | required | The level of the board. |
+| `--code-prefix <PREFIX>` | string | required | The short-code prefix of the board. A capital letter, then 1 to 9 capital letters or digits. |
+| `--team <TEAM>` | slug or UUID | none | The owner team. A delivery board needs a team. A strategy or initiative board with no team gets its own empty team. |
 
 `POST /api/boards`. The board gets the default columns and transitions of its
 level. You need the organization admin role or `manage_structure` on the
@@ -2230,12 +2274,12 @@ and the interval. The line also gives the last complete run and the next
 run. It gives the count of issues in the record, and the last error.
 
 Each document or ADR is one line. The line has the short code, the lifecycle
-or the column, the title, and the kind of the item:
+or the state, the title, and the kind of the item:
 
 ```text
 Documents and ADRs that impact this repository:
   ACME-D-0004 [published] The vision of fidius — document (vision)
-  ACME-A-0002 [Decided] Plugins are dynamic libraries — adr
+  ACME-A-0002 [decided] Plugins are dynamic libraries — adr
 ```
 
 The section shows `(none)` when no item impacts the repository.
@@ -3371,7 +3415,7 @@ A refusal of `index` has one of these codes in the error envelope:
 kairos config show [FOLDER] [--json]
 kairos config project [FOLDER] [--remote <REMOTE> | --path] [--deployment <URL>] [--tenant <TENANT>]
     [--repository <SLUG>] [--team-board <SLUG>] [--initiative-board <SLUG>]
-    [--adr-board <SLUG>] [--delivery-stream <SLUG>] [--json]
+    [--delivery-stream <SLUG>] [--json]
 kairos config migrate [FOLDER] [--remote <REMOTE> | --path] [--json]
 kairos config path
 ```
@@ -3384,6 +3428,10 @@ the repository and the boards. A subfolder of a checkout has the binding of
 the top of the checkout. For each value it gives the source: the
 `[[project]]` of the folder, or `[default]`. When `KAIROS_URL` is set, the
 output says that commands use it.
+
+An entry can have the retired key `adr_board`: an ADR has an owner and no board
+(KAIROS-A-0095). The CLI ignores the key. `config show` says so, and names the
+file. With `--json`, the list `ignored` has the key.
 
 The hooks of the plugin read `config show --json`. The JSON has `bound`, which
 is `true` when a `[[project]]` binds the folder.

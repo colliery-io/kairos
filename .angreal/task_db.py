@@ -98,7 +98,7 @@ def reset():
         partial state. Provisioning an existing slug fails cleanly.
 
         Delivery boards are per-team and are NOT created at provision time;
-        the tenant starts with the strategy, initiative, and ADR boards.
+        the tenant starts with the strategy and initiative boards.
 
         ## Preconditions
         - Compose postgres running (`angreal services up`)

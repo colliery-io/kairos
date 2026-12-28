@@ -19,12 +19,8 @@ them reachable, and give them the fields they fill in.
 - A strategy or initiative board has a team. Send `team_id` to use a team. With
   no `team_id`, Kairos makes an empty team for the board, with the slug
   `<level>-<board slug>` and a charter. An administrator adds people to it.
-- An ADR board can have a team. A team ADR board holds the delivery ADRs of
-  the team. Send `team_id`, and send the prefix of the team (the prefix of its
-  delivery board) as `code_prefix`. A different prefix returns 422
-  `VALIDATION`. An ADR board with no team is an ADR board of the organization.
-- A team has one ADR board. A second ADR board for the same team returns 422
-  `TEAM_HAS_ADR_BOARD`. The response names the board that the team has.
+- An ADR has no board. A create of a board with the level `adr` returns 422
+  `VALIDATION`.
 - A new board needs a short-code prefix, for example `PLAT`. Send it as
   `code_prefix`. It has 2 to 10 capital letters or digits, and the first
   character is a letter. Each item on the board gets a code with the prefix
@@ -250,7 +246,7 @@ Two outcomes worth knowing before you try:
 `configure_boards` is a board-scoped capability, granted per board through
 [`POST /api/boards/{id}/members`](../../reference/rest/boards-and-teams/) or the
 GUI's board members panel — not through the CLI, and not through a role. Org
-admins bypass it. On a strategy, initiative or ADR board, the title of the
+admins bypass it. On a strategy or initiative board, the title of the
 panel is **Team of this board**. The members of that board are its team. The full vocabulary is in
 [Capabilities](../../reference/capabilities/); why it works this way is
 [Capabilities and access](../../explanation/capabilities-and-access/).

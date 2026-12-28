@@ -87,7 +87,7 @@ flowchart TD
     I["Initiative board<br/><i>org-wide · what we are doing about it</i>"]
     D1["Platform delivery<br/><i>team-owned · the work itself</i>"]
     D2["Web delivery<br/><i>team-owned</i>"]
-    A["ADR board<br/><i>org-wide · decisions made along the way</i>"]
+    A["ADRs<br/><i>on no board · decisions made along the way</i>"]
 
     S -->|parent| I
     I -->|parent| D1
@@ -101,8 +101,8 @@ initiative decomposes into work on one or more delivery boards. The dotted ones
 are `informs`, which carries no decomposition — an ADR is not part of the work,
 it is a decision the work produced.
 
-Note which boards are team-owned. Only delivery is; the two upper levels and
-the ADR board belong to the organisation, which is the structural claim this
+Note which boards are team-owned. Only delivery is; the two upper levels belong
+to the organisation, which is the structural claim this
 page is making.
 
 ## Down and up

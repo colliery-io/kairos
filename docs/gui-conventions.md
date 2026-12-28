@@ -432,8 +432,8 @@ Use these components. Do not make a second one for the same job.
 - **The mark of the nav** (`pages/team_tabs.rs` `nav_owner`). Each page
   with the tabs of a team has one owner link in the nav: the team of the
   person, the initiative or strategy board, or "All teams". The mark of a
-  delivery board shows after its tabs load. An ADR board has no tabs and
-  no mark.
+  delivery board shows after its tabs load. A document and an ADR are on no
+  board (KAIROS-A-0095).
 - **The rail of the item page** (`pages/item/rail.rs` `FactList`,
   `RailSection`). The facts are a list. Each thing that the person can
   change is a closed section.

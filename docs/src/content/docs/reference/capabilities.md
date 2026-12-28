@@ -53,7 +53,6 @@ A board holds one item type. Thus not each capability applies on each board. The
 | `strategy` | `manage_strategies`, `transition_items`, `configure_boards`, `administer_members`, `member`, `approve_proposals` |
 | `initiative` | `manage_initiatives`, `transition_items`, `configure_boards`, `administer_members`, `member`, `approve_proposals` |
 | `delivery` | `manage_tasks`, `transition_items`, `configure_boards`, `administer_members`, `pages`, `purge`, `approve_proposals` |
-| `adr` | `transition_items`, `configure_boards`, `administer_members`, `approve_proposals` |
 
 The grants page of a person uses this table (see below). A change on that page
 can grant only a capability of the table.
@@ -208,7 +207,7 @@ check rather than by a stored row:
 
   Archive and restore still need a grant of `manage_<type>`.
   `configure_boards` and `administer_members` still need their own grants.
-  Delivery and ADR boards do not have this rule. When you revoke the `member`
+  Delivery boards do not have this rule. When you revoke the `member`
   grant of a person, the person is not a member.
 
   The REST `whoami` shows the capabilities under `implied`, for each board in
@@ -287,9 +286,9 @@ It takes the place of `manage_documents` and `manage_adrs` (KAIROS-T-0893). The
 upgrade gives `write_docs` to each key that had one of the two names. Kairos
 refuses the two names in a new scope, and the refusal names `write_docs`.
 
-A document has no board. A list of boards applies to the documents of a team
-through the delivery board of that team. An ADR uses its own board. A key with a
-list of boards cannot write a document of the organization.
+A document and an ADR have no board. A list of boards applies to those of a team
+through the delivery board of that team. A key with a list of boards cannot write
+a document or an ADR of the organization.
 
 A scope does not limit a read. Each member of the organization can read each item.
 
@@ -299,7 +298,7 @@ A scope does not limit a read. Each member of the organization can read each ite
 |---|---|
 | An action of a board capability | That capability, for example `manage_tasks` or `purge` |
 | An edit, an archive or a restore of a strategy, an initiative or a task | `manage_<type>` of the item. The creator and the claim of a task count only through it |
-| Each write of a document or an ADR, but a move of an ADR | `write_docs` |
+| Each write of a document or an ADR, also the state of an ADR | `write_docs` |
 | A request to another team | `file_backlog` |
 | A change of teams, boards and the grants of `manage_structure` | `manage_structure` |
 | The work of the organization admin role: accounts, keys, SCIM tokens, templates, metadata definitions, delivery streams, forge connections | `manage_structure` |
@@ -346,12 +345,10 @@ Authorisation needs a board, and not every item carries one directly.
 | Item | Board |
 |---|---|
 | Strategy, initiative, task | Its own `board_id` |
-| ADR on a board | Its own `board_id`, for a move between columns only |
-| ADR not on a board | None |
-| Document | None. A document has an owner and no board |
+| Document, ADR | None. Each one has an owner and no board |
 
 **When no board resolves, the org-admin-only policy applies.** That is the
-fallback for a move of an off-board ADR and for tenant-wide configuration.
+fallback for tenant-wide configuration.
 
 For a write of a document or an ADR, the server reads the owner and not a
 board. See [The owner of a document or an ADR](#the-owner-of-a-document-or-an-adr).
@@ -549,9 +546,8 @@ proposal (KAIROS-T-0659). These callers can decide:
 - a holder of `approve_proposals` on the board of the target;
 - an organization admin.
 
-The board of a document is the delivery board of its owner team. A document of
-the organization and an ADR off a board have no board. For that end, only an
-organization admin decides.
+The board of a document or an ADR is the delivery board of its owner team. One of
+the organization has no board. For that end, only an organization admin decides.
 
 The type of the caller does not change the rule. The agent key of a holder
 can decide. A service account that holds the grant can decide: use it to
@@ -581,16 +577,13 @@ edit one end.
 ## The owner of a document or an ADR
 
 A team or the organization owns a document or an ADR (KAIROS-A-0094). Each one
-has one owner. A document has no board, and a repository does not own a
-document. A document has two different links:
+has one owner. It has no board, and a repository does not own it. It has two
+different links:
 
 | Link | What it says |
 |---|---|
-| Document to team, or to the organization | The owner. The owner gives the right to write the document. |
-| Document to repository, with the relationship `impacts` | What the document is about. The link gives no right. |
-
-The team of the board owns an ADR. An ADR on a board with no team, and an ADR
-on no board, belong to the organization.
+| To a team, or to the organization | The owner. The owner gives the right to write the item. |
+| To a repository, with the relationship `impacts` | What the item is about. The link gives no right. |
 
 ### Who can write a document or an ADR
 
@@ -602,23 +595,25 @@ on no board, belong to the organization.
 The creator of a document or an ADR can also edit, archive and restore it. Each
 member of the organization can read each document and each ADR.
 
-A move of an ADR between columns does not use this rule. It needs
-`transition_items` on the ADR board.
+The state of an ADR is stricter. A member of the owner team or an organization
+admin marks an ADR as decided, corrects the decision, or puts the ADR back to a
+draft. The creator gets no right to it (KAIROS-A-0095). See
+[who can change the state of an ADR](#who-can-change-the-state-of-an-adr).
 
 A refusal is `FORBIDDEN`, with status 403. `details.required_capability` is
 `write_docs`, `details.board_id` is null, `details.team_id` is the owner team,
 and `details.owner` names the owner. To give a person the right, add the person
 to the team.
 
-### The code of a document
+### The code of a document or an ADR
 
-The delivery board of the owner team gives the prefix of the code. A document
+The delivery board of the owner team gives the prefix of the code. An item
 of the organization gets the prefix of the organization. A team with no live
 delivery board uses that prefix too. See [Short codes](../short-codes/).
 
-### The create of a document
+### The create of a document or an ADR
 
-The create of a document names one owner. There is no default owner, and a
+The create names one owner. There is no default owner, and a
 parent does not give one.
 
 | The create has | The owner | The caller |
@@ -628,7 +623,7 @@ parent does not give one.
 | No owner, or the two fields | — | The refusal is `VALIDATION`, with status 422 |
 | `board` | — | The refusal is `VALIDATION`, with status 422. It says to send `team` |
 
-With a parent, the caller creates the document. So the link rule lets the
+With a parent, the caller creates the item. So the link rule lets the
 caller link it to the parent. The caller needs no right on the parent.
 
 ### Who can change the owner
@@ -638,19 +633,28 @@ owner now and to the new owner.
 
 | Write | Who can do it |
 |---|---|
-| Give a document of a team to a different team | A member of the two teams, **or** an organization admin |
-| Give a document to the organization, or take one from it | An organization admin |
+| Give an item of a team to a different team | A member of the two teams, **or** an organization admin |
+| Give an item to the organization, or take one from it | An organization admin |
 
-The creator of the document gets no right to change its owner.
+The creator of the item gets no right to change its owner.
 
-A call that names the owner that the document has is a success. The server
+A call that names the owner that the item has is a success. The server
 writes nothing.
 
-An ADR has no change of owner: the team of its board owns it.
+### Who can change the state of an ADR
 
-### A document always has an owner
+| Write | Who can do it |
+|---|---|
+| Mark as decided, back to draft, correct who decided and when | A member of the owner team, **or** an organization admin |
+| Superseded | Nobody. It comes from a `supersedes` edge of a decided ADR |
 
-Nobody can remove the owner of a document. The rule applies to each principal,
+The [link rule](#who-can-write-relationships) applies to that edge: the right to
+edit one of the two ADRs. So a team can supersede the ADR of a different team
+with a decided ADR of its own.
+
+### A document or an ADR always has an owner
+
+Nobody can remove the owner. The rule applies to each principal,
 and an organization admin is not an exception. A change of the owner with no
 owner, or with two owners, gets `VALIDATION`, with status 422.
 

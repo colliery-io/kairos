@@ -66,7 +66,7 @@ One JSON object per WebSocket text message
 | `event` | One of the values in the tables below |
 | `entity_type` | `strategy` \| `initiative` \| `task` \| `document` \| `adr` \| `repository` \| `board` \| `notification` |
 | `short_code` | The affected item — re-fetch it via the REST API. For `repository` and `board`, the slug |
-| `board_id` | The item's board (UUID); `null` for off-board items (documents, unplaced ADRs) |
+| `board_id` | The item's board (UUID); `null` for a document and an ADR |
 | `column_id` | The item's (new) column (UUID); omitted when not applicable |
 | `change` | What changed, for `claim_changed` and `board_configured`; the id of the note for `note_appended` and `note_promoted`; omitted for each other kind |
 | `actor` | The acting user's id (UUID). For a change that an agent made with the agent key of a person, the person |

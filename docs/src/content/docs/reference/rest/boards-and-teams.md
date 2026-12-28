@@ -43,15 +43,8 @@ KAIROS-A-0026). It is the `team_id` of the request. With no `team_id`,
 Kairos makes an empty team `<level>-<slug>` with its charter. An admin
 adds people to it. Board members and grants still work.
 
-An ADR board can have a team (COLLIERY-T-3102). That board holds the
-delivery ADRs of the team. Its `code_prefix` must be the
-prefix of the delivery board of the team. If not, the request is a 422
-`VALIDATION` with `details.field` = `code_prefix` and
-`details.expected`. An ADR board with no `team_id` is a board of the
-organization.
-
-A team has one ADR board. A request for a second one is a 422
-`TEAM_HAS_ADR_BOARD`, and the refusal names the board that the team has.
+No board has the level `adr` (KAIROS-A-0095): an ADR has an owner and no
+board. Such a request is a 422 `VALIDATION`.
 
 A team has one delivery board (COLLIERY-T-0240). A request for a
 delivery board for a team that has a live delivery board is a 422
@@ -91,7 +84,7 @@ Request body (required): `application/json`, [`CreateBoardRequest`](../schemas/#
 | `201` | [`BoardDetail`](../schemas/#boarddetail) | Created, with the seeded configuration |
 | `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Not an org admin, and no manage_structure on the organization |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | A live board has the slug, or a live board of the same level has the prefix; details.board names it; or REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Bad level/team reference, a slug that does not have the form of a board slug, a code_prefix that is absent or does not match the rule, a delivery board with no team, a strategy or initiative board with a team, the prefix of a team ADR board that is not the prefix of the team, TEAM_HAS_DELIVERY_BOARD, or TEAM_HAS_ADR_BOARD |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Bad level/team reference, a slug that does not have the form of a board slug, a code_prefix that is absent or does not match the rule, a delivery board with no team, a strategy or initiative board with a team, the level adr (an ADR has no board), or TEAM_HAS_DELIVERY_BOARD |
 
 ### `GET /api/boards/{id}`
 

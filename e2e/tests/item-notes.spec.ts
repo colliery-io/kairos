@@ -16,7 +16,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
-import { createTask, getTask, loadBoard, readEachPage } from '../helpers/api';
+import { createTask, getTask, loadBoard } from '../helpers/api';
 
 const GUI = process.env.E2E_GUI_BASE_URL ?? 'http://localhost:41080';
 const BOARD = 'platform-delivery';
@@ -54,9 +54,6 @@ test('the Notes panel adds, anchors and promotes a note', async ({ page }) => {
     content: 'Intro.',
   });
   const code: string = task.short_code;
-  const boards = await readEachPage(GUI, token, '/api/boards');
-  const adrBoard = boards.find((b: any) => b.board_level === 'adr');
-  if (!adrBoard) throw new Error('no adr board in the seed');
   const made: string[] = [];
 
   await login(page);
@@ -103,7 +100,7 @@ test('the Notes panel adds, anchors and promotes a note', async ({ page }) => {
     const form = note(page, 'n-1').getByTestId('note-promote');
     await form.getByLabel('Kind').selectOption('adr');
     await form.getByLabel('Title').fill('Record the first finding');
-    await form.getByLabel('Target board').selectOption(adrBoard.slug);
+    await form.getByLabel('Owner').selectOption('platform');
     await form.getByRole('button', { name: 'Promote' }).click();
     await expect(form).toHaveCount(0);
     await expect(note(page, 'n-1')).toContainText('Promoted to');
@@ -118,10 +115,10 @@ test('the Notes panel adds, anchors and promotes a note', async ({ page }) => {
   await test.step('a second promote shows the CONFLICT of the server', async () => {
     await note(page, 'n-2').getByRole('button', { name: 'Promote' }).click();
     const form = note(page, 'n-2').getByTestId('note-promote');
-    await form.getByLabel('Target board').selectOption(adrBoard.slug);
+    await form.getByLabel('Owner').selectOption('platform');
     const res = await api(token, 'POST', `/api/tasks/${code}/notes/n-2/promote`, {
       kind: 'adr',
-      board: adrBoard.slug,
+      team: 'platform',
     });
     expect(res.status).toBe(201);
     made.push(res.body.promoted_to);

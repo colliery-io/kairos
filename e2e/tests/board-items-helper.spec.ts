@@ -41,7 +41,6 @@ function pageOf(items: ReturnType<typeof board>, limit: number, offset: number, 
       tasks: part
         .filter((item) => item.column === name && item.family === 'tasks')
         .map((item) => ({ short_code: item.code })),
-      adrs: [],
     })),
     total,
     limit,

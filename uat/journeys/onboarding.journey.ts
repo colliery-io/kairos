@@ -142,7 +142,7 @@ journey(
       return { service_account: sa.name, capability: 'manage_structure', scope: mine.scope };
     });
 
-    await step(adminAgent!, 'creates the next team over MCP, gives it an ADR board, a member and a guest grant', async () => {
+    await step(adminAgent!, 'creates the next team over MCP, gives it a strategy board, a member and a guest grant', async () => {
       const mcp = await adminAgent!.mcp();
       const api = await alice.api();
       const created = await mcp.call('create_team', {
@@ -159,13 +159,13 @@ journey(
         delete: async () => { await api.delete(`/api/teams/${team.id}`); },
       });
       const board = await mcp.call('create_board', {
-        name: `UAT desk ADRs (${deskSlug})`,
-        slug: `${deskSlug}-adrs`,
-        board_level: 'adr',
+        name: `UAT desk strategy (${deskSlug})`,
+        slug: `${deskSlug}-strategy`,
+        board_level: 'strategy',
         code_prefix: deskPrefix,
         team: deskSlug,
       });
-      expect(board).toContain(`Created board ${deskSlug}-adrs`);
+      expect(board).toContain(`Created board ${deskSlug}-strategy`);
       const added = await mcp.call('add_team_member', { team: deskSlug, user: newhire.credentials.email });
       expect(added).toContain(`to the team ${deskSlug}`);
       // carol works on the desk's board without joining the team: a grant.
@@ -187,7 +187,7 @@ journey(
       });
       return {
         team: deskSlug,
-        boards: [`${deskSlug}-delivery`, `${deskSlug}-adrs`],
+        boards: [`${deskSlug}-delivery`, `${deskSlug}-strategy`],
         member: newhire.credentials.email,
         guest_grant: `${carol.credentials.email}: manage_tasks`,
       };

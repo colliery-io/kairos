@@ -4,8 +4,7 @@
 //      filters ("Cards"), the owner lanes ("Lanes"), and the link Members,
 //      which opens the members panel of the board settings;
 //   2. the New document dialog of the board starts with the team as the owner;
-//   3. bob (a member, not an admin) gets no Members link; an ADR board has
-//      no owner lanes.
+//   3. bob (a member, not an admin) gets no Members link.
 
 import { test, expect, Page } from '@playwright/test';
 import { mintToken } from '../helpers/auth';
@@ -30,7 +29,6 @@ test('the board header: filters, owner lanes, Members and the New document dialo
   const boards: any[] = await readEachPage(GUI, alice, '/api/boards');
   const platform = boards.find((b) => b.slug === 'platform-delivery');
   if (!platform) throw new Error('no board platform-delivery');
-  const adr = boards.find((b) => b.board_level === 'adr');
 
   await test.step('alice sees the filters, the lanes and Members', async () => {
     await login(page, 'alice@kairos.test', 'alice-password');
@@ -60,16 +58,6 @@ test('the board header: filters, owner lanes, Members and the New document dialo
     );
     await page.keyboard.press('Escape');
   });
-
-  if (adr) {
-    await test.step('an ADR board has no owner lanes', async () => {
-      await page.goto(`/boards/${adr.slug}`);
-      await expect(page.locator('[data-testid="card-filters"], .kairos-board').first()).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(page.locator('[data-testid="owner-lens"]')).toHaveCount(0);
-    });
-  }
 });
 
 test('bob, a member who is not an admin, has no Members link', async ({ page }) => {

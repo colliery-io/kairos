@@ -88,7 +88,7 @@ async function call(token: string, method: string, path: string, body?: unknown)
 
 const codesOf = (items: any): string[] =>
   (items.columns as any[]).flatMap((group) =>
-    ['strategies', 'initiatives', 'tasks', 'adrs'].flatMap((family) =>
+    ['strategies', 'initiatives', 'tasks'].flatMap((family) =>
       (group[family] as any[]).map((item) => item.short_code as string),
     ),
   );

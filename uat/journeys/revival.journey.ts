@@ -178,7 +178,7 @@ journey(
       // listing when asked for, marked, and absent when not.
       const wide = await api.boardItems(team.fixture.boardId!, { include_deleted: 'true' });
       const wideCodes = (wide.columns ?? []).flatMap((c: any) => [
-        ...(c.tasks ?? []), ...(c.strategies ?? []), ...(c.initiatives ?? []), ...(c.adrs ?? []),
+        ...(c.tasks ?? []), ...(c.strategies ?? []), ...(c.initiatives ?? []),
       ]).map((t: any) => t.short_code);
       expect(wideCodes, 'the put-away card is there when asked for').toContain(orphan);
 

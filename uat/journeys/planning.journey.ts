@@ -298,9 +298,8 @@ journey(
       expect(codes).toContain(initiative);
       // Flight Levels: the decision that shaped this initiative belongs on
       // the record next to it, not in someone's head.
-      const adrBoard = await api.boardBySlug('adrs');
       const adr = await cli.json([
-        'adrs', 'create', '--board', adrBoard.id,
+        'adrs', 'create', '--organization',
         '--title', named('decision: CSV before JSON for exports'),
         '--content', 'CSV first: finance already consumes it. JSON when the portal needs it.',
       ]);
@@ -321,7 +320,7 @@ journey(
         short_code: initiative,
         note_id: noteId,
         kind: 'adr',
-        board: 'adrs',
+        organization: true,
         title: named('decision: nightly exports'),
       });
       const adrCode = promoted.match(/to the draft adr (\S+)\./i)?.[1] ?? '';

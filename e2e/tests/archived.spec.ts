@@ -200,10 +200,8 @@ test('every family renders archived, and the two "archived"s read apart', async 
     title: 'E2E: archived initiative',
     content: 'Delivered, then put away.',
   });
-  const adrAt = await entryOf('adr');
   const adr = await createItem(SERVER, token, 'adrs', {
-    board_id: adrAt.boardId,
-    column_id: adrAt.columnId,
+    organization: true,
     title: 'E2E: archived decision',
     content: 'Superseded, but still the record.',
   });

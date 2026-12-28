@@ -415,6 +415,36 @@ mod tests {
         );
     }
 
+    /// KAIROS-T-0904: a build of the editor changes the names of its files,
+    /// and `index.html` is the one place that names them. It copies each
+    /// file, and its loader asks for the same one.
+    #[test]
+    fn index_html_names_the_files_of_the_vendored_editor() {
+        let html = include_str!("../index.html");
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/editor");
+        let mut vendored: Vec<String> = std::fs::read_dir(folder)
+            .expect("vendor/editor")
+            .map(|entry| entry.expect("a file").file_name().into_string().unwrap())
+            .filter(|name| name.ends_with(".js") || name.ends_with(".css"))
+            .collect();
+        vendored.sort();
+        assert_eq!(vendored.len(), 2, "one script and one stylesheet");
+        for name in &vendored {
+            let copy =
+                format!(r#"<link data-trunk rel="copy-file" href="vendor/editor/{name}" />"#);
+            assert!(html.contains(&copy), "index.html does not copy {name}");
+            assert!(
+                html.contains(&format!(r#" = "/{name}";"#)),
+                "the loader of index.html does not ask for {name}"
+            );
+        }
+        assert_eq!(
+            html.matches("/kairos-editor-").count(),
+            4,
+            "index.html names another file of the editor"
+        );
+    }
+
     /// KAIROS-T-0605: `index.html` links one stylesheet (Aurora, then the
     /// Kairos rules) and no hyper stylesheet. The script that loads the
     /// hyper file comes after the stylesheet (Aurora asks for this order);

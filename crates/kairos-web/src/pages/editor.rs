@@ -33,10 +33,22 @@
 //! The editor stays mounted when its page gets a new copy of the item
 //! (KAIROS-T-0618). The page gives the copy as the `server` signal, and
 //! [`server_change`] decides what the editor does with it.
+//!
+//! A person edits in one of two modes (KAIROS-T-0904). **Write** shows the
+//! content as a reader sees it ([`write`]); **Markdown** is the text area.
+//! The two edit one text, the signal `content`, so the draft and the merge
+//! dialog are the same in each. The browser keeps the choice. When the
+//! Write mode cannot open, the Markdown mode opens with a message.
+//!
+//! The Write mode can give a text that is not only the edit of the person
+//! (`unsure`). A save of such a text first shows its changes and asks.
+
+mod write;
 
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use aurora_dark::components::{
     ActionIcon, Alert, Button, Group, Panel, Pill, SegmentedControl, Stack, Text, TextInput,
@@ -50,6 +62,7 @@ use super::activity::{DiffLines, diff_lines};
 use super::item::api::{CurrentVersion, SaveError};
 use super::item::markdown;
 use super::mention::MentionBox;
+use write::{WriteArea, Writer};
 
 /// One save attempt: `(title, content, based-on version)` → the new
 /// version, or the typed failure the merge UI understands.
@@ -66,6 +79,15 @@ pub type Uploader = Rc<dyn Fn(web_sys::File) -> UploadFuture>;
 /// What the editor says under the content when it takes images.
 const IMAGE_HINT: &str =
     "Paste or drop an image to add it: png, jpeg, gif or webp, 512 KB at most.";
+
+/// What the editor says after a read of the Write mode that failed.
+const UNREAD: &str = "Kairos could not read the text of the editor. Copy your text from the \
+                      editor before you close it.";
+
+/// What the Write mode says after a paste or a drop of a file.
+const IMAGE_IN_WRITE: &str =
+    "Images work in the Markdown mode. Select Markdown, then add the image again.";
+const NO_IMAGE: &str = "This text takes no image files.";
 
 /// `value` with `inserted` in the place of the selection `start..end`, and
 /// the position of the cursor after it. The positions are UTF-16 code
@@ -157,6 +179,13 @@ fn files_of(list: Option<web_sys::FileList>) -> Vec<web_sys::File> {
     (0..list.length()).filter_map(|i| list.get(i)).collect()
 }
 
+/// Whether a drag has files, and not text or a link of a page.
+fn drags_files(event: &web_sys::DragEvent) -> bool {
+    event
+        .data_transfer()
+        .is_some_and(|data| data.types().includes(&"Files".into(), 0))
+}
+
 /// The toolbar's insertions: `(label, tooltip, prefix, suffix,
 /// placeholder-when-nothing-selected)`.
 const TOOLBAR: &[(&str, &str, &str, &str, &str)] = &[
@@ -168,8 +197,6 @@ const TOOLBAR: &[(&str, &str, &str, &str, &str)] = &[
     ("`", "Code", "`", "`", "code"),
 ];
 
-/// The first mode of the editor (KAIROS-T-0323). A restored draft opens
-/// in Edit (KAIROS-T-0581): the person was typing.
 /// Whether the editor controls show at the start (KAIROS-T-0836). A page
 /// that reads first shows the content alone, until the person asks to
 /// edit. A restored draft opens the editor: the person was typing.
@@ -177,12 +204,77 @@ fn starts_editing(read_first: bool, restored: bool) -> bool {
     !read_first || restored
 }
 
-fn initial_mode(start_in_preview: bool, restored: bool) -> &'static str {
+/// The modes of the editor, as its control names them.
+const WRITE: &str = "Write";
+const MARKDOWN: &str = "Markdown";
+const PREVIEW: &str = "Preview";
+
+/// The first mode of the editor (KAIROS-T-0323). A restored draft opens in
+/// the mode of the person, `edit_mode` (KAIROS-T-0581): the person was typing.
+fn initial_mode(start_in_preview: bool, restored: bool, edit_mode: &'static str) -> &'static str {
     if start_in_preview && !restored {
-        "Preview"
+        PREVIEW
     } else {
-        "Edit"
+        edit_mode
     }
+}
+
+/// The `localStorage` key of the mode that the person chose last.
+const MODE_KEY: &str = "kairos.editorMode";
+
+/// The mode to edit in (KAIROS-T-0904): Write, until the person chooses
+/// Markdown in this browser.
+fn edit_mode_of(stored: Option<&str>) -> &'static str {
+    if stored == Some(MARKDOWN) {
+        MARKDOWN
+    } else {
+        WRITE
+    }
+}
+
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+fn edit_mode() -> &'static str {
+    let stored = local_storage().and_then(|s| s.get_item(MODE_KEY).ok().flatten());
+    edit_mode_of(stored.as_deref())
+}
+
+fn keep_edit_mode(mode: &str) {
+    if let Some(storage) = local_storage() {
+        let _ = storage.set_item(MODE_KEY, mode);
+    }
+}
+
+/// What the editor shows in the place of the content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    /// The copy of the server: the person may not edit.
+    ReadOnly,
+    /// The draft as a reader sees it.
+    Rendered,
+    Write,
+    Markdown,
+}
+
+fn shown_of(read_only: bool, editing: bool, mode: &str) -> Shown {
+    match mode {
+        _ if read_only => Shown::ReadOnly,
+        _ if !editing => Shown::Rendered,
+        WRITE => Shown::Write,
+        MARKDOWN => Shown::Markdown,
+        _ => Shown::Rendered,
+    }
+}
+
+/// The question before a save of a text that can have a change that the
+/// person did not make (KAIROS-T-0904): the text, and the version that the
+/// save is based on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Review {
+    content: String,
+    version: i32,
 }
 
 /// The `sessionStorage` key prefix of each draft.
@@ -199,6 +291,10 @@ struct Draft {
     title: String,
     content: String,
     version: i32,
+    /// Whether the text can have a change that the person did not make
+    /// (KAIROS-T-0904). A draft from before has no such field.
+    #[serde(default)]
+    unsure: bool,
 }
 
 /// One copy of the content on the server: the title, the markdown and the
@@ -267,6 +363,7 @@ fn draft_to_store(
     orig_title: &str,
     orig_content: &str,
     version: i32,
+    unsure: bool,
 ) -> Option<String> {
     if title == orig_title && content == orig_content {
         return None;
@@ -275,6 +372,7 @@ fn draft_to_store(
         title: title.to_string(),
         content: content.to_string(),
         version,
+        unsure,
     })
     .ok()
 }
@@ -347,6 +445,11 @@ fn read_draft(key: &str) -> Option<String> {
     session_storage()?.get_item(key).ok().flatten()
 }
 
+/// Set by a logout, until the next editor mounts (KAIROS-T-0904). The editor
+/// of the page that goes away stores its last keys, and a logout must leave
+/// no draft for the next person.
+static NO_MORE_DRAFTS: AtomicBool = AtomicBool::new(false);
+
 /// Write (`Some`) or remove (`None`) one draft. Best-effort: a blocked
 /// storage only means that a reload loses the draft, as before.
 fn write_draft(key: &str, value: Option<&str>) {
@@ -354,6 +457,7 @@ fn write_draft(key: &str, value: Option<&str>) {
         return;
     };
     let _ = match value {
+        Some(_) if NO_MORE_DRAFTS.load(Ordering::Relaxed) => return,
         Some(value) => storage.set_item(key, value),
         None => storage.remove_item(key),
     };
@@ -362,6 +466,7 @@ fn write_draft(key: &str, value: Option<&str>) {
 /// Remove each stored draft (a logout): the next person in this tab must
 /// not see them.
 pub(crate) fn clear_drafts() {
+    NO_MORE_DRAFTS.store(true, Ordering::Relaxed);
     let Some(storage) = session_storage() else {
         return;
     };
@@ -433,33 +538,37 @@ pub fn MarkdownEditor(
     #[prop(optional_no_strip)]
     uploader: Option<Uploader>,
 ) -> impl IntoView {
+    NO_MORE_DRAFTS.store(false, Ordering::Relaxed);
     // KAIROS-T-0581: a stored draft of this item, when it differs from
     // the server copy.
     let restored = draft_key.as_deref().and_then(|key| {
         draft_to_restore(read_draft(key).as_deref(), &initial_title, &initial_content)
     });
     let draft_restored = RwSignal::new(restored.is_some());
-    let mode = RwSignal::new(initial_mode(start_in_preview, restored.is_some()).to_string());
+    let mode =
+        RwSignal::new(initial_mode(start_in_preview, restored.is_some(), edit_mode()).to_string());
     let own_edit_button = editing_signal.is_none();
     let editing = editing_signal.unwrap_or_else(|| RwSignal::new(false));
     editing.set(starts_editing(read_first, restored.is_some()));
-    // KAIROS-T-0835: the Edit button of the page opens the editor in Edit.
+    // KAIROS-T-0835: the Edit button of the page opens the editor in the
+    // mode of the person.
     Effect::new(move |before: Option<bool>| {
         let now = editing.get();
         if now && before == Some(false) {
-            mode.set("Edit".to_string());
+            mode.set(edit_mode().to_string());
         }
         now
     });
 
     // Draft + baseline (baseline moves on take-theirs so the dirty check
     // stays honest).
-    let (draft_title, draft_content, draft_version) = match restored {
-        Some(draft) => (draft.title, draft.content, draft.version),
+    let (draft_title, draft_content, draft_version, draft_unsure) = match restored {
+        Some(draft) => (draft.title, draft.content, draft.version, draft.unsure),
         None => (
             initial_title.clone(),
             initial_content.clone(),
             initial_version,
+            false,
         ),
     };
     let title = RwSignal::new(draft_title);
@@ -487,32 +596,101 @@ pub fn MarkdownEditor(
     // True after "Append my change after theirs", until the next save.
     let appended = RwSignal::new(false);
 
+    // KAIROS-T-0904: whether `content` can have a change that the person did
+    // not make, the open question about it, and the text that the person
+    // accepted.
+    let unsure = RwSignal::new(draft_unsure);
+    let review = RwSignal::new(None::<Review>);
+    let accepted = StoredValue::new(None::<String>);
+    // Why the Write mode did not open.
+    let write_failed = RwSignal::new(None::<String>);
+    // The Write mode has a text that Kairos could not read, so `content` is
+    // older than what the person sees.
+    let unread = RwSignal::new(false);
+    let writer = Writer::new(content, unsure, write_failed, unread);
+    // The next change of the mode is not a choice of the person.
+    let mode_not_chosen = StoredValue::new(false);
+    let markdown_for_now = move || {
+        if mode.with_untracked(|mode| mode != MARKDOWN) {
+            mode_not_chosen.set_value(true);
+            mode.set(MARKDOWN.to_string());
+        }
+    };
+    Effect::new(move |_| {
+        if write_failed.with(Option::is_some) {
+            markdown_for_now();
+        }
+    });
+    Effect::new(move |before: Option<String>| {
+        let now = mode.get();
+        if before.is_some_and(|before| before != now) {
+            let chosen = !mode_not_chosen.get_value();
+            mode_not_chosen.set_value(false);
+            if chosen && now != PREVIEW {
+                keep_edit_mode(&now);
+            }
+        }
+        now
+    });
+    // The control of the mode. A click does not leave the Write mode with a
+    // text that Kairos cannot read: the switch would drop it.
+    let choice = RwSignal::new(mode.get_untracked());
+    Effect::new(move |_| {
+        let now = mode.get();
+        if choice.with_untracked(|choice| *choice != now) {
+            choice.set(now);
+        }
+    });
+    Effect::new(move |_| {
+        let chosen = choice.get();
+        let now = mode.get_untracked();
+        if chosen == now {
+            return;
+        }
+        if writer.pull() {
+            mode.set(chosen);
+        } else {
+            choice.set(now);
+        }
+    });
+    let shown =
+        Memo::new(move |_| mode.with(|mode| shown_of(read_only.get(), editing.get(), mode)));
+
     let textarea_ref = NodeRef::<leptos::html::Textarea>::new();
 
     let dirty = move || title.get() != orig_title.get() || content.get() != orig_content.get();
+    let dirty_untracked = move || {
+        title.with_untracked(|t| orig_title.with_untracked(|o| t != o))
+            || content.with_untracked(|c| orig_content.with_untracked(|o| c != o))
+    };
 
     // KAIROS-T-0581: the draft follows each change into `sessionStorage`,
     // and leaves it when it equals its baseline.
-    Effect::new(move |_| {
+    let store_draft = move || {
         let stored = draft_to_store(
             &title.read(),
             &content.read(),
             &orig_title.read(),
             &orig_content.read(),
             base_version.get(),
+            unsure.get(),
         );
         draft_key.with_value(|key| {
             if let Some(key) = key {
                 write_draft(key, stored.as_deref());
             }
         });
-    });
+    };
+    Effect::new(move |_| store_draft());
+    // The page can go away before an effect runs (KAIROS-T-0904).
+    let store_draft_now = Callback::new(move |()| untrack(store_draft));
     // Ask before the tab closes or reloads with a dirty draft. The router
     // does not fire this event; the stored draft covers a navigation.
     let unload_guard = window_event_listener(leptos::ev::beforeunload, move |event| {
-        let dirty_now = title.with_untracked(|t| orig_title.with_untracked(|o| t != o))
-            || content.with_untracked(|c| orig_content.with_untracked(|o| c != o));
-        if dirty_now && !read_only.get_untracked() {
+        // The last keys in the Write mode are not in the draft yet.
+        let read = writer.pull();
+        store_draft_now.run(());
+        if (dirty_untracked() || !read) && !read_only.get_untracked() {
             event.prevent_default();
             event.set_return_value("");
         }
@@ -520,6 +698,8 @@ pub fn MarkdownEditor(
     on_cleanup(move || unload_guard.remove());
     // Discard the restored draft: back to the last known server copy.
     let discard = Callback::new(move |_| {
+        writer.give_up();
+        unsure.set(false);
         let copy = known.get_value();
         title.set(copy.title.clone());
         content.set(copy.content.clone());
@@ -537,7 +717,7 @@ pub fn MarkdownEditor(
         editing.set(false);
     });
     let start_edit = Callback::new(move |_| {
-        mode.set("Edit".to_string());
+        mode.set(edit_mode().to_string());
         editing.set(true);
     });
     // KAIROS-T-0618: a new copy from the page. The editor stays mounted,
@@ -545,14 +725,15 @@ pub fn MarkdownEditor(
     if let Some(server) = server {
         Effect::new(move |_| {
             let incoming = server.get();
-            let dirty_now = title.with_untracked(|t| orig_title.with_untracked(|o| t != o))
-                || content.with_untracked(|c| orig_content.with_untracked(|o| c != o));
+            // A text that Kairos cannot read is a change of the person.
+            let dirty_now = !untrack(move || writer.pull()) || dirty_untracked();
             let change = known.with_value(|known| {
                 server_change(known, &incoming, base_version.get_untracked(), dirty_now)
             });
             match change {
                 ServerChange::Ignore => return,
                 ServerChange::Adopt => {
+                    unsure.set(false);
                     title.set(incoming.title.clone());
                     content.set(incoming.content.clone());
                     orig_title.set(incoming.title.clone());
@@ -575,6 +756,22 @@ pub fn MarkdownEditor(
         if saving.get_untracked() {
             return;
         }
+        if !writer.pull() {
+            // The text of `content` is old: the page says so (`UNREAD`).
+            return;
+        }
+        // KAIROS-T-0904: no text that Kairos is not sure of is saved before
+        // the person accepts its changes. Each save goes through here.
+        let not_accepted =
+            accepted.with_value(|text| content.with_untracked(|c| text.as_ref() != Some(c)));
+        if unsure.get_untracked() && not_accepted {
+            conflict.set(None);
+            review.set(Some(Review {
+                content: content.get_untracked(),
+                version,
+            }));
+            return;
+        }
         saving.set(true);
         error.set(None);
         let sent_title = title.get_untracked();
@@ -582,7 +779,10 @@ pub fn MarkdownEditor(
         leptos::task::spawn_local(async move {
             let future = saver.with_value(|s| s(sent_title.clone(), sent_content.clone(), version));
             let result = future.await;
-            saving.set(false);
+            if saving.try_set(false).is_some() {
+                // The person left the page.
+                return;
+            }
             match result {
                 Ok(new_version) => {
                     conflict.set(None);
@@ -594,6 +794,8 @@ pub fn MarkdownEditor(
                         content: sent_content.clone(),
                         version: new_version,
                     });
+                    writer.saved(&sent_content);
+                    accepted.set_value(None);
                     orig_title.set(sent_title);
                     orig_content.set(sent_content);
                     base_version.set(new_version);
@@ -602,16 +804,48 @@ pub fn MarkdownEditor(
                     // The editor stays open after a save (KAIROS-T-0618,
                     // and Dylan on 2026-12-25): Cancel goes back to the
                     // content.
-                    on_saved.run(new_version);
+                    // A page with no `server` closes the editor after a
+                    // save. Text that came during the save keeps it open.
+                    let all_saved = !unread.get_untracked() && !dirty_untracked();
+                    if server.is_some() || all_saved {
+                        on_saved.run(new_version);
+                    }
                 }
-                Err(SaveError::Conflict(current)) => conflict.set(Some(current)),
+                Err(SaveError::Conflict(current)) => {
+                    // The dialog shows the text as it is now, or says that
+                    // Kairos cannot read it.
+                    let _ = writer.pull();
+                    conflict.set(Some(current));
+                }
                 Err(SaveError::Api(e)) => {
                     error.set(Some(super::item::api::error_text(&e)));
                 }
             }
         });
     };
-    let save = move |_| save_as(base_version.get_untracked());
+    let save = move |_| {
+        // An edit and its undo: the text is the stored one, so there is
+        // nothing to save (KAIROS-T-0904).
+        if writer.pull() && dirty_untracked() {
+            save_as(base_version.get_untracked());
+        }
+    };
+    // The question before a save of an unsure text.
+    let review_open = RwSignal::new(false);
+    Effect::new(move |_| review_open.set(review.with(Option::is_some)));
+    let accept_review = Callback::new(move |_| {
+        if let Some(asked) = review.get_untracked() {
+            accepted.set_value(Some(asked.content));
+            review.set(None);
+            save_as(asked.version);
+        }
+    });
+    let review_as_markdown = Callback::new(move |_| {
+        review.set(None);
+        if writer.pull() {
+            markdown_for_now();
+        }
+    });
 
     // The merge dialog is open while there is a conflict. Its three ways
     // out read the server copy at the time of the click.
@@ -624,6 +858,8 @@ pub fn MarkdownEditor(
     });
     let take_theirs = Callback::new(move |_| {
         if let Some(s) = conflict.get_untracked() {
+            writer.give_up();
+            unsure.set(false);
             title.set(s.title.clone());
             content.set(s.content.clone());
             orig_title.set(s.title.clone());
@@ -654,6 +890,9 @@ pub fn MarkdownEditor(
         })
     });
     let append_mine = Callback::new(move |_| {
+        if !writer.pull() {
+            return;
+        }
         let (Some(server), Some((new_title, new_content))) =
             (conflict.get_untracked(), appended_draft.get_untracked())
         else {
@@ -669,7 +908,9 @@ pub fn MarkdownEditor(
             content: server.content,
             version: server.version,
         });
-        mode.set("Edit".to_string());
+        if mode.with_untracked(|mode| mode == PREVIEW) {
+            mode.set(edit_mode().to_string());
+        }
         editing.set(true);
         draft_restored.set(false);
         appended.set(true);
@@ -843,10 +1084,39 @@ pub fn MarkdownEditor(
     let on_dragover = move |event: web_sys::DragEvent| {
         // Only for a drag of files: the textarea then takes the drop. A
         // drag of text keeps the caret that the browser shows.
-        let has_files = event
-            .data_transfer()
-            .is_some_and(|data| data.types().includes(&"Files".into(), 0));
-        if takes_images && has_files {
+        if takes_images && drags_files(&event) {
+            event.prevent_default();
+        }
+    };
+    // KAIROS-T-0904: the Write mode takes no image file yet. It says so, and
+    // the browser does not open the file in the place of the page.
+    let image_refused = RwSignal::new(false);
+    Effect::new(move |_| {
+        shown.track();
+        image_refused.set(false);
+    });
+    let refuse_paste = move |event: web_sys::ClipboardEvent| {
+        image_refused.set(false);
+        let Some(data) = event.clipboard_data() else {
+            return;
+        };
+        let has = |kind: &str| data.get_data(kind).is_ok_and(|text| !text.is_empty());
+        let files = files_of(data.files()).len();
+        if paste_is_an_upload(files, has("text/plain"), has("text/html")) {
+            event.prevent_default();
+            event.stop_propagation();
+            image_refused.set(true);
+        }
+    };
+    let refuse_drop = move |event: web_sys::DragEvent| {
+        if drags_files(&event) {
+            event.prevent_default();
+            event.stop_propagation();
+            image_refused.set(true);
+        }
+    };
+    let on_dragover_files = move |event: web_sys::DragEvent| {
+        if drags_files(&event) {
             event.prevent_default();
         }
     };
@@ -864,8 +1134,8 @@ pub fn MarkdownEditor(
             <Group justify="between">
                 {move || (!read_only.get()).then(|| view! {
                     <SegmentedControl
-                        options=vec!["Edit".to_string(), "Preview".to_string()]
-                        value=mode
+                        options=vec![WRITE.to_string(), MARKDOWN.to_string(), PREVIEW.to_string()]
+                        value=choice
                     />
                 })}
                 <Group gap="sm">
@@ -877,7 +1147,9 @@ pub fn MarkdownEditor(
                         }}
                     </Pill>
                     <Button
-                        disabled=move || read_only.get() || !dirty() || uploading.get() != 0
+                        disabled=move || {
+                            read_only.get() || !(dirty() || unread.get()) || uploading.get() != 0
+                        }
                         loading=saving
                         loading_label="Saving…"
                         on_click=Callback::new(save)
@@ -933,27 +1205,60 @@ pub fn MarkdownEditor(
                 </Alert>
             })}
 
-            {move || if read_only.get() {
+            {move || (unread.get() && shown.get() == Shown::Write).then(|| view! {
+                <div data-testid="editor-unread" role="alert">
+                    <Alert title="Kairos cannot save this text" color=token::BAD>
+                        <Text size="sm" dimmed=true>{UNREAD}</Text>
+                    </Alert>
+                </div>
+            })}
+
+            {move || write_failed.get().filter(|_| shown.get() == Shown::Markdown).map(|message| view! {
+                <div data-testid="editor-write-failed">
+                    <Alert title="This is the Markdown mode" color=token::GOLD>
+                        <Text size="sm" dimmed=true>{message}</Text>
+                    </Alert>
+                </div>
+            })}
+
+            {move || match shown.get() {
                 // Read-only renders the content as it stands on the
                 // server: the title as text, the markdown rendered. No
                 // textarea, so there is nothing to type into and lose.
                 // A stored draft is not shown here and stays stored.
-                view! {
+                Shown::ReadOnly => view! {
                     {(!read_first).then(|| view! {
                         <Text bright=true bold=true>{orig_title.get()}</Text>
                     })}
                     <div class="kairos-markdown" inner_html=terms.with(|terms| {
                         markdown::to_html_with_terms(&orig_content.get(), terms)
                     })></div>
-                }.into_any()
-            } else if !editing.get() || mode.get() == "Preview" {
-                view! {
+                }.into_any(),
+                Shown::Rendered => view! {
                     <div class="kairos-markdown" inner_html=terms.with(|terms| {
                         markdown::to_html_with_terms(&content.get(), terms)
                     })></div>
-                }.into_any()
-            } else {
-                view! {
+                }.into_any(),
+                Shown::Write => view! {
+                    <TextInput label="Title" value=title/>
+                    {move || image_refused.get().then(|| view! {
+                        <div data-testid="editor-write-image">
+                            <Alert title="Kairos did not add the image" color=token::GOLD>
+                                <Text size="sm" dimmed=true>
+                                    {if takes_images { IMAGE_IN_WRITE } else { NO_IMAGE }}
+                                </Text>
+                            </Alert>
+                        </div>
+                    })}
+                    <div
+                        on:paste:capture=refuse_paste
+                        on:drop:capture=refuse_drop
+                        on:dragover=on_dragover_files
+                    >
+                        <WriteArea writer leaving=store_draft_now/>
+                    </div>
+                }.into_any(),
+                Shown::Markdown => view! {
                     <TextInput label="Title" value=title/>
                     <Group justify="between">
                         <label class="cl-field__label" for="kairos-editor-content">"Content"</label>
@@ -1007,7 +1312,13 @@ pub fn MarkdownEditor(
                             id="kairos-editor-content"
                             node_ref=textarea_ref
                             prop:value=move || content.get()
-                            on:input=move |e| content.set(event_target_value(&e))
+                            on:input=move |e| {
+                                let text = event_target_value(&e);
+                                if orig_content.with_untracked(|orig| *orig == text) {
+                                    unsure.set(false);
+                                }
+                                content.set(text);
+                            }
                             on:paste=on_paste
                             on:drop=on_drop
                             on:dragover=on_dragover
@@ -1018,7 +1329,7 @@ pub fn MarkdownEditor(
                             <Text size="xs" dimmed=true>{IMAGE_HINT}</Text>
                         </span>
                     })}
-                }.into_any()
+                }.into_any(),
             }}
 
             // Manual merge: the server copy stays pinned for reference.
@@ -1051,6 +1362,42 @@ pub fn MarkdownEditor(
         } else {
             view! { <Panel title="Content">{body}</Panel> }.into_any()
         }}
+
+        // ---- the question before a save that Kairos is not sure of --------
+        <Modal
+            open=review_open
+            title="Read the changes before you save"
+            size="xl"
+            on_close=Callback::new(move |_| review.set(None))
+            footer=std::sync::Arc::new(move || view! {
+                <Button variant="default" on_click=Callback::new(move |_| review.set(None))>
+                    "Go back"
+                </Button>
+                {(shown.get() == Shown::Write).then(|| view! {
+                    <Button variant="default" on_click=review_as_markdown>"Edit as Markdown"</Button>
+                })}
+                <Button on_click=accept_review>"Save"</Button>
+            }.into_any())
+        >
+            {move || review.get().map(|asked| {
+                let lines =
+                    diff_lines(&ended(&orig_content.get_untracked()), &ended(&asked.content));
+                view! {
+                    <Stack gap="sm">
+                        <Text size="sm" dimmed=true>
+                            "Kairos could not be sure that only your edit changed."
+                        </Text>
+                        <Text size="xs" dimmed=true>
+                            "A line with a minus sign goes away. A line with a plus sign is new."
+                        </Text>
+                        <div class="kairos-editor__diff" data-testid="review-diff"
+                            style="max-height:420px;overflow:auto;">
+                            <DiffLines lines/>
+                        </div>
+                    </Stack>
+                }
+            })}
+        </Modal>
 
         // ---- the 409 merge dialog ------------------------------------------
         // COLLIERY-T-1836: an Aurora `Modal` (xl, 1060px) replaces the local
@@ -1106,6 +1453,9 @@ pub fn MarkdownEditor(
                         <Text size="xs" dimmed=true>
                             "A line with a minus sign is only on the server. A line with a plus sign is only in your edit."
                         </Text>
+                        {move || unread.get().then(|| view! {
+                            <Text size="sm" bright=true>{UNREAD}</Text>
+                        })}
                         {nothing_to_append.then(|| view! {
                             <Text size="xs" dimmed=true>
                                 "Your edit adds no line, so there is nothing to append."
@@ -1236,9 +1586,9 @@ mod tests {
     /// (KAIROS-T-0581).
     #[test]
     fn the_editor_opens_in_preview_only_when_asked() {
-        assert_eq!(initial_mode(true, false), "Preview");
-        assert_eq!(initial_mode(false, false), "Edit");
-        assert_eq!(initial_mode(true, true), "Edit");
+        assert_eq!(initial_mode(true, false, WRITE), PREVIEW);
+        assert_eq!(initial_mode(false, false, WRITE), WRITE);
+        assert_eq!(initial_mode(true, true, MARKDOWN), MARKDOWN);
         // KAIROS-T-0836: a page that reads first shows no editor control,
         // but a restored draft opens the editor.
         assert!(!starts_editing(true, false));
@@ -1246,12 +1596,38 @@ mod tests {
         assert!(starts_editing(false, false));
     }
 
+    /// KAIROS-T-0904: a person edits in Write until they choose Markdown.
+    #[test]
+    fn the_editor_opens_in_the_mode_of_the_person() {
+        assert_eq!(edit_mode_of(None), WRITE);
+        assert_eq!(edit_mode_of(Some("Write")), WRITE);
+        assert_eq!(edit_mode_of(Some("Markdown")), MARKDOWN);
+        assert_eq!(edit_mode_of(Some("Preview")), WRITE);
+        assert_eq!(shown_of(false, true, WRITE), Shown::Write);
+        assert_eq!(shown_of(false, true, MARKDOWN), Shown::Markdown);
+        assert_eq!(shown_of(false, true, PREVIEW), Shown::Rendered);
+        assert_eq!(shown_of(false, false, WRITE), Shown::Rendered);
+        assert_eq!(shown_of(true, true, WRITE), Shown::ReadOnly);
+    }
+
+    /// KAIROS-T-0904: a reload does not forget that Kairos is not sure of
+    /// the text. A draft of an older page has no such mark.
+    #[test]
+    fn a_draft_keeps_that_its_text_is_unsure() {
+        let stored = draft_to_store("t", "mine", "t", "c", 3, true);
+        let restored = draft_to_restore(stored.as_deref(), "t", "c").expect("restored");
+        assert!(restored.unsure);
+        let older = r#"{"title":"t","content":"mine","version":3}"#;
+        let restored = draft_to_restore(Some(older), "t", "c").expect("restored");
+        assert!(!restored.unsure);
+    }
+
     /// KAIROS-T-0581: a draft that differs from its baseline is stored; a
     /// clean one is removed.
     #[test]
     fn only_a_dirty_draft_is_stored() {
-        assert_eq!(draft_to_store("t", "c", "t", "c", 3), None);
-        let stored = draft_to_store("t", "mine", "t", "c", 3).expect("dirty draft");
+        assert_eq!(draft_to_store("t", "c", "t", "c", 3, false), None);
+        let stored = draft_to_store("t", "mine", "t", "c", 3, false).expect("dirty draft");
         let draft: Draft = serde_json::from_str(&stored).expect("draft json");
         assert_eq!(
             draft,
@@ -1259,9 +1635,10 @@ mod tests {
                 title: "t".to_string(),
                 content: "mine".to_string(),
                 version: 3,
+                unsure: false,
             }
         );
-        assert!(draft_to_store("new title", "c", "t", "c", 3).is_some());
+        assert!(draft_to_store("new title", "c", "t", "c", 3, false).is_some());
     }
 
     /// KAIROS-T-0581: the mount restores a stored draft with its own base
@@ -1269,7 +1646,7 @@ mod tests {
     /// unreadable value, or no value.
     #[test]
     fn the_mount_restores_a_draft_that_differs() {
-        let stored = draft_to_store("t", "mine", "t", "c", 3);
+        let stored = draft_to_store("t", "mine", "t", "c", 3, false);
         let restored = draft_to_restore(stored.as_deref(), "t", "c").expect("restored");
         assert_eq!(restored.content, "mine");
         // The server moved on: the draft keeps v3, so a save gets 409.

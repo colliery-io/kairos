@@ -4,6 +4,7 @@ import { cursor } from '@milkdown/crepe/feature/cursor';
 import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
 import { listItem } from '@milkdown/crepe/feature/list-item';
 import { table } from '@milkdown/crepe/feature/table';
+import { tableBlockConfig } from '@milkdown/kit/component/table-block';
 import { remarkStringifyOptionsCtx } from '@milkdown/kit/core';
 import { setMarkdown } from '@milkdown/kit/utils';
 
@@ -32,9 +33,14 @@ export async function createEditor(element, options) {
   for (const feature of [cursor, linkTooltip, listItem, table]) builder.addFeature(feature);
   builder.editor.config((ctx) => {
     ctx.update(remarkStringifyOptionsCtx, (style) => ({ ...style, bullet: '-' }));
+    // A click in a cell puts the cursor there. The default selects the cell,
+    // and the next key then replaces its text (KAIROS-T-0904).
+    ctx.update(tableBlockConfig.key, (config) => ({ ...config, selectCellOnClick: false }));
   });
   if (readonly) builder.setReadonly(true);
-  builder.on((listener) => listener.markdownUpdated(() => onChange?.(get())));
+  // Not `markdownUpdated`: it writes the Markdown first, and a fault there
+  // would stop it with no word to the page.
+  builder.on((listener) => listener.updated(() => onChange?.(getOrFailure())));
   const editor = await builder.create();
 
   function get() {
@@ -43,6 +49,17 @@ export async function createEditor(element, options) {
     if (last?.doc === doc) return last.result;
     last = { doc, result: resultOf(editor, stored, findFragile) };
     return last.result;
+  }
+
+  // A read that fails after an edit must reach the page: it has a text that
+  // it cannot save.
+  function getOrFailure() {
+    try {
+      return get();
+    } catch (error) {
+      console.error(error);
+      return { sure: false, reason: `the read failed: ${error.message}` };
+    }
   }
 
   function findFragile() {

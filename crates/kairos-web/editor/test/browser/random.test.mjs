@@ -23,7 +23,30 @@ function typedTexts(stored) {
   return after === stored ? [inside] : [after];
 }
 
+// What goes in at one place, and nothing else may change.
+const INSERTED = {
+  menuTable: /^[\s>]*\| {3}\| {3}\| {3}\|[^]*\|\s*$/,
+  menuCode: /^[\s>]*```mermaid[^]*```\s*$/,
+  menuDivider: /^[\s>]*(\*\*\*|---|\* \* \*)\s*$/,
+  menuSection: /^\s*## New_part\r?\n\*Why {2}so\?\* a_b\r?\n\r?\n\+ one\r?\n\+ two\s*$/,
+  mention: /^ ?@robin_x ?$/,
+  image: /^!\[p\\?_q\.png\]\(\/images\/[0-9a-f-]+\)$/,
+  pasteWords: /^ ?(\*\*|__)bold\1 a\\?_b$/,
+};
+
+/** The text that `result` has more than `stored`, when it is at one place. */
+function insertedText(stored, result) {
+  let head = 0;
+  while (head < stored.length && stored[head] === result[head]) head++;
+  const texts = [];
+  for (let at = head; at >= Math.max(0, head - 3); at--) {
+    if (result.endsWith(stored.slice(at))) texts.push(result.slice(at, result.length - stored.length + at));
+  }
+  return texts;
+}
+
 function allowedChange(name, stored) {
+  if (name === 'pasteBlocks') return { kind: 'insert' };
   if (name === 'undo') return { kind: 'same' };
   if (['newItem', 'addRow'].includes(name)) return { kind: 'insert' };
   if (['removeItem', 'removeRow', 'removeBlock'].includes(name)) return { kind: 'remove' };
@@ -75,6 +98,9 @@ test(`${CASES} random edits in the editor from seed ${FIRST_SEED}`, async (conte
     if (!shown && !result.sure) notShown.push(seed);
     if (!problem && name === 'type' && result.sure && !typedTexts(stored).includes(result.text)) {
       problem = 'more than the typed word changed';
+    }
+    if (!problem && INSERTED[name] && result.sure && !insertedText(stored, result.text).some((text) => INSERTED[name].test(text))) {
+      problem = 'more than the new part changed';
     }
     if (problem) failures.push({ seed, name, problem, stored, result });
   }

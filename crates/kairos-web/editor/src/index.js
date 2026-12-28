@@ -14,6 +14,17 @@ import { createEditor } from './editor.js';
  * @param {string} [options.label]  the name of the field for a screen reader
  * @param {boolean} [options.tabIndent]
  *   whether Tab indents. Off: Tab leaves the editor, as in a form field.
+ * @param {object} [options.services]  what the page does for the editor; without
+ *   one of them, the editor does not offer that part
+ * @param {(path: string, body?: object, signal?: AbortSignal) => Promise<object>} [options.services.request]
+ *   a request to the API: the search of "@"
+ * @param {(query: string) => { user_name: string, display_name: string }[] | null} [options.services.people]
+ *   the people that a text can mention, or `null` while the page reads them
+ * @param {() => Promise<string | null>} [options.services.template]
+ *   the template of the item, for its sections in the "/" menu
+ * @param {(file: File) => Promise<string>} [options.services.upload]
+ *   gives the Markdown of an uploaded image, or rejects with the reason
+ * @param {(state: { running: number, refused: string[] }) => void} [options.services.onUploads]
  * @returns {Promise<{ get, set, setReadonly, destroy }>}
  *   It rejects when the editor cannot show the text.
  *

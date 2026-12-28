@@ -100,7 +100,7 @@ impl Stub {
             let id = format!("n{index}");
             nodes.push(json!({
                 "id": id, "short_code": neighbour, "entity_type": "adr",
-                "title": format!("Title of {neighbour}"), "status": "Decided", "depth": 1,
+                "title": format!("Title of {neighbour}"), "status": "decided", "depth": 1,
                 "degree": 1, "done": false,
             }));
             edges.push(json!({
@@ -206,17 +206,17 @@ fn citing_tree(sandbox: &Sandbox, stub: &Stub) {
         "docs/a.md",
         "See ACME-A-0005 and ACME-A-0006.\nOld: OLD-A-0001.\n",
     );
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     stub.adr(
         "ACME-A-0002",
         "ACME-A-0002",
-        "Superseded",
+        "superseded",
         false,
         &[("ACME-A-0003", "supersedes"), ("ACME-A-0004", "amends")],
     );
     // ACME-A-0005 is not on the stub: 404.
-    stub.adr("ACME-A-0006", "ACME-A-0006", "Decided", true, &[]);
-    stub.adr("OLD-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0006", "ACME-A-0006", "decided", true, &[]);
+    stub.adr("OLD-A-0001", "ACME-A-0001", "decided", false, &[]);
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn a_saved_snapshot_gives_the_same_report_with_no_deployment() {
 fn the_check_reads_hidden_folders_and_skips_the_snapshot() {
     let sandbox = Sandbox::new();
     let stub = Stub::start();
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     sandbox.write(".github/workflows/ci.yml", "# ACME-A-0001\n");
     sandbox.write(".angreal/task.py", "# ACME-A-0001\n");
     sandbox.write(".git/config", "ACME-A-0002\n");
@@ -371,7 +371,7 @@ fn the_check_reads_hidden_folders_and_skips_the_snapshot() {
 fn the_binding_comes_from_the_checkout_of_the_files() {
     let sandbox = Sandbox::new();
     let stub = Stub::start();
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     sandbox.write(".git/HEAD", "ref: refs/heads/main\n");
     sandbox.write("a.md", "ACME-A-0001\n");
     let board = sandbox.dir.path();
@@ -407,13 +407,13 @@ fn the_binding_comes_from_the_checkout_of_the_files() {
 }
 
 /// KAIROS-T-0711: with --board-prefixes, the check reads only the codes of
-/// the ADR boards of the deployment. A code of another deployment is an
+/// the boards of the deployment. A code of another deployment is an
 /// info that says so, and the check reads no graph for it.
 #[test]
 fn board_prefixes_skip_the_codes_of_another_deployment() {
     let sandbox = Sandbox::new();
     let stub = Stub::start();
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     let board = |slug: &str, level: &str, prefix: &str| {
         json!({"id": slug, "name": slug, "slug": slug, "board_level": level,
                "team_id": null, "code_prefix": prefix,
@@ -422,7 +422,7 @@ fn board_prefixes_skip_the_codes_of_another_deployment() {
     stub.route(
         "/api/boards?limit=200&offset=0",
         200,
-        json!({"items": [board("adrs", "adr", "ACME"), board("work", "delivery", "WORK")],
+        json!({"items": [board("strategy", "strategy", "ACME"), board("work", "delivery", "WORK")],
                "total": 2, "limit": 200, "offset": 0}),
     );
     sandbox.write("a.md", "ACME-A-0001\nOTHER-A-0002\nWORK-A-0003\n");
@@ -576,7 +576,7 @@ fn a_stale_adr_and_a_passed_revisit_date_give_warnings() {
         "src/refund.rs",
         &format!("// ACME-A-0001: refunds.\n{body}"),
     );
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     metadata(
         &stub,
         "ACME-A-0001",

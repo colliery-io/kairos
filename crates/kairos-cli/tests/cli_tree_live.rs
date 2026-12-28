@@ -2088,8 +2088,7 @@ async fn cli_command_tree_golden_path_live() {
         &[
             "adrs",
             "create",
-            "--board",
-            "adrs",
+            "--organization",
             "--title",
             "Refused parent",
             "--parent",
@@ -2104,8 +2103,7 @@ async fn cli_command_tree_golden_path_live() {
         &[
             "adrs",
             "create",
-            "--board",
-            "adrs",
+            "--organization",
             "--title",
             "Queue decision",
             "--parent",
@@ -2121,8 +2119,7 @@ async fn cli_command_tree_golden_path_live() {
         &[
             "adrs",
             "create",
-            "--board",
-            "adrs",
+            "--organization",
             "--title",
             "Queue decision 2",
             "--json",
@@ -2137,6 +2134,48 @@ async fn cli_command_tree_golden_path_live() {
         stdout.ends_with(&format!("{adr_two} replaces {adr}.\n")),
         "{stdout}"
     );
+    // KAIROS-T-0894: the state of an ADR. A mark needs who and when; the mark
+    // of the source supersedes the target; the way back and the correction.
+    let (code, _, stderr) = run_cli(cfg, &["adrs", "decide", &adr_two]).await;
+    assert_eq!(code, 1, "a mark with no name: {stderr}");
+    assert!(stderr.contains("decision_maker"), "{stderr}");
+    let decide = [
+        "adrs",
+        "decide",
+        &adr_two,
+        "--by",
+        "Robin",
+        "--on",
+        "2026-12-01",
+    ];
+    let (code, _, stderr) = run_cli(cfg, &decide).await;
+    assert_eq!(code, 0, "adrs decide failed: {stderr}");
+    let adr_json = async |code: &str| -> serde_json::Value {
+        let (exit, stdout, stderr) = run_cli(cfg, &["adrs", "show", code, "--json"]).await;
+        assert_eq!(exit, 0, "adrs show failed: {stderr}");
+        serde_json::from_str(&stdout).expect("adrs show JSON")
+    };
+    assert_eq!(adr_json(&adr_two).await["state"], "decided");
+    assert_eq!(adr_json(&adr).await["state"], "superseded");
+    let (code, stdout, stderr) = run_cli(cfg, &["search", "--state", "superseded"]).await;
+    assert_eq!(code, 0, "search --state failed: {stderr}");
+    assert!(
+        stdout.contains(&adr) && !stdout.contains(&adr_two),
+        "{stdout}"
+    );
+    let (code, _, stderr) = run_cli(cfg, &["adrs", "reopen", &adr]).await;
+    assert_eq!(code, 1, "a superseded ADR: {stderr}");
+    assert!(stderr.contains(&adr_two), "{stderr}");
+    let (code, _, stderr) = run_cli(cfg, &["adrs", "decision", &adr_two, "--by", "Sam"]).await;
+    assert_eq!(code, 0, "adrs decision failed: {stderr}");
+    let (code, _, stderr) = run_cli(cfg, &["adrs", "reopen", &adr_two]).await;
+    assert_eq!(code, 0, "adrs reopen failed: {stderr}");
+    let reopened = adr_json(&adr_two).await;
+    assert_eq!(
+        (&reopened["state"], &reopened["decision_maker"]),
+        (&serde_json::json!("draft"), &serde_json::json!("Sam"))
+    );
+    assert_eq!(adr_json(&adr).await["state"], "draft", "the state before");
     let (code, stdout, stderr) =
         run_cli(cfg, &["link", &initiative_code, "supports", &document_code]).await;
     assert_eq!(code, 0, "link supports failed: {stderr}");

@@ -1115,7 +1115,7 @@ kairos adrs check [PATH]... [OPTIONS]
 | `--snapshot <FILE>` | path | none | Read the states of the ADRs from this file, not from the deployment. |
 | `--save-snapshot <FILE>` | path | none | Write the states of the cited ADRs to this file, for a later `--snapshot`. |
 | `--stale-lines <N>` | integer | 50 | Flag an ADR when the files that cite it changed by this count of lines (added and removed) since its `accepted_commit`. |
-| `--board-prefixes` | flag | off | Read only the codes with the prefix of a board of the deployment. Each other code is an `unknown_prefix` info. Not with `--snapshot`. |
+| `--board-prefixes` | flag | off | Read only the codes with the prefix of a board of the deployment, or of an ADR that is there. Each other code is an `unknown_prefix` info. Not with `--snapshot`. |
 
 Finds each ADR short code (for example `KAIROS-A-0031`) in the files of the
 paths. Gives a finding for each citation. The walk reads the hidden folders
@@ -1148,7 +1148,7 @@ does.
 | `stale_code` | warn | The files that cite the ADR changed by `--stale-lines` lines or more since its `accepted_commit`. The finding names each file with its count. |
 | `amended` | info | ADRs amend the cited ADR. The finding names them. |
 | `commit_unknown` | info | The checkout does not have the `accepted_commit` of the ADR, so the check cannot compare. |
-| `unknown_prefix` | info | With `--board-prefixes`: no board of the deployment has the prefix of the code. It is not known to this deployment. |
+| `unknown_prefix` | info | With `--board-prefixes`: no board and no ADR of the deployment has the prefix of the code. It is not known to this deployment. |
 
 The text output gives one line for each finding, `FILE:LINE: CODE SEVERITY:
 MESSAGE`, and then the counts. A citation of a live ADR gives no line.

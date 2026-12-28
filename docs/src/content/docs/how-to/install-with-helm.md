@@ -797,7 +797,7 @@ An item can show images now (KAIROS-A-0091). These changes show too:
   `image_removals`, and the triggers that fill `image_uses`. No row changes.
 - Kairos keeps the images in Postgres. Set `KAIROS_IMAGES_STORE=s3` to keep each
   new image in a bucket. The page
-  [Configuration](../reference/configuration.md) gives the variables.
+  [Configuration](../../reference/configuration/) gives the variables.
 - 2 migrations change one sentence of the template `support`: one for each tenant,
   and one for new tenants. A template that you changed keeps its text.
 

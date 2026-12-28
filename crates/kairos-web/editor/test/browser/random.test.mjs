@@ -25,9 +25,9 @@ function typedTexts(stored) {
 
 // What goes in at one place, and nothing else may change.
 const INSERTED = {
-  menuTable: /^[\s>]*\| {3}\| {3}\| {3}\|[^]*\|\s*$/,
-  menuCode: /^[\s>]*```mermaid[^]*```\s*$/,
-  menuDivider: /^[\s>]*(\*\*\*|---|\* \* \*)\s*$/,
+  menuTable: /^[\s>]*\| +\| +\| +\|[^]*\|[\s>]*$/,
+  menuCode: /^[\s>]*```mermaid[^]*```[\s>]*$/,
+  menuDivider: /^[\s>]*(\*\*\*|---|\* \* \*)[\s>]*$/,
   menuSection: /^\s*## New_part\r?\n\*Why {2}so\?\* a_b\r?\n\r?\n\+ one\r?\n\+ two\s*$/,
   mention: /^ ?@robin_x ?$/,
   image: /^!\[p\\?_q\.png\]\(\/images\/[0-9a-f-]+\)$/,
@@ -39,14 +39,14 @@ function insertedText(stored, result) {
   let head = 0;
   while (head < stored.length && stored[head] === result[head]) head++;
   const texts = [];
-  for (let at = head; at >= Math.max(0, head - 3); at--) {
+  for (let at = head; at >= Math.max(0, head - 40); at--) {
     if (result.endsWith(stored.slice(at))) texts.push(result.slice(at, result.length - stored.length + at));
   }
   return texts;
 }
 
 function allowedChange(name, stored) {
-  if (name === 'pasteBlocks') return { kind: 'insert' };
+  if (['pasteBlocks', 'menuSection', 'menuTable', 'menuCode', 'menuDivider'].includes(name)) return { kind: 'insert' };
   if (name === 'undo') return { kind: 'same' };
   if (['newItem', 'addRow'].includes(name)) return { kind: 'insert' };
   if (['removeItem', 'removeRow', 'removeBlock'].includes(name)) return { kind: 'remove' };

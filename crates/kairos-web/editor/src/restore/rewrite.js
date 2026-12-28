@@ -240,12 +240,22 @@ function insertChildren(job, was, now, steps, kept) {
     const text = was.type === 'list'
       ? newItem(job, was, now.children[j], j, prefix)
       : textOf(job, now.children[j], prefix);
-    const isAfterNew = j > 0 && steps.some(([a, b]) => a === null && b === j - 1);
+    const isAfterNew = steps.some(([a, b]) =>
+      b === j - 1 && (a === null || meaning(was.children[a]) !== meaning(now.children[b])));
     const known = after && was.type === 'root' && isAfterNew ? snippetGap(job, now.children[j - 1], now.children[j]) : null;
     const gap = known ?? gapBetween(job, was, now, j, prefix);
-    if (after) job.patches.insert(endOf(after), gap + text);
+    if (after) job.patches.insert(endOf(after), gap + text + gapBeforeOld(job, was, after, steps, j));
     else job.patches.insert(startOf(near), text + gap);
   }
+}
+
+// A list or a table can stand on the line after a paragraph. After another
+// block it needs a blank line, or it becomes a part of that block.
+function gapBeforeOld(job, was, after, steps, j) {
+  const isLast = steps.findIndex(([, b]) => b === j) + 1;
+  const next = was.siblings[was.siblings.indexOf(after) + 1];
+  if (was.type !== 'root' || !next || steps[isLast]?.[0] === null) return '';
+  return /\n[ \t]*\r?\n/.test(job.stored.slice(endOf(after), startOf(next))) ? '' : job.lineEnding;
 }
 
 // A new item gets the marker of its list, and the same spaces after it.

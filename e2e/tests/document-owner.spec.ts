@@ -184,7 +184,7 @@ test('the vision of a repository: owner, impacts link, repository pages', async 
       entity_type: 'document',
       document_type: 'vision',
       lifecycle: 'draft',
-      column: null,
+      state: null,
     });
   });
 

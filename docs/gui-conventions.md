@@ -86,6 +86,12 @@ document builds on.
     `crates/kairos-markdown/tests/documents`. The browser test
     `editor/test/browser/reader.test.mjs` compares the two and lists each
     difference.
+  - "/", "@", images and the paste (KAIROS-T-0905) are in the bundle of
+    the editor, in `editor/src/insert`, so the `.wasm` stays small. The
+    page gives the editor its services (`pages/editor/services.rs`): the
+    requests, the people of the board, the place of the template and the
+    upload. Put a new insert there, and add it to the random edits in
+    `editor/test/browser/page.js`: they prove that no other text changes.
 
 - **Host builds stay green**: the whole app lives in the crate's lib
   target, so `cargo build/clippy/test --workspace` compiles it natively

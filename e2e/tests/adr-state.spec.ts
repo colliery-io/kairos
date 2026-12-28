@@ -179,8 +179,8 @@ test('no page offers an ADR board', async ({ page }) => {
   await expect(page.locator('.kairos-board-tile').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.kairos-board-band', { hasText: 'Decisions' })).toHaveCount(0);
   await page.goto('/admin/boards');
-  await expect(page.getByRole('button', { name: 'Create board' })).toHaveCount(1, {
-    timeout: 30_000,
-  });
+  await page.getByRole('button', { name: 'New board', exact: true }).click({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Create board' })).toHaveCount(1);
+  await expect(page.locator('option', { hasText: /^delivery$/ })).not.toHaveCount(0);
   await expect(page.locator('option', { hasText: /^adr$/ })).toHaveCount(0);
 });

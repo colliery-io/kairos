@@ -306,7 +306,11 @@ pub(crate) fn NewAdr(
         let navigate = navigate.clone();
         leptos::task::spawn_local(async move {
             match api::create_adr(auth, &body).await {
-                Ok(adr) => navigate(&format!("/items/{}", adr.short_code), Default::default()),
+                Ok(adr) => {
+                    // The dialog is over the whole page: open, it would cover the new ADR.
+                    let _ = open.try_set(false);
+                    navigate(&format!("/items/{}", adr.short_code), Default::default());
+                }
                 Err(e) => {
                     let _ = busy.try_set(false);
                     let _ = error.try_set(Some(api::error_text(&e)));

@@ -160,7 +160,6 @@ From the results pick, confirming with the user whenever there is more than one 
 - **repository** — the slug detected above
 - **delivery stream / team board** — the team found above and its delivery board
 - **initiative board** — the default initiative-level board for new initiatives
-- **ADR board** — the ADR board of the team found above: in `my_boards`, the ADR board that names the team (`ADR board of the team <team>`). If the team has no ADR board, the ADR board of the organization. A team ADR board is for the delivery ADRs of the team (COLLIERY-T-3102).
 
 If auth is declined or fails, or there are no boards yet (fresh tenant, no memberships): keep the step 2 config, proceed to step 4 regardless, and give in the report (step 5) what is missing and what unblocks it (authenticate via `/mcp`; on the agent-key path, set `KAIROS_MCP_KEY`; ask an org admin for team/board membership). Do not fail the bootstrap.
 
@@ -171,7 +170,7 @@ The wiring binds the repository to a deployment and to the boards of a team (KAI
 **By default, write a `[[project]]` to the config of the user** (#270). It is in `~/.config/kairos/config.toml`, keyed by the `origin` remote, so every clone and worktree of the repository has it, and the repository gets no file and no ignore rule. Run this in the checkout, with the discovered values (leave out a flag whose value is unknown):
 
 ```bash
-kairos config project --deployment https://acme.kairos.example --tenant acme --repository payments-api --delivery-stream platform --team-board platform-delivery --initiative-board initiatives --adr-board platform-adrs
+kairos config project --deployment https://acme.kairos.example --tenant acme --repository payments-api --delivery-stream platform --team-board platform-delivery --initiative-board initiatives
 ```
 
 The command adds the entry and keeps the rest of the file. If the file has an entry for the remote with other values, the command refuses: show the user `kairos config show` and the path that `kairos config path` gives, and let the user edit the entry. Check the result with `kairos config show`: each value says where it comes from.
@@ -180,7 +179,7 @@ When the `kairos` CLI is not on PATH, or it is older and has no `config` verb, s
 
 **Do not write `.claude/kairos.local.md`.** The file is retired (KAIROS-T-0710), and no command and no hook reads it (KAIROS-T-0742). When a checkout has the file, run `kairos config migrate` with the user's go: it writes the values of the file to the project entry. Check with `kairos config show`, then tell the user to remove the file.
 
-Use the slugs that `my_boards` and the directory give: `repository` is the slug (KAIROS-A-0019); `team_board`, `initiative_board` and `adr_board` are board **slugs** (what `board_items` resolves — never display names); `delivery_stream` and `team_board` come from the team of the principal, also when a different team owns the repository. Leave out a flag whose value is not known.
+Use the slugs that `my_boards` and the directory give: `repository` is the slug (KAIROS-A-0019); `team_board` and `initiative_board` are board **slugs** (what `board_items` resolves — never display names); `delivery_stream` and `team_board` come from the team of the principal, also when a different team owns the repository. Leave out a flag whose value is not known. An ADR has an owner and no board: when `kairos config show` says that it ignores `adr_board`, let the user remove the key from the file.
 
 ### A board folder, or a checkout with no remote
 
@@ -190,7 +189,7 @@ A board folder holds the clones of a team and is not a git checkout. A checkout 
 2. Run the command in the folder, with the board values:
 
    ```bash
-   kairos config project --deployment https://acme.kairos.example --tenant acme --delivery-stream platform --team-board platform-delivery --initiative-board initiatives --adr-board platform-adrs
+   kairos config project --deployment https://acme.kairos.example --tenant acme --delivery-stream platform --team-board platform-delivery --initiative-board initiatives
    ```
 
 3. Check the result with `kairos config show`: `bound` is `true`.

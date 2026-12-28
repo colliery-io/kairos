@@ -138,7 +138,7 @@ correct it was a grant of two capabilities, per person, per board.
 The boundary is the same as for teams. Archiving and restoring, `configure_boards`
 and `administer_members` stay explicit grants: membership lets a person change
 what an item says and where it is, not remove it from view or change the board
-or its members. Delivery and ADR boards are not affected; there a grant gives
+or its members. Delivery boards are not affected; there a grant gives
 exactly what it names. The implication is computed, like the team rule, so the
 revoke of the `member` grant *is* the revocation.
 
@@ -302,7 +302,7 @@ it *belongs* to rather than by inventing a new access surface.
 document is never a card, but it is not a free-floating artifact either. Its
 owner answers for it: to write the document, a person is a member of the owner
 team, or wrote the document. Only an organisation admin writes a document of the
-organisation. An ADR follows the same rule, and the team of its board owns it.
+organisation. An ADR follows the same rule.
 
 The rule needs no grant, so there is no second place to give access and no second
 place to get it wrong. The person who joins the team writes its documents, and

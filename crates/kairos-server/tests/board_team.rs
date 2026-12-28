@@ -6,8 +6,8 @@
 //! - A DELIVERY board has a delivery team (`team_id`). `POST /api/boards`
 //!   refuses a delivery board with no team, and no route can clear the team
 //!   of a live delivery board (COLLIERY-T-0243 made the update refuse it).
-//! - A board of the ORGANIZATION (strategy, initiative, adr) has no row in
-//!   `teams`. Its team is the list of the members of the board. A person
+//! - A board of the ORGANIZATION (strategy, initiative) has no delivery
+//!   team. Its team is the list of the members of the board. A person
 //!   joins that team when the person is added to the board.
 //!
 //! REST is the only surface that creates or updates a board: the MCP server
@@ -288,13 +288,11 @@ async fn a_board_always_has_a_team_against_live_stack() {
         .map(|b| b.board_level.as_str())
         .collect();
     levels.sort_unstable();
-    assert_eq!(levels, ["adr", "initiative", "strategy"]);
+    assert_eq!(levels, ["initiative", "strategy"]);
     for board in &organization {
-        // KAIROS-T-0440: the strategy and initiative boards have a team; the
-        // ADR board of the organization has none.
-        assert_eq!(
+        // KAIROS-T-0440: the strategy and initiative boards have a team.
+        assert!(
             board.team_id.is_some(),
-            board.board_level != "adr",
             "{}: the team of the board",
             board.board_level
         );
@@ -386,7 +384,6 @@ fn the_book_gives_the_rule_in_both_forms() {
         "A live delivery board cannot lose its team.",
         // KAIROS-T-0440: strategy and initiative boards have a team.
         "A strategy or initiative board has a team",
-        "Its team is the list of the members of the board.",
     ] {
         assert!(board.contains(needed), "glossary, board: {needed:?}");
     }
@@ -395,15 +392,6 @@ fn the_book_gives_the_rule_in_both_forms() {
         delivery_board.contains("A delivery board always has a team"),
         "glossary, delivery board: {delivery_board}"
     );
-    let team = one_line(section(&glossary, "team"));
-    assert!(
-        team.contains(
-            "The team of the ADR board of the organization is the list of the members of that \
-             board."
-        ),
-        "glossary, team: {team}"
-    );
-
     let explanation = read("explanation/teams-and-boards.md");
     let rule = one_line(section(&explanation, "Every board has a team"));
     for needed in [
@@ -411,8 +399,6 @@ fn the_book_gives_the_rule_in_both_forms() {
         "Kairos refuses to create a delivery board with no team",
         "A live delivery board cannot lose its team",
         "A strategy or initiative board has a team in the team directory too",
-        "Its team is the list of the members of the board.",
-        "Admission is about being added to the board",
     ] {
         assert!(rule.contains(needed), "teams-and-boards: {needed:?}");
     }

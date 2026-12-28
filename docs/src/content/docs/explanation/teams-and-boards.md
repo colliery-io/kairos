@@ -50,18 +50,17 @@ and no members, and an administrator adds the people. The team gives the board
 a charter and a page tree, so the documents of the board have a place to live,
 like the documents of a delivery team.
 
-ADR boards are the exception at the upper level. A decision about how one team
-builds its own product is delivery work, and its owner is that team. An ADR
-board can therefore have a team: the ADR board of the team, which holds the
-delivery ADRs of the team and takes the prefix of the team, so that the
-decisions of Skadi read `SKADI-A-0001` next to its tasks. A team has at most
-one. An ADR board with no team stays a board of the organisation, for the
-decisions that cross teams.
+An ADR has no board (KAIROS-A-0095). A board helps when work waits, moves and has
+limits, and a decision does none of these. While the ADRs were on boards, people
+wrote a decision and did not move the card, so the board showed a false state.
+Now the state is a part of the ADR: draft, decided or superseded. One write names
+who decided and when, and sets the state.
 
-The team owns these decisions, and each member writes them with no grant. An ADR
-on the ADR board of the organisation belongs to the organisation, and only an
-organisation administrator writes it: a decision that crosses teams is not the
-decision of one of them.
+A decision about how one team builds its own product belongs to that team, and
+its code has the prefix of the team: the decisions of Skadi read `SKADI-A-0001`
+next to its tasks. Each member writes them and marks them, with no grant. A
+decision that crosses teams belongs to the organisation, and only an organisation
+administrator writes it: it is not the decision of one of them.
 
 ## The teams of an initiative or a strategy
 
@@ -95,20 +94,13 @@ directory, and the board holds it in `team_id`. Kairos refuses to create a
 delivery board with no team, and the refusal names the missing team. A live
 delivery board cannot lose its team: no operation clears the team of a board
 or moves a board to a different team. When a team is deleted, its delivery
-board and its ADR board are put away with it.
+board is put away with it.
 
 A strategy or initiative board has a team in the team directory too
 (KAIROS-T-0440). With no team in the create, Kairos makes one for the board,
 with no members. A member of that team edits and moves the items of the board
 with no grant. A grant on the board still makes a person a member of the
 board, with the same rights.
-
-The ADR board of the organisation has no record in the team directory and no
-`team_id`. Its team is the list of the members of the board. Admission is
-about being added to the board: a person joins it when an administrator adds
-the person to that board, and leaves it when the administrator removes the
-person. The list is on the configuration page of the board, and
-`GET /api/boards/{id}/members` returns it to every member of the tenant.
 
 The reason for the first form is what a delivery board decides. A task takes
 the team of its board, so a task on a board with no team has no team. It is in
@@ -118,8 +110,7 @@ with no team is a request to nobody.
 
 The reason for the team of a strategy or initiative board is the same as for
 a delivery board: the people who plan at that level are a group, and a reader
-must be able to see who they are and read their charter. For the ADR board of
-the organisation, the group is the people admitted to the board.
+must be able to see who they are and read their charter.
 
 The rule applies when a board is created. Kairos does not change boards that
 exist. A delivery board that was created with no team before the rule stays as
@@ -213,13 +204,13 @@ The organisation is the other owner. The company vision and the dictionary
 belong to no single team, so only an organisation administrator writes them.
 Everyone reads them.
 
-A document changes owner the way a task changes board: with the right on both
-sides, the owner now and the new one. The person who wrote the document can
-still edit it, but cannot hand it to another team alone, for the reason a task
+A document or an ADR changes owner the way a task changes board: with the right
+on both sides, the owner now and the new one. The person who wrote it can still
+edit it, but cannot hand it to another team alone, for the reason a task
 cannot be pushed onto a board.
 
 Owning documents is one more reason a team can refuse to go. A team that owns a
-live document or a live ADR is not deleted. The documents get a different owner
+live document or a live ADR is not deleted. They get a different owner
 first, or are put away. [Repositories as execution
 scope](../repositories-as-execution-scope/#a-document-is-about-a-repository-a-team-owns-it)
 explains why the owner is a team and not the repository that the document is
@@ -307,6 +298,7 @@ the [MCP tools reference](../../reference/mcp-tools/) and the
   product owner on 2026-09-27).
 - A team or the organisation owns a document and an ADR (KAIROS-A-0094). A
   board owned a document before that (COLLIERY-T-0269).
+- An ADR has no board and three states (KAIROS-A-0095).
 - One owning team per repository
   (KAIROS-A-0019), amended by COLLIERY-A-0023: the team decides the board, and
   a repository is a link.

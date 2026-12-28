@@ -66,12 +66,12 @@ angreal db seed
 The first created Kairos's tables. The second fills a tenant called `demo`
 with a small organisation: two teams, a few boards, and a couple of dozen
 items across them. The second prints an inventory of what it made — three
-users, two teams, five boards and a couple of dozen items:
+users, two teams, four boards and a couple of dozen items:
 
 ```
 seeded tenant 'demo' (schema org_demo): 3 users (alice=org admin, bob, carol),
-2 teams, 2 repositories, 5 boards, 1 delivery stream(s), 1 strategy,
-4 initiatives (2 buckets), 11 tasks, 1 document, 2 ADRs, … 
+2 teams, 3 repositories, 4 boards, 1 delivery stream(s), 1 strategy,
+4 initiatives (2 buckets), 11 tasks, 2 document, 2 ADRs, … 
 ```
 
 If you have run it before it will say the tenant is already seeded and do

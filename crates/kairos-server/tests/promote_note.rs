@@ -145,7 +145,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-1/promote"),
         token.clone(),
-        Some(json!({"kind": "adr", "board": "adrs", "title": "One ledger"})),
+        Some(json!({"kind": "adr", "team": "payments", "title": "One ledger"})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
@@ -295,15 +295,15 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/documents/{doc_code}/notes/n-1/promote"),
         token.clone(),
-        Some(json!({"kind": "adr", "board": "adrs"})),
+        Some(json!({"kind": "adr", "team": "payments"})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
     assert_eq!(answer["supports"], false, "{answer}");
 
     // --- refusals ---------------------------------------------------------------
-    // KAIROS-A-0094: an ADR goes on a board, and a document has an owner. Each
-    // refusal says what to send.
+    // KAIROS-A-0094, KAIROS-A-0095: an ADR and a document have an owner and no
+    // board. Each refusal says what to send.
     let (status, answer) = send(
         Method::POST,
         format!("/api/tasks/{code}/notes"),
@@ -313,11 +313,11 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     for (body, field, says) in [
-        (json!({"kind": "adr"}), "board", "Send board"),
+        (json!({"kind": "adr"}), "team", "Send team"),
         (
             json!({"kind": "adr", "board": "adrs", "team": "payments"}),
-            "team",
-            "The team of the ADR board owns the ADR.",
+            "board",
+            "Send team",
         ),
         (
             json!({"kind": "document", "board": "payments-delivery"}),
@@ -354,7 +354,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-9/promote"),
         token.clone(),
-        Some(json!({"kind": "adr", "board": "adrs"})),
+        Some(json!({"kind": "adr", "team": "payments"})),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
@@ -368,7 +368,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-1/promote"),
         token.clone(),
-        Some(json!({"kind": "spec", "board": "adrs"})),
+        Some(json!({"kind": "spec", "team": "payments"})),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
@@ -377,7 +377,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-1/promote"),
         token.clone(),
-        Some(json!({"kind": "adr", "board": "adrs", "column": "x"})),
+        Some(json!({"kind": "adr", "team": "payments", "column": "x"})),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
@@ -385,7 +385,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-3/promote"),
         bob_token.clone(),
-        Some(json!({"kind": "adr", "board": "adrs"})),
+        Some(json!({"kind": "adr", "team": "payments"})),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
@@ -393,7 +393,7 @@ async fn a_note_becomes_a_draft_adr_or_document_against_live_stack() {
         Method::POST,
         format!("/api/tasks/{code}/notes/n-3/promote"),
         token.clone(),
-        Some(json!({"kind": "adr", "board": "no-such-board"})),
+        Some(json!({"kind": "adr", "team": "no-such-team"})),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");

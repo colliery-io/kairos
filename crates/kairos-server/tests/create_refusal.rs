@@ -27,7 +27,7 @@
 //! - `svc`   — org admin: passes each capability gate, so that a refusal
 //!   here is a refusal of the RELATIONSHIP and not of the caller,
 //! - `alice` — org member: the capability path of an ADR with a parent
-//!   (a member of the team of the ADR board, COLLIERY-T-0228,
+//!   (a member of the owner team, COLLIERY-T-0228,
 //!   KAIROS-A-0094).
 
 mod common;
@@ -193,10 +193,10 @@ struct CountRow {
     n: i64,
 }
 
-/// The arguments of `create_item`, with the owner for a document: a document
+/// The arguments of `create_item`, with the owner for a document or an ADR: each
 /// must have one (KAIROS-A-0094), and this test is about the parent.
 fn with_owner(item_type: &str, mut arguments: Value) -> Value {
-    if item_type == "document" {
+    if matches!(item_type, "document" | "adr") {
         arguments["organization"] = json!(true);
     }
     arguments
@@ -436,7 +436,10 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
         )
         .await;
     let adr = mcp
-        .create(json!({"item_type": "adr", "title": "Seed ADR"}), "ACME-A-")
+        .create(
+            json!({"item_type": "adr", "title": "Seed ADR", "organization": true}),
+            "ACME-A-",
+        )
         .await;
     let archived = mcp
         .create(
@@ -648,39 +651,42 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     let (is_error, text) = mcp
         .call(
             "create_item",
-            json!({"item_type": "adr", "title": "Plimsoll decision", "parent": initiative}),
+            json!({"item_type": "adr", "title": "Plimsoll decision", "parent": initiative,
+                   "organization": true}),
         )
         .await;
     assert!(!is_error, "an ADR with an initiative as parent: {text}");
     assert!(text.contains("Created adr ACME-A-"), "{text}");
-    assert!(
-        text.contains(&format!("parent: {initiative} (supports edge created).")),
-        "{text}"
-    );
+    assert!(text.contains(&format!("supports {initiative}.")), "{text}");
     assert_eq!(rows_titled(&mut conn, "Plimsoll decision"), 1);
     assert_eq!(supports_edges_to_adr(&mut conn, "Plimsoll decision"), 1);
     let _ = drain_events(&mut listener).await;
 
     // A member. COLLIERY-T-0228: the gate of an ADR with a parent is
-    // the right to write the ADRs of the team of the board (KAIROS-A-0094),
+    // the right to write the ADRs of the owner (KAIROS-A-0094),
     // and no more. She creates the ADR, so the link rule lets her link it to
     // a parent that she cannot edit.
     //
-    // The refusal that leaves nothing is kept, one step earlier: in no team
-    // of the board she cannot create the ADR, and the parent changes
+    // The refusal that leaves nothing is kept, one step earlier: outside the
+    // owner team she cannot create the ADR, and the parent changes
     // nothing about that.
     let mut alice_mcp = McpSession::open(&server.base_url, &alice_token).await;
+    sql_query("SET search_path TO org_acme, public")
+        .execute(&mut conn)
+        .expect("pinning search_path");
+    let deciders = common::docs_team(&mut conn, "deciders", &[]);
+    sql_query("SET search_path TO public")
+        .execute(&mut conn)
+        .expect("resetting search_path");
     let before = footprint(&mut conn);
     let (is_error, text) = alice_mcp
         .call(
             "create_item",
-            json!({"item_type": "adr", "title": "Grommet decision", "parent": initiative}),
+            json!({"item_type": "adr", "title": "Grommet decision", "parent": initiative,
+                   "team": "deciders"}),
         )
         .await;
-    assert!(
-        is_error,
-        "a member who is not in the team of the ADR board: {text}"
-    );
+    assert!(is_error, "a member who is not in the owner team: {text}");
     assert!(text.starts_with("FORBIDDEN"), "{text}");
     assert!(text.contains("write_docs"), "{text}");
     assert_nothing_written(
@@ -690,14 +696,20 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
         &svc,
         "Grommet decision",
         before,
-        "ADR from a member who is not in the team of the ADR board",
+        "ADR from a member who is not in the owner team",
     )
     .await;
 
     sql_query("SET search_path TO org_acme, public")
         .execute(&mut conn)
         .expect("pinning search_path");
-    common::adr_team(&mut conn, "deciders", &[alice_id]);
+    diesel::insert_into(kairos_db::schema::team_members::table)
+        .values(kairos_db::models::teams::NewTeamMember {
+            team_id: deciders,
+            user_id: alice_id,
+        })
+        .execute(&mut conn)
+        .expect("alice in the owner team");
     // She holds nothing on the board of the parent, and did not create it.
     assert!(
         !abac::authorize(
@@ -716,17 +728,15 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     let (is_error, text) = alice_mcp
         .call(
             "create_item",
-            json!({"item_type": "adr", "title": "Grommet decision", "parent": initiative}),
+            json!({"item_type": "adr", "title": "Grommet decision", "parent": initiative,
+                   "team": "deciders"}),
         )
         .await;
     assert!(
         !is_error,
         "a member of the team of the board, with nothing on the parent: {text}"
     );
-    assert!(
-        text.contains(&format!("parent: {initiative} (supports edge created).")),
-        "{text}"
-    );
+    assert!(text.contains(&format!("supports {initiative}.")), "{text}");
     assert_eq!(rows_titled(&mut conn, "Grommet decision"), 1);
     assert_eq!(supports_edges_to_adr(&mut conn, "Grommet decision"), 1);
 
@@ -735,7 +745,7 @@ async fn a_refused_create_leaves_nothing_in_the_tenant() {
     let (is_error, text) = alice_mcp
         .call(
             "create_item",
-            json!({"item_type": "adr", "title": "Lone decision"}),
+            json!({"item_type": "adr", "title": "Lone decision", "team": "deciders"}),
         )
         .await;
     assert!(!is_error, "an ADR with no parent: {text}");

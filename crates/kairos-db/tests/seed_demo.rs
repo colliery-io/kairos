@@ -147,9 +147,9 @@ fn seed_demo_fixture_lifecycle() {
         // and the initiative board.
         ("teams", "SELECT COUNT(*) AS count FROM org_demo.teams", 4),
         (
-            "boards (3 provision + 2 delivery)",
+            "boards (2 provision + 2 delivery)",
             "SELECT COUNT(*) AS count FROM org_demo.boards",
-            5,
+            4,
         ),
         (
             "delivery boards are per-team",
@@ -352,21 +352,19 @@ fn seed_demo_fixture_lifecycle() {
         assert_eq!(count(&mut conn, query), expected, "{label}");
     }
 
-    // Boards LOOK real: the strategy sits in Active, the superseded ADR in
-    // Superseded.
+    // Boards LOOK real: the strategy sits in Active, and the new ADR
+    // supersedes the old one.
     let strategy_columns = text_values(
         &mut conn,
         "SELECT bc.name AS value FROM org_demo.strategies s \
          JOIN org_demo.board_columns bc ON bc.id = s.column_id",
     );
     assert_eq!(strategy_columns, ["Active"]);
-    let adr_columns = text_values(
+    let adr_states = text_values(
         &mut conn,
-        "SELECT bc.name AS value FROM org_demo.adrs a \
-         JOIN org_demo.board_columns bc ON bc.id = a.column_id \
-         ORDER BY a.short_code",
+        "SELECT state AS value FROM org_demo.adrs ORDER BY short_code",
     );
-    assert_eq!(adr_columns, ["Superseded", "Decided"]);
+    assert_eq!(adr_states, ["superseded", "decided"]);
 
     // --- idempotency: re-run without force refuses and changes nothing --------
     let tasks_before = count(&mut conn, "SELECT COUNT(*) AS count FROM org_demo.tasks");
@@ -444,7 +442,7 @@ fn seed_demo_fixture_lifecycle() {
             &mut conn,
             "SELECT COUNT(*) AS count FROM org_bystander.boards",
         ),
-        3,
+        2,
         "bystander provisioning-default boards survive the demo reseed"
     );
 

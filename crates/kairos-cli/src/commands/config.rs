@@ -76,9 +76,6 @@ pub struct ProjectArgs {
     /// The initiative board
     #[arg(long)]
     pub initiative_board: Option<String>,
-    /// The ADR board
-    #[arg(long)]
-    pub adr_board: Option<String>,
     /// The delivery stream
     #[arg(long)]
     pub delivery_stream: Option<String>,
@@ -140,6 +137,7 @@ fn show(args: ShowArgs) -> Result<(), CliError> {
             "project": binding.project,
             "bound": binding.is_bound(),
             "values": binding.values,
+            "ignored": binding.ignored,
             "env_url": env_url,
             "login_url": login_url(),
         }));
@@ -190,6 +188,11 @@ fn show_text(config: &str, binding: &Binding, env_url: Option<&str>) -> String {
             Origin::Default { .. } => "default".to_string(),
         };
         out.push_str(&format!("{key}: {} ({from})\n", resolved.value));
+    }
+    for key in &binding.ignored {
+        out.push_str(&format!(
+            "{key} is ignored: an ADR has an owner and no board. Remove {key} from {config}.\n"
+        ));
     }
     if let Some(url) = env_url {
         out.push_str(&format!(
@@ -261,8 +264,8 @@ fn wiring_values(front: &HashMap<String, String>) -> Values {
         repository: get("repository"),
         team_board: get("team_board"),
         initiative_board: get("initiative_board"),
-        adr_board: get("adr_board"),
         delivery_stream: get("delivery_stream"),
+        ..Default::default()
     }
 }
 
@@ -363,8 +366,8 @@ fn project(args: ProjectArgs) -> Result<(), CliError> {
         repository: args.repository,
         team_board: args.team_board,
         initiative_board: args.initiative_board,
-        adr_board: args.adr_board,
         delivery_stream: args.delivery_stream,
+        ..Default::default()
     };
     let config = project_config::config_path()?;
     let added = project_config::add_project(&config, &key, &values)?;
@@ -696,6 +699,15 @@ mod tests {
              deployment: https://kairos.example.com (default)\n\
              team_board: other-delivery (project)\n\
              KAIROS_URL is set to https://elsewhere: commands use it in place of the deployment above.\n"
+        );
+        binding.ignored = vec!["adr_board".into()];
+        let text = show_text("/c/config.toml", &binding, None);
+        assert!(
+            text.ends_with(
+                "adr_board is ignored: an ADR has an owner and no board. Remove adr_board from \
+                 /c/config.toml.\n"
+            ),
+            "{text}"
         );
     }
 }

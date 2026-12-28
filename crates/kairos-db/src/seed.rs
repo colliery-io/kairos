@@ -31,8 +31,8 @@
 //!   filed CROSS-TEAM by carol (web) into platform's Backlog against
 //!   `payments-api`, in the Support lane (COLLIERY-T-0245)
 //! - `priority` metadata stamps on four tasks
-//! - two ADRs on the ADR board, the newer superseding the older
-//!   (`supersedes` edge; the old one sits in the Superseded column)
+//! - two ADRs of the organization, the newer superseding the older
+//!   (`supersedes` edge; the edge makes the old one superseded)
 //! - team landing content (KAIROS-T-0087): real charter text for both
 //!   teams (content saves over the scaffold, so history has a v2), one
 //!   announcement per team (platform's pinned), a how-to page under
@@ -128,6 +128,9 @@ pub enum SeedError {
     /// Creating a demo item failed.
     #[error(transparent)]
     Item(#[from] ItemError),
+    /// The mark of a demo ADR as decided failed.
+    #[error(transparent)]
+    Adr(#[from] crate::adrs::AdrError),
     /// Creating a demo relationship edge failed.
     #[error(transparent)]
     Graph(#[from] GraphError),
@@ -483,13 +486,10 @@ pub fn seed_demo(conn: &mut PgConnection, force: bool) -> Result<SeedDemoReport,
         // --- boards + columns -------------------------------------------------
         let strategy_board = board_id_of(conn, BoardLevel::Strategy)?;
         let initiative_board = board_id_of(conn, BoardLevel::Initiative)?;
-        let adr_board = board_id_of(conn, BoardLevel::Adr)?;
 
         let strategy_active = column_id(conn, strategy_board, "Active")?;
         let initiative_active = column_id(conn, initiative_board, "Active")?;
         let initiative_design = column_id(conn, initiative_board, "Design")?;
-        let adr_decided = column_id(conn, adr_board, "Decided")?;
-        let adr_superseded = column_id(conn, adr_board, "Superseded")?;
 
         let mut codes: Vec<String> = Vec::new();
         let mut edges = 0usize;
@@ -861,8 +861,7 @@ pub fn seed_demo(conn: &mut PgConnection, force: bool) -> Result<SeedDemoReport,
         let old_adr = create_adr(
             conn,
             CreateAdr {
-                board_id: Some(adr_board),
-                column_id: Some(adr_superseded),
+                team_id: None,
                 title: "Session storage: server-side sessions",
                 content: "## Decision\n\nStore sessions server-side in Postgres.\n\n\
                           Superseded: stateless tokens won once the portal went multi-node.",
@@ -875,8 +874,7 @@ pub fn seed_demo(conn: &mut PgConnection, force: bool) -> Result<SeedDemoReport,
         let new_adr = create_adr(
             conn,
             CreateAdr {
-                board_id: Some(adr_board),
-                column_id: Some(adr_decided),
+                team_id: None,
                 title: "Session storage: short-lived JWT access tokens",
                 content: "## Decision\n\nIssue short-lived JWTs with refresh at the issuer; \
                           no server-side session table.",
@@ -886,6 +884,9 @@ pub fn seed_demo(conn: &mut PgConnection, force: bool) -> Result<SeedDemoReport,
             alice,
         )?;
         codes.push(new_adr.short_code.clone());
+        for adr in [&old_adr, &new_adr] {
+            crate::adrs::decide(conn, adr.id, &Default::default(), alice)?;
+        }
         link_items(
             conn,
             new_adr.id,

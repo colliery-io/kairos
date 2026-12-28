@@ -13,14 +13,14 @@ import { createEditor } from '../../src/editor.js';
 /** Open the text, do one edit at the word `MARK`, and read the result. */
 export async function edit(name, markdown) {
   const element = document.body.appendChild(document.createElement('div'));
-  const { handle, editor } = await createEditor(element, { markdown });
+  const { handle, editor } = await createEditor(element, { markdown, services: SERVICES });
   const view = editor.ctx.get(editorViewCtx);
   await settled();
   const opened = handle.get();
   // Commands of the editor can throw in a table whose rows are not equal.
   let done;
   try {
-    done = EDITS[name](view, findMark(view)) !== false;
+    done = (await EDITS[name](view, findMark(view))) !== false;
   } catch (error) {
     done = `error: ${error.message}`;
   }
@@ -58,7 +58,9 @@ async function reopened(text, editor) {
   const other = await createEditor(element, { markdown: text });
   await settled();
   const written = other.editor.action((ctx) => ctx.get(editorViewCtx).state.doc);
-  const same = readsAs(text)(editor.ctx) && written.textContent === editor.ctx.get(editorViewCtx).state.doc.textContent;
+  // Nobody sees a space at the end of a line, and Markdown cannot say it.
+  const wordsOf = (doc) => doc.textBetween(0, doc.content.size, '\n', ' ').replace(/\s+/g, ' ').trim();
+  const same = readsAs(text)(editor.ctx) && wordsOf(written) === wordsOf(editor.ctx.get(editorViewCtx).state.doc);
   await other.handle.destroy();
   element.remove();
   return same;
@@ -104,7 +106,76 @@ function inTable(view, mark, command) {
   return run(view, command);
 }
 
+// ---- What the menus, an upload and a paste put in (KAIROS-T-0905) ------------
+
+const SECTION = '## New_part\n*Why  so?* a_b\n\n+ one\n+ two';
+const IMAGE = '![p_q.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)';
+const SERVICES = {
+  template: { id: '1' },
+  people: () => [{ user_name: 'robin_x', display_name: 'Robin' }],
+  request: async (path) => (path === '/api/templates/1' ? { content: `${SECTION}\n\n## Other\n` } : { results: {} }),
+  upload: async () => IMAGE,
+};
+
+/** Put the cursor after the word, with a space before it. */
+function cursorAfterSpace(view, mark) {
+  const $end = view.state.doc.resolve(mark + 4);
+  const next = $end.nodeAfter;
+  if (next && !/^ /.test(next.text ?? '')) return false;
+  putCursor(view, next ? mark + 5 : mark + 4);
+  if (!next) typeText(view, ' ');
+  return true;
+}
+
+/** Type a trigger and the words, wait for the option, and press Enter. */
+async function choose(view, mark, words, label) {
+  if (!cursorAfterSpace(view, mark)) return false;
+  const { from } = view.state.selection;
+  if (!view.someProp('handleTextInput', (handle) => handle(view, from, from, words[0]))) return false;
+  typeText(view, words.slice(1));
+  await settled();
+  const option = [...document.querySelectorAll('.kairos-suggest:not([hidden]) [role=option]')]
+    .find((one) => one.querySelector('.kairos-suggest__label').textContent === label);
+  if (!option) return false;
+  option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  return true;
+}
+
+function paste(view, data, files = []) {
+  const clipboardData = new DataTransfer();
+  for (const [type, text] of Object.entries(data)) clipboardData.setData(type, text);
+  for (const file of files) clipboardData.items.add(file);
+  view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}
+
+const isAtEnd = (view) => view.state.selection.$from.parentOffset === view.state.selection.$from.parent.content.size;
+
 const EDITS = {
+  menuHeading: (view, mark) => choose(view, mark, '/heading 3', 'Heading 3'),
+  menuTable: (view, mark) => choose(view, mark, '/table', 'Table'),
+  menuCode: (view, mark) => choose(view, mark, '/diagram', 'Diagram'),
+  menuDivider: (view, mark) => choose(view, mark, '/divider', 'Divider'),
+  menuSection: (view, mark) => choose(view, mark, '/new', 'New_part'),
+  mention: (view, mark) => choose(view, mark, '@rob', 'Robin'),
+  async image(view, mark) {
+    putCursor(view, mark + 4);
+    paste(view, {}, [new File(['x'], 'p_q.png', { type: 'image/png' })]);
+    await settled();
+    return true;
+  },
+  pasteWords(view, mark) {
+    putCursor(view, mark + 4);
+    // Plain words in a bold text take the bold text apart: more than one place.
+    if (view.state.selection.$from.marks().length) return false;
+    paste(view, { 'text/html': '<span> </span><b style="color:red">bold</b> a_b', 'text/plain': 'x' });
+    return true;
+  },
+  pasteBlocks(view, mark) {
+    putCursor(view, mark + 4);
+    if (!isAtEnd(view)) return false;
+    paste(view, { 'text/html': '<h2>Pasted</h2><ul><li>one</li></ul><p>end</p>', 'text/plain': 'x' });
+    return true;
+  },
   type(view, mark) {
     putCursor(view, mark + 4);
     typeText(view, ' new');

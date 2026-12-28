@@ -1288,7 +1288,6 @@ mod flag_and_policy_tests {
         );
         assert_eq!(BoardPolicy::for_level("initiative"), &[BoardPolicy::Owner]);
         assert!(BoardPolicy::for_level("strategy").is_empty());
-        assert!(BoardPolicy::for_level("adr").is_empty());
     }
 
     #[test]

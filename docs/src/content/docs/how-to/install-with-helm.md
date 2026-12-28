@@ -2,7 +2,7 @@
 title: "Install Kairos on Kubernetes with Helm"
 ---
 
-Get a Kairos 0.26.0 deployment serving on a cluster you already run.
+Get a Kairos 0.27.0 deployment serving on a cluster you already run.
 
 **Before you start**, have all four:
 
@@ -123,7 +123,7 @@ mounts the Swagger UI at `/api/docs`.
 
 ```sh
 helm install kairos oci://ghcr.io/colliery-io/charts/kairos \
-  --version 0.26.0 -f my-values.yaml
+  --version 0.27.0 -f my-values.yaml
 ```
 
 `--version` is not optional in practice: the chart publishes no floating tag.
@@ -595,7 +595,7 @@ Changes that people and agents see:
   and its `.sha256` from the server. An upgrade of the CLI needs no access
   to github.com.
 - A CLI of 0.18 cannot read a link that is a path. When `KAIROS_PUBLIC_URL`
-  is not set, run `kairos self-update --version 0.26.0` once. That command
+  is not set, run `kairos self-update --version 0.27.0` once. That command
   downloads from GitHub. The next upgrades use the server.
 
 ### From 0.19.0 to 0.19.1
@@ -712,7 +712,7 @@ These changes of 0.20.0 show after the upgrade. They apply to Compose too.
 - The list of the indexes shows each ref of a commit with its kind. That is
   `kairos repos indexes`, the GUI and the API field `refs`.
 
-### From 0.26.0 to the next release
+### From 0.26.0 to 0.27.0
 
 A team or the organization owns each document and each ADR (KAIROS-A-0094).
 These changes show after the upgrade. They apply to Compose too.
@@ -737,10 +737,11 @@ These changes show after the upgrade. They apply to Compose too.
   - `documents_have_no_board` removes the column `documents.board_id`.
   - `dictionary_of_the_organization` changes one line of the template
     `dictionary`. A public migration does the same for new tenants.
-- `write_docs_capability` writes a NOTICE for each deleted grant, with the
-  board, the id of the user and the capability. Keep the output of the
-  migration run: it is the list of the people to add to a team.
-- A NOTICE with `ONLY GRANT` names a person who has no other grant on a strategy
+- `write_docs_capability` writes a WARNING for each deleted grant, with the
+  board, the id of the user and the capability. Each WARNING is in the log of
+  Postgres, not in the output of Kairos. Keep it: it is the list of the people to
+  add to a team.
+- A WARNING with `ONLY GRANT` names a person who has no other grant on a strategy
   or initiative board. That person cannot own an item of the board now. Grant
   `member` on the board to a person who must own its items.
 - Locks: `doc_owner_team` writes each row of `documents` and `adrs` one time and
@@ -750,6 +751,55 @@ These changes show after the upgrade. They apply to Compose too.
   during the scan.
 - A dictionary of the organization stays. A dictionary that a team owns cannot
   come back from the archive.
+
+An ADR has no board now. It has one of three states: draft, decided or superseded
+(KAIROS-A-0095). These changes show too:
+
+- These things go: the ADR boards, the board level `adr`, the move of an ADR
+  (`POST /api/adrs/{short_code}/transition`), and the argument `adr_board` of
+  `create_team`. An ADR names its owner in the create: `team` or
+  `organization: true`.
+- These things come: `POST /api/adrs/{short_code}/decide` and `/reopen`,
+  `PATCH /api/adrs/{short_code}/decision` and `/owner`, the MCP tool
+  `set_adr_state`, and `kairos adrs decide`, `reopen`, `decision` and `move`.
+- 3 migrations run. `adr_state` gives each ADR a state from its column:
+
+  | Column | State |
+  |---|---|
+  | Draft, Discussion | `draft` |
+  | Decided | `decided` |
+  | Superseded | `superseded` |
+  | A different name | `decided` in a done column, else `draft`. A WARNING names it. |
+
+- `adr_state` then marks a draft as decided when it has a decision maker **and** a
+  decision date. A WARNING names each one. To keep a draft, run
+  `kairos adrs reopen` after the upgrade. A draft with a date and
+  no name stays a draft, and a WARNING names it.
+- `adr_state` makes an ADR superseded when a decided ADR has a `supersedes` edge to
+  it, also when its card was in a different column. A WARNING names each one. An ADR
+  in the column Superseded with no such edge stays superseded, with a WARNING.
+- `adrs_have_no_board` deletes the ADR boards, with their transitions and grants.
+  The rows of the boards stay, so the old activity keeps its names. A link to an
+  old ADR board opens the list of the ADRs of its owner.
+- `adrs_have_no_board` writes a WARNING for each deleted grant and for each
+  dispatch target on an ADR board. It writes one for each agent key with a list
+  of boards that has an ADR board. Such a key writes no ADR through it. It needs
+  `write_docs` and the delivery board of the owner team.
+- A key with `write_docs` and a list of boards that has a delivery board can write
+  the ADRs of that team now.
+- A person who had `approve_proposals` on an ADR board only cannot decide the
+  proposals of its ADRs now. Grant it on the delivery board of the owner team.
+- Remove `adr_board` from `config.toml`. The CLI ignores it.
+
+An item can show images now (KAIROS-A-0091). These changes show too:
+
+- 4 migrations add the empty tables `images`, `image_bytes`, `image_uses` and
+  `image_removals`, and the triggers that fill `image_uses`. No row changes.
+- Kairos keeps the images in Postgres. Set `KAIROS_IMAGES_STORE=s3` to keep each
+  new image in a bucket. The page
+  [Configuration](../../reference/configuration/) gives the variables.
+- 2 migrations change one sentence of the template `support`: one for each tenant,
+  and one for new tenants. A template that you changed keeps its text.
 
 ## Trying it out without a database
 

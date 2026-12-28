@@ -1125,7 +1125,7 @@ fn impacting_item_dto(item: kairos_db::impacts::ImpactingItem) -> dto::Impacting
         entity_type: item.entity_type,
         document_type: item.document_type,
         lifecycle: item.lifecycle,
-        column: item.column_name,
+        state: item.state,
         archived_at: item.archived_at.map(|at| at.to_rfc3339()),
     }
 }

@@ -91,12 +91,13 @@ One short path when the user says "record this decision", or when `implement` fi
 
 First apply the bar above. A decision that does not pass gets its lighter home: put it there, and tell the user which home it is. Make the ADR only when the decision passes, or when the user asks for an ADR after you said so.
 
-1. Find the ADR board of the team: `adr_board` in the SessionStart context, else `my_boards`.
+1. Find the owner: your team for a decision about its work (`whoami` lists your teams), or the organization for a decision that crosses teams. Only an organization admin writes an ADR of the organization.
 2. Draft from the conversation: the title (the decision in one clause), the context (what was true, what forced the choice), the decision, the consequences (what changes for the code and the people). Show the draft to the user. Keep the words the conversation used.
-3. `create_item` with `item_type: adr`, `board: <adr board>`, `parent: <the task or the initiative that produced it>`. The create takes no content: it writes the template of the type as version 1 and gives it back. Fill it in with `update_item` (send version 1). Put the draft in the sections of the template ([ADR-FORMAT.md](./ADR-FORMAT.md)).
+3. `create_item` with `item_type: adr`, `team: <your team>` (or `organization: true`), `parent: <the task or the initiative that produced it>`. The create takes no content: it writes the template of the type as version 1 and gives it back. Fill it in with `update_item` (send version 1). Put the draft in the sections of the template ([ADR-FORMAT.md](./ADR-FORMAT.md)).
 4. `link_items` with `impacts` from the ADR to each repository that it is about.
-5. A decision that changes an existing ADR. It changes a part of it: `link_items` with `amends` from the new ADR to the old one, and the new ADR names the part. It replaces all of it: `link_items` with `supersedes` from the new ADR to the old one. The old one stays as it is (KAIROS-A-0069).
-6. Show the short code of the ADR, and write it on the task or the initiative.
-7. A spec or a plan that the decision needs is a document, not an ADR. `promote_note` with `kind: document` and `team: <your team>` makes a draft. When the user agrees with the text, `set_lifecycle` with `lifecycle: published` publishes it. A document is not on a board, so `transition_item` does not move it.
+5. A decision that changes an existing ADR. It changes a part of it: `link_items` with `amends` from the new ADR to the old one, and the new ADR names the part. It replaces all of it: `link_items` with `supersedes` from the new ADR to the old one. The text of the old one stays as it is, and it becomes superseded when the new ADR is decided (KAIROS-A-0069).
+6. The user decided: mark the ADR with `set_adr_state` and `state: decided`, `decision_maker` (the name of the person, not yours), `decision_date`, and `accepted_commit` (`git rev-parse --short origin/main`). When the decision is still open, leave the ADR a draft and say so.
+7. Show the short code of the ADR, and write it on the task or the initiative.
+8. A spec or a plan that the decision needs is a document, not an ADR. `promote_note` with `kind: document` and `team: <your team>` makes a draft. When the user agrees with the text, `set_lifecycle` with `lifecycle: published` publishes it. A document is not on a board, so `transition_item` does not move it.
 
 An image in the content (a screenshot, a diagram): `upload_image` gives the markdown, and you write it into the content yourself. See [Images in item content](../../../references/item-images.md).

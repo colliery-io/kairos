@@ -53,6 +53,20 @@ const TASK_TYPES: [&str; 5] = ["task", "bug", "tech_debt", "support", "spike"];
 /// The lane vocabulary (`filter.work_class`, KAIROS-T-0077).
 const WORK_CLASSES: [&str; 2] = ["planned", "support"];
 
+/// The states of an ADR (`filter.state`, KAIROS-A-0095).
+const ADR_STATES: [&str; 3] = ["draft", "decided", "superseded"];
+
+/// The page with the ADRs of one owner: a team slug, or `None` for each
+/// ADR of the tenant. Pure, host-tested.
+pub(crate) fn adrs_href(team: Option<&str>) -> String {
+    let state = url::SearchState {
+        entity_type: vec!["adr".to_string()],
+        team: team.unwrap_or_default().to_string(),
+        ..url::SearchState::default()
+    };
+    format!("/search{}", state.to_query())
+}
+
 /// The relationship vocabulary (S-0005 `traverse.relationships`).
 const RELATIONSHIPS: [&str; 6] = [
     "parent",
@@ -119,7 +133,10 @@ fn choices(any: &str, rest: Vec<(String, String)>, current: &str) -> Vec<(String
 /// Empty for each other type, and while the page has no name. Pure.
 fn owner_label(hit: &data::Hit, teams: &[data::Team]) -> String {
     use super::item::api::Family;
-    if Family::of_short_code(&hit.short_code) != Some(Family::Document) {
+    if !matches!(
+        Family::of_short_code(&hit.short_code),
+        Some(Family::Document | Family::Adr)
+    ) {
         return String::new();
     }
     match &hit.team_id {
@@ -191,6 +208,8 @@ pub fn SearchPage() -> impl IntoView {
         std::array::from_fn(|_| RwSignal::new(false));
     let work_flags: [RwSignal<bool>; WORK_CLASSES.len()] =
         std::array::from_fn(|_| RwSignal::new(false));
+    let state_flags: [RwSignal<bool>; ADR_STATES.len()] =
+        std::array::from_fn(|_| RwSignal::new(false));
     let board_sel = RwSignal::new(String::new());
     let column_sel = RwSignal::new(String::new());
     let team_sel = RwSignal::new(String::new());
@@ -234,6 +253,7 @@ pub fn SearchPage() -> impl IntoView {
         set_chips(&ENTITY_TYPES, &entity_flags, &state.entity_type);
         set_chips(&TASK_TYPES, &task_flags, &state.task_type);
         set_chips(&WORK_CLASSES, &work_flags, &state.work_class);
+        set_chips(&ADR_STATES, &state_flags, &state.state);
         board_sel.set(state.board.clone());
         column_sel.set(state.column.clone());
         team_sel.set(state.team.clone());
@@ -294,6 +314,7 @@ pub fn SearchPage() -> impl IntoView {
             entity_type: chosen(&ENTITY_TYPES, &entity_flags),
             task_type: chosen(&TASK_TYPES, &task_flags),
             work_class: chosen(&WORK_CLASSES, &work_flags),
+            state: chosen(&ADR_STATES, &state_flags),
             board: board_sel.get(),
             column: column_sel.get(),
             team: team_sel.get(),
@@ -480,6 +501,7 @@ pub fn SearchPage() -> impl IntoView {
     let entity_chips = chip_row(&ENTITY_TYPES, &entity_flags);
     let task_chips = chip_row(&TASK_TYPES, &task_flags);
     let work_chips = chip_row(&WORK_CLASSES, &work_flags);
+    let state_chips = chip_row(&ADR_STATES, &state_flags);
     let rel_chips = chip_row(&RELATIONSHIPS, &t_rel_flags);
 
     // A person select: anyone, me, then each member by email.
@@ -585,6 +607,10 @@ pub fn SearchPage() -> impl IntoView {
                         <Stack gap="xs">
                             <Text dimmed=true size="xs">"Lanes"</Text>
                             <Group gap="xs" wrap=true>{work_chips}</Group>
+                        </Stack>
+                        <Stack gap="xs">
+                            <Text dimmed=true size="xs">"ADR states"</Text>
+                            <Group gap="xs" wrap=true>{state_chips}</Group>
                         </Stack>
                         <Select
                             label="Initiative buckets"
@@ -845,6 +871,10 @@ fn ResultGroup(
                 });
                 let bucket_pill = (hit.is_bucket == Some(true))
                     .then(|| view! { <Pill color=token::MUTED>"bucket"</Pill> });
+                let state_pill = hit.state.clone().map(|state| {
+                    let color = crate::pages::item::adr::state_color(&state);
+                    view! { <Pill color=color>{state}</Pill> }
+                });
                 // The ADR-20 state, in the words the item page uses
                 // (KAIROS-T-0164). Never a bare "archived": a document
                 // hit can be editorially `lifecycle: archived` and still
@@ -902,6 +932,7 @@ fn ResultGroup(
                             {put_away_badge}
                             {task_pill}
                             {bucket_pill}
+                            {state_pill}
                         </Group>
                         <div class="kairos-card__line">
                             {Family::of_short_code(&code).map(|family| view! { <LevelMark family/> })}
@@ -954,15 +985,23 @@ mod tests {
         assert_eq!(place_label(None, None), "");
     }
 
-    /// KAIROS-A-0094: a document hit names its owner; a different type has its
-    /// board.
+    /// KAIROS-T-0894: the ADRs of a team, and each ADR.
     #[test]
-    fn a_document_hit_names_its_owner() {
+    fn the_link_to_the_adrs_of_an_owner() {
+        assert_eq!(adrs_href(Some("web")), "/search?entity_type=adr&team=web");
+        assert_eq!(adrs_href(None), "/search?entity_type=adr");
+    }
+
+    /// KAIROS-A-0094: a hit that is a document or an ADR names its owner; a
+    /// different type has its board.
+    #[test]
+    fn a_document_or_adr_hit_names_its_owner() {
         let hit = |code: &str, team_id: Option<&str>| data::Hit {
             short_code: code.into(),
             title: "t".into(),
             task_type: None,
             is_bucket: None,
+            state: None,
             created_at: String::new(),
             archived_at: None,
             snippet: None,
@@ -980,6 +1019,7 @@ mod tests {
             owner_label(&hit("ACME-D-0001", None), &teams),
             "The organization"
         );
+        assert_eq!(owner_label(&hit("WEB-A-0001", Some("t1")), &teams), "web");
         assert_eq!(owner_label(&hit("WEB-T-0001", Some("t1")), &teams), "");
     }
 
@@ -991,6 +1031,7 @@ mod tests {
             title: "t".into(),
             task_type: None,
             is_bucket: None,
+            state: None,
             created_at: "2026-07-01T10:00:00Z".into(),
             archived_at: None,
             snippet: None,

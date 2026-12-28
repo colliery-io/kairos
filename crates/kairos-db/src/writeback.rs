@@ -471,7 +471,8 @@ pub fn pr_items(
 ) -> Result<Vec<PrItem>, DieselError> {
     sql_query(
         "SELECT d.id AS item_id, d.short_code, d.title, d.entity_type, \
-                col.name AS \"column\", COALESCE(col.is_done, false) AS done, \
+                COALESCE(col.name, ad.state) AS \"column\", \
+                COALESCE(col.is_done, ad.state <> 'draft', false) AS done, \
                 tc.reason AS cancel_reason, \
                 COALESCE(NULLIF(btrim(u.display_name), ''), u.email) AS claim, \
                 cl.claimed_at, (d.deleted_at IS NOT NULL) AS archived \
@@ -482,8 +483,8 @@ pub fn pr_items(
            JOIN entity_directory d ON d.id = x.item_id \
            LEFT JOIN (SELECT id, column_id FROM tasks \
                       UNION ALL SELECT id, column_id FROM initiatives \
-                      UNION ALL SELECT id, column_id FROM strategies \
-                      UNION ALL SELECT id, column_id FROM adrs) p ON p.id = d.id \
+                      UNION ALL SELECT id, column_id FROM strategies) p ON p.id = d.id \
+           LEFT JOIN adrs ad ON ad.id = d.id \
            LEFT JOIN board_columns col ON col.id = p.column_id \
            LEFT JOIN task_cancellations tc ON tc.task_id = d.id \
            LEFT JOIN task_claims cl ON cl.task_id = d.id \

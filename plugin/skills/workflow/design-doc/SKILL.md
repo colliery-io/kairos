@@ -87,7 +87,7 @@ Write each candidate in the table "ADR candidates" of the Architecture Framing: 
 To write one, use "Record this decision" of the `domain-modeling` skill, with `parent` the parent of the design. Two rules add to it:
 
 - **Context**: name the failure of the approach of today, and the teams that it affects.
-- **Obligations on other teams**: name each change that the decision makes mandatory for a different team. A person who speaks for that team takes part before the ADR moves to Decided. Tell the user who that is.
+- **Obligations on other teams**: name each change that the decision makes mandatory for a different team. A person who speaks for that team takes part before the ADR is marked as decided. Tell the user who that is.
 
 Grill the ADR as in step 4 before you leave it. Write its short code in the table.
 

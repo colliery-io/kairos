@@ -748,7 +748,7 @@ pub(crate) async fn replace_group(
 /// retyped for the SCIM surface — mirrors `api::org::count_live_board_items`,
 /// KAIROS-I-0012: soft-deleted cards no longer block).
 fn count_board_items(conn: &mut PgConnection, board_id: Uuid) -> Result<i64, ScimError> {
-    use kairos_db::schema::{adrs, initiatives, strategies, tasks};
+    use kairos_db::schema::{initiatives, strategies, tasks};
     let mut total: i64 = 0;
     total += strategies::table
         .filter(strategies::board_id.eq(board_id))
@@ -765,12 +765,6 @@ fn count_board_items(conn: &mut PgConnection, board_id: Uuid) -> Result<i64, Sci
     total += tasks::table
         .filter(tasks::board_id.eq(board_id))
         .filter(tasks::deleted_at.is_null())
-        .count()
-        .get_result::<i64>(conn)
-        .map_err(ScimError::internal)?;
-    total += adrs::table
-        .filter(adrs::board_id.eq(board_id))
-        .filter(adrs::deleted_at.is_null())
         .count()
         .get_result::<i64>(conn)
         .map_err(ScimError::internal)?;
@@ -804,19 +798,13 @@ pub(crate) async fn delete_group(
         // transaction holds the check and the delete. Each live delivery
         // board of the team must be empty, and each goes with the team.
         scim_transaction(conn, |conn| {
-            // COLLIERY-T-3102: the ADR board of the team goes with it too.
             let team_boards =
                 boards::boards_for_team_delete(conn, team.id).map_err(ScimError::internal)?;
             for board in &team_boards {
-                let kind = if board.board_level == BoardLevel::Adr {
-                    "ADR"
-                } else {
-                    "delivery"
-                };
                 let item_count = count_board_items(conn, board.id)?;
                 if item_count > 0 {
                     return Err(ScimError::mutability(format!(
-                        "The {kind} board {:?} of the team {:?} has {item_count} live \
+                        "The delivery board {:?} of the team {:?} has {item_count} live \
                          item{}. Move or delete each item. Then delete the group.",
                         board.name,
                         team.slug,
@@ -832,7 +820,7 @@ pub(crate) async fn delete_group(
                 let named: Vec<&str> = docs.iter().take(20).map(String::as_str).collect();
                 return Err(ScimError::mutability(format!(
                     "The team {:?} owns {} live document{} or ADR{}: [{}]. Archive each one, \
-                     or give a document to a different owner. Then delete the group.",
+                     or give it to a different owner. Then delete the group.",
                     team.slug,
                     docs.len(),
                     if docs.len() == 1 { "" } else { "s" },

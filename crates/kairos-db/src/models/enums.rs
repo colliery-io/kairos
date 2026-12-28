@@ -121,12 +121,24 @@ text_enum! {
 text_enum! {
     /// `boards.board_level` / `public.system_board_defaults.board_level`
     /// (KAIROS-A-0002 flight levels).
+    ///
+    /// `adr` is a level of deleted boards only: an ADR has no board since
+    /// KAIROS-A-0095, and [`BoardLevel::OPEN`] has the levels of a live one.
     BoardLevel {
         Strategy => "strategy",
         Initiative => "initiative",
         Delivery => "delivery",
         Adr => "adr",
     }
+}
+
+impl BoardLevel {
+    /// The levels that a live board can have.
+    pub const OPEN: &'static [BoardLevel] = &[
+        BoardLevel::Strategy,
+        BoardLevel::Initiative,
+        BoardLevel::Delivery,
+    ];
 }
 
 text_enum! {
@@ -218,6 +230,16 @@ text_enum! {
         Review => "review",
         Published => "published",
         Archived => "archived",
+    }
+}
+
+text_enum! {
+    /// `adrs.state` (KAIROS-A-0095). `superseded` comes from a `supersedes`
+    /// edge only ([`crate::adrs`]).
+    AdrState {
+        Draft => "draft",
+        Decided => "decided",
+        Superseded => "superseded",
     }
 }
 
@@ -388,6 +410,11 @@ mod tests {
             DocumentLifecycle,
             ["draft", "review", "published", "archived"]
         );
+    }
+
+    #[test]
+    fn adr_state_round_trip_and_rejection() {
+        assert_text_enum!(AdrState, ["draft", "decided", "superseded"]);
     }
 
     #[test]

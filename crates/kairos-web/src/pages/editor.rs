@@ -43,6 +43,7 @@
 //! The Write mode can give a text that is not only the edit of the person
 //! (`unsure`). A save of such a text first shows its changes and asks.
 
+mod services;
 mod write;
 
 use std::future::Future;
@@ -62,6 +63,8 @@ use super::activity::{DiffLines, diff_lines};
 use super::item::api::{CurrentVersion, SaveError};
 use super::item::markdown;
 use super::mention::MentionBox;
+pub use services::TemplateOf;
+use services::{Uploads, services};
 use write::{WriteArea, Writer};
 
 /// One save attempt: `(title, content, based-on version)` → the new
@@ -83,11 +86,6 @@ const IMAGE_HINT: &str =
 /// What the editor says after a read of the Write mode that failed.
 const UNREAD: &str = "Kairos could not read the text of the editor. Copy your text from the \
                       editor before you close it.";
-
-/// What the Write mode says after a paste or a drop of a file.
-const IMAGE_IN_WRITE: &str =
-    "Images work in the Markdown mode. Select Markdown, then add the image again.";
-const NO_IMAGE: &str = "This text takes no image files.";
 
 /// `value` with `inserted` in the place of the selection `start..end`, and
 /// the position of the cursor after it. The positions are UTF-16 code
@@ -537,7 +535,12 @@ pub fn MarkdownEditor(
     /// strategy), a paste and a drop are those of the browser.
     #[prop(optional_no_strip)]
     uploader: Option<Uploader>,
+    /// The template of the item (KAIROS-T-0905): its sections are in the "/"
+    /// menu of the Write mode. With none, the menu has no sections.
+    #[prop(optional_no_strip)]
+    template: Option<TemplateOf>,
 ) -> impl IntoView {
+    let template = StoredValue::new(template);
     NO_MORE_DRAFTS.store(false, Ordering::Relaxed);
     // KAIROS-T-0581: a stored draft of this item, when it differs from
     // the server copy.
@@ -608,6 +611,10 @@ pub fn MarkdownEditor(
     // older than what the person sees.
     let unread = RwSignal::new(false);
     let writer = Writer::new(content, unsure, write_failed, unread);
+    // The images that the Write mode uploads (KAIROS-T-0905). They are not in
+    // the text yet, so nothing may take the editor away or replace its text.
+    let write_uploading = RwSignal::new(0u32);
+    let write_is_busy = move || write_uploading.get_untracked() != 0;
     // The next change of the mode is not a choice of the person.
     let mode_not_chosen = StoredValue::new(false);
     let markdown_for_now = move || {
@@ -647,7 +654,7 @@ pub fn MarkdownEditor(
         if chosen == now {
             return;
         }
-        if writer.pull() {
+        if !write_is_busy() && writer.pull() {
             mode.set(chosen);
         } else {
             choice.set(now);
@@ -690,7 +697,7 @@ pub fn MarkdownEditor(
         // The last keys in the Write mode are not in the draft yet.
         let read = writer.pull();
         store_draft_now.run(());
-        if (dirty_untracked() || !read) && !read_only.get_untracked() {
+        if (dirty_untracked() || !read || write_is_busy()) && !read_only.get_untracked() {
             event.prevent_default();
             event.set_return_value("");
         }
@@ -726,7 +733,7 @@ pub fn MarkdownEditor(
         Effect::new(move |_| {
             let incoming = server.get();
             // A text that Kairos cannot read is a change of the person.
-            let dirty_now = !untrack(move || writer.pull()) || dirty_untracked();
+            let dirty_now = !untrack(move || writer.pull()) || dirty_untracked() || write_is_busy();
             let change = known.with_value(|known| {
                 server_change(known, &incoming, base_version.get_untracked(), dirty_now)
             });
@@ -756,7 +763,7 @@ pub fn MarkdownEditor(
         if saving.get_untracked() {
             return;
         }
-        if !writer.pull() {
+        if write_is_busy() || !writer.pull() {
             // The text of `content` is old: the page says so (`UNREAD`).
             return;
         }
@@ -1088,38 +1095,23 @@ pub fn MarkdownEditor(
             event.prevent_default();
         }
     };
-    // KAIROS-T-0904: the Write mode takes no image file yet. It says so, and
-    // the browser does not open the file in the place of the page.
-    let image_refused = RwSignal::new(false);
-    Effect::new(move |_| {
-        shown.track();
-        image_refused.set(false);
+    // KAIROS-T-0905: what the editor of the Write mode asks from the page.
+    let auth = crate::auth::use_auth();
+    let mention_source = use_context::<super::mention::MentionSource>();
+    let uploads = Uploads {
+        running: write_uploading,
+        refusals: upload_refusals,
+    };
+    let write_services: Rc<dyn Fn() -> services::Services> = Rc::new(move || {
+        services(
+            auth,
+            mention_source,
+            template.try_get_value().flatten(),
+            uploader.try_get_value().flatten(),
+            uploads,
+        )
     });
-    let refuse_paste = move |event: web_sys::ClipboardEvent| {
-        image_refused.set(false);
-        let Some(data) = event.clipboard_data() else {
-            return;
-        };
-        let has = |kind: &str| data.get_data(kind).is_ok_and(|text| !text.is_empty());
-        let files = files_of(data.files()).len();
-        if paste_is_an_upload(files, has("text/plain"), has("text/html")) {
-            event.prevent_default();
-            event.stop_propagation();
-            image_refused.set(true);
-        }
-    };
-    let refuse_drop = move |event: web_sys::DragEvent| {
-        if drags_files(&event) {
-            event.prevent_default();
-            event.stop_propagation();
-            image_refused.set(true);
-        }
-    };
-    let on_dragover_files = move |event: web_sys::DragEvent| {
-        if drags_files(&event) {
-            event.prevent_default();
-        }
-    };
+    let write_services = StoredValue::new_local(write_services);
 
     let body = view! {
         <div class="kairos-editor">
@@ -1148,7 +1140,7 @@ pub fn MarkdownEditor(
                     </Pill>
                     <Button
                         disabled=move || {
-                            read_only.get() || !(dirty() || unread.get()) || uploading.get() != 0
+                            read_only.get() || !(dirty() || unread.get()) || uploading.get() + write_uploading.get() != 0
                         }
                         loading=saving
                         loading_label="Saving…"
@@ -1221,63 +1213,10 @@ pub fn MarkdownEditor(
                 </div>
             })}
 
-            {move || match shown.get() {
-                // Read-only renders the content as it stands on the
-                // server: the title as text, the markdown rendered. No
-                // textarea, so there is nothing to type into and lose.
-                // A stored draft is not shown here and stays stored.
-                Shown::ReadOnly => view! {
-                    {(!read_first).then(|| view! {
-                        <Text bright=true bold=true>{orig_title.get()}</Text>
-                    })}
-                    <div class="kairos-markdown" inner_html=terms.with(|terms| {
-                        markdown::to_html_with_terms(&orig_content.get(), terms)
-                    })></div>
-                }.into_any(),
-                Shown::Rendered => view! {
-                    <div class="kairos-markdown" inner_html=terms.with(|terms| {
-                        markdown::to_html_with_terms(&content.get(), terms)
-                    })></div>
-                }.into_any(),
-                Shown::Write => view! {
-                    <TextInput label="Title" value=title/>
-                    {move || image_refused.get().then(|| view! {
-                        <div data-testid="editor-write-image">
-                            <Alert title="Kairos did not add the image" color=token::GOLD>
-                                <Text size="sm" dimmed=true>
-                                    {if takes_images { IMAGE_IN_WRITE } else { NO_IMAGE }}
-                                </Text>
-                            </Alert>
-                        </div>
-                    })}
-                    <div
-                        on:paste:capture=refuse_paste
-                        on:drop:capture=refuse_drop
-                        on:dragover=on_dragover_files
-                    >
-                        <WriteArea writer leaving=store_draft_now/>
-                    </div>
-                }.into_any(),
-                Shown::Markdown => view! {
-                    <TextInput label="Title" value=title/>
-                    <Group justify="between">
-                        <label class="cl-field__label" for="kairos-editor-content">"Content"</label>
-                        <Group gap="xs">
-                            {TOOLBAR.iter().map(|(label, tooltip, prefix, suffix, placeholder)| {
-                                view! {
-                                    <ActionIcon
-                                        title=*tooltip
-                                        on_click=Callback::new(move |_| apply_syntax(prefix, suffix, placeholder))
-                                    >
-                                        {*label}
-                                    </ActionIcon>
-                                }
-                            }).collect_view()}
-                        </Group>
-                    </Group>
+            {move || matches!(shown.get(), Shown::Write | Shown::Markdown).then(|| view! {
                     // KAIROS-T-0826: above the content, so that the person
                     // sees them without a scroll.
-                    {move || (uploading.get() != 0).then(|| view! {
+                    {move || (uploading.get() + write_uploading.get() != 0).then(|| view! {
                         <span data-testid="editor-image-uploading" role="status">
                             <Text size="xs" dimmed=true>
                                 "Kairos uploads the image. You can save when the upload ends."
@@ -1306,6 +1245,52 @@ pub fn MarkdownEditor(
                             </div>
                         })
                     }}
+            })}
+
+            {move || match shown.get() {
+                // Read-only renders the content as it stands on the
+                // server: the title as text, the markdown rendered. No
+                // textarea, so there is nothing to type into and lose.
+                // A stored draft is not shown here and stays stored.
+                Shown::ReadOnly => view! {
+                    {(!read_first).then(|| view! {
+                        <Text bright=true bold=true>{orig_title.get()}</Text>
+                    })}
+                    <div class="kairos-markdown" inner_html=terms.with(|terms| {
+                        markdown::to_html_with_terms(&orig_content.get(), terms)
+                    })></div>
+                }.into_any(),
+                Shown::Rendered => view! {
+                    <div class="kairos-markdown" inner_html=terms.with(|terms| {
+                        markdown::to_html_with_terms(&content.get(), terms)
+                    })></div>
+                }.into_any(),
+                Shown::Write => view! {
+                    <TextInput label="Title" value=title/>
+                    <WriteArea
+                        writer
+                        leaving=store_draft_now
+                        services=write_services.get_value()
+                        uploads
+                    />
+                }.into_any(),
+                Shown::Markdown => view! {
+                    <TextInput label="Title" value=title/>
+                    <Group justify="between">
+                        <label class="cl-field__label" for="kairos-editor-content">"Content"</label>
+                        <Group gap="xs">
+                            {TOOLBAR.iter().map(|(label, tooltip, prefix, suffix, placeholder)| {
+                                view! {
+                                    <ActionIcon
+                                        title=*tooltip
+                                        on_click=Callback::new(move |_| apply_syntax(prefix, suffix, placeholder))
+                                    >
+                                        {*label}
+                                    </ActionIcon>
+                                }
+                            }).collect_view()}
+                        </Group>
+                    </Group>
                     <MentionBox value=content>
                         <textarea
                             class="kairos-editor__textarea"
@@ -1324,13 +1309,14 @@ pub fn MarkdownEditor(
                             on:dragover=on_dragover
                         ></textarea>
                     </MentionBox>
-                    {takes_images.then(|| view! {
-                        <span data-testid="editor-image-hint">
-                            <Text size="xs" dimmed=true>{IMAGE_HINT}</Text>
-                        </span>
-                    })}
                 }.into_any(),
             }}
+
+            {move || (takes_images && matches!(shown.get(), Shown::Write | Shown::Markdown)).then(|| view! {
+                <span data-testid="editor-image-hint">
+                    <Text size="xs" dimmed=true>{IMAGE_HINT}</Text>
+                </span>
+            })}
 
             // Manual merge: the server copy stays pinned for reference.
             {move || reference.get().map(|server| view! {

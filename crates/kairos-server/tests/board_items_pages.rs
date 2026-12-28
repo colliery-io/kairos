@@ -153,12 +153,12 @@ fn count(conn: &mut PgConnection, from_where: &str) -> i64 {
 }
 
 /// The short codes of a response, in the order of the response: column
-/// after column, and in a column the strategies, the initiatives, the
-/// tasks and the ADRs.
+/// after column, and in a column the strategies, the initiatives and
+/// the tasks.
 fn codes(response: &Value) -> Vec<String> {
     let mut codes = Vec::new();
     for column in response["columns"].as_array().expect("columns") {
-        for family in ["strategies", "initiatives", "tasks", "adrs"] {
+        for family in ["strategies", "initiatives", "tasks"] {
             for item in column[family].as_array().expect("the items of a type") {
                 codes.push(item["short_code"].as_str().expect("short code").to_string());
             }

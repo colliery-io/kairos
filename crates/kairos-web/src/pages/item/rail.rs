@@ -66,6 +66,13 @@ pub(crate) struct Rail {
     request: RwSignal<Option<&'static str>>,
 }
 
+impl Rail {
+    /// Open the section `key`, and bring it into view.
+    pub(crate) fn open(self, key: &'static str) {
+        self.request.set(Some(key));
+    }
+}
+
 /// Call once for each item page, before its sections.
 pub(crate) fn provide_rail() -> Rail {
     let rail = Rail {
@@ -155,6 +162,8 @@ pub(crate) struct FactSource {
     pub doc_owner: Option<String>,
     pub complexity: Option<String>,
     pub lifecycle: Option<String>,
+    /// The state of an ADR (KAIROS-A-0095).
+    pub adr_state: Option<String>,
 }
 
 /// The facts of an item, in the order of the rail. A fact with no value
@@ -174,6 +183,7 @@ pub(crate) fn facts(family: Family, source: &FactSource) -> Vec<Fact> {
     if matches!(family, Family::Document | Family::Adr) {
         push("Owner", source.doc_owner.clone(), "doc-owner");
     }
+    push("State", source.adr_state.clone(), super::adr::SECTION);
     if family == Family::Task {
         push(
             "Claim",

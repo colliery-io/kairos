@@ -142,12 +142,6 @@ async fn board_codes_marked(
                 .iter()
                 .map(|i| mark(&i.short_code, &i.archived_at)),
         );
-        codes.extend(
-            column
-                .adrs
-                .iter()
-                .map(|i| mark(&i.short_code, &i.archived_at)),
-        );
     }
     codes.sort();
     codes
@@ -241,7 +235,6 @@ async fn archived_work_is_absent_from_every_default_listing() {
     let strategy_board = board_id(&mut conn, BoardLevel::Strategy);
     let initiative_board = board_id(&mut conn, BoardLevel::Initiative);
     let delivery_board = board_id(&mut conn, BoardLevel::Delivery);
-    let adr_board = board_id(&mut conn, BoardLevel::Adr);
 
     // --- seed a KEEP and a DOOMED item in every family --------------------
     // Both carry MARKER so one `q` reaches all ten, and the pairs sit on the
@@ -288,13 +281,10 @@ async fn archived_work_is_absent_from_every_default_listing() {
             .expect("creating task");
         let adr = svc
             .create_adr(&CreateAdrRequest {
-                board_id: Some(adr_board.to_string()),
-                column_id: None,
+                organization: true,
                 title: format!("{MARKER} adr {label}"),
                 content: format!("# {MARKER}"),
-                decision_maker: None,
-                decision_date: None,
-                parent: None,
+                ..Default::default()
             })
             .await
             .expect("creating adr");
@@ -389,7 +379,7 @@ async fn archived_work_is_absent_from_every_default_listing() {
     let live: Vec<String> = keep.iter().map(|(_, code, _)| code.clone()).collect();
 
     // === 1. boards ========================================================
-    for board in [strategy_board, initiative_board, delivery_board, adr_board] {
+    for board in [strategy_board, initiative_board, delivery_board] {
         let codes = board_short_codes(&svc, board).await;
         for code in &archived {
             assert!(
@@ -401,11 +391,11 @@ async fn archived_work_is_absent_from_every_default_listing() {
     // The KEEP items are all still on their boards — so the assertions above
     // are about archiving, not about an empty board.
     let mut on_boards = Vec::new();
-    for board in [strategy_board, initiative_board, delivery_board, adr_board] {
+    for board in [strategy_board, initiative_board, delivery_board] {
         on_boards.extend(board_short_codes(&svc, board).await);
     }
     for (kind, code, _) in &keep {
-        if *kind != EntityKind::Document {
+        if !matches!(kind, EntityKind::Document | EntityKind::Adr) {
             assert!(
                 on_boards.contains(code),
                 "live {code} vanished from its board: {on_boards:?}"
@@ -709,7 +699,7 @@ async fn archived_work_is_absent_from_every_default_listing() {
     // Same rule, the other surface. An archived card keeps the column it
     // was put away in, so this is the audit view of a board rather than a
     // board — "what was in Done last quarter?".
-    for board in [strategy_board, initiative_board, delivery_board, adr_board] {
+    for board in [strategy_board, initiative_board, delivery_board] {
         let widened_board = board_codes_marked(&svc, board, true).await;
         for (code, is_marked) in &widened_board {
             assert_eq!(

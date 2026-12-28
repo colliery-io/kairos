@@ -322,7 +322,7 @@ async fn an_image_that_is_not_in_use_goes_after_3_days_against_live_stack() {
         .json(
             Method::POST,
             "/api/adrs",
-            Some(json!({ "board_id": "adrs", "title": "An ADR with an image" })),
+            Some(json!({ "organization": true, "title": "An ADR with an image" })),
             StatusCode::CREATED,
         )
         .await;

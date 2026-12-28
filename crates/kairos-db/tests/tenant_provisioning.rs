@@ -15,7 +15,7 @@
 //!   KAIROS-T-0025 adds `scim_tokens` (A-0016 SCIM provisioning) and
 //!   KAIROS-T-0057 adds `api_keys` (A-0017 service-account API keys),
 //!   bringing the tenant tree to 23 tables.
-//! - Provisioning creates the strategy, initiative, and ADR boards only;
+//! - Provisioning creates the strategy and initiative boards only;
 //!   delivery boards are per-team and created later, but all four
 //!   `system_board_defaults` rows are seeded.
 
@@ -486,7 +486,7 @@ fn tenant_provisioning_lifecycle() {
         !report.migrations_applied.is_empty(),
         "first provision should apply the tenant migration tree"
     );
-    assert_eq!(report.boards_created, ["strategy", "initiatives", "adrs"]);
+    assert_eq!(report.boards_created, ["strategy", "initiatives"]);
     // COLLIERY-T-0269 added the template "Product Vision".
     // KAIROS-T-0790: one template for each item type and task type, and 11
     // document types.
@@ -730,16 +730,16 @@ fn tenant_provisioning_lifecycle() {
         .execute(&mut conn)
         .expect("cleaning up the round-trip rows");
 
-    // system_board_defaults seeded with all FOUR level configs (A-0002).
+    // system_board_defaults seeded with the three level configs (A-0002).
     assert_eq!(
         count(
             &mut conn,
             "SELECT count(*) FROM public.system_board_defaults"
         ),
-        4
+        3
     );
 
-    // Boards: strategy/initiative/adr present, NO delivery board at
+    // Boards: strategy/initiative present, NO delivery board at
     // provision time (delivery boards are per-team; created with teams).
     assert_eq!(
         names(
@@ -747,8 +747,8 @@ fn tenant_provisioning_lifecycle() {
             "SELECT board_level::text AS name FROM org_acme.boards WHERE board_level <> $1",
             "__none__",
         ),
-        ["adr", "initiative", "strategy"],
-        "provisioning creates exactly the strategy, initiative, and adr boards"
+        ["initiative", "strategy"],
+        "provisioning creates exactly the strategy and initiative boards"
     );
 
     // Columns and transitions match the A-0002 defaults exactly.
@@ -786,18 +786,6 @@ fn tenant_provisioning_lifecycle() {
             ("Ready", "Active"),
             ("Active", "Monitoring"),
             ("Monitoring", "Completed"),
-        ])
-    );
-    assert_eq!(
-        board_columns(&mut conn, "adrs"),
-        ["Draft", "Discussion", "Decided", "Superseded"]
-    );
-    assert_eq!(
-        board_transitions(&mut conn, "adrs"),
-        transitions(&[
-            ("Draft", "Discussion"),
-            ("Discussion", "Decided"),
-            ("Decided", "Superseded"),
         ])
     );
 

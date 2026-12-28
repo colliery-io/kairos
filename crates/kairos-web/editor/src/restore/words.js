@@ -3,7 +3,7 @@
 import { changedSpans, codeAtoms, contentRange, inlineAtoms } from './atoms.js';
 import { changePrefix, continuationPrefix } from './lines.js';
 import { Patches } from './patches.js';
-import { contentMeaning, parse, startOf } from './tree.js';
+import { contentMeaning, endOf, meaning, parse, startOf } from './tree.js';
 
 // Each changed place has a few ways to write it. More places than this at one
 // time are tried only with the same way for each of them.
@@ -24,6 +24,13 @@ export function changeWords(job, was, now) {
     newPrefix: continuationPrefix(job.stored, startOf(was)),
   };
   const places = changedSpans(before, after).map((span) => waysToWrite(job, texts, span));
+  const between = places.length === 1 ? newNodes(job, was, now, texts) : null;
+  if (between) {
+    // The way that takes less of the stored text goes first.
+    const wide = places[0].at(-1);
+    const isSmaller = between.to - between.from < wide.to - wide.from;
+    places[0].splice(isSmaller ? -1 : places[0].length, 0, between);
+  }
   const wanted = contentMeaning(now);
   const read = readerFor(job, was, texts);
   for (const patches of attempts(places)) {
@@ -63,6 +70,27 @@ function waysToWrite(job, { stored, edited, oldPrefix, newPrefix }, { a: [a1, a2
   const wide = [edited.atoms[b1 - 1]?.to ?? edited.from, edited.atoms[b2]?.from ?? edited.to];
   ways.push({ from: left, to: right, text: move(job.edited.slice(...wide)) });
   return ways;
+}
+
+/**
+ * New nodes between two old ones, such as a bold word after a link. The old
+ * nodes keep their text: a reference link stays one.
+ */
+function newNodes(job, was, now, { oldPrefix, newPrefix }) {
+  const [old, next] = [was.children.map(meaning), now.children.map(meaning)];
+  let head = 0;
+  while (head < old.length && head < next.length && old[head] === next[head]) head++;
+  let tail = 0;
+  while (tail < Math.min(old.length, next.length) - head && old.at(-1 - tail) === next.at(-1 - tail)) tail++;
+  const [left, right] = [was.children.slice(head, old.length - tail), now.children.slice(head, next.length - tail)];
+  if (left.length > 1 || !right.length || (left[0] && left[0].type !== 'text')) return null;
+  let from = left[0] ? startOf(left[0]) : head ? endOf(was.children[head - 1]) : startOf(was.children[0]);
+  let to = left[0] ? endOf(left[0]) : from;
+  let [start, end] = [startOf(right[0]), endOf(right.at(-1))];
+  // The words of a text that the new nodes took apart stay too.
+  while (from < to && start < end && job.stored[from] === job.edited[start]) [from, start] = [from + 1, start + 1];
+  while (from < to && start < end && job.stored[to - 1] === job.edited[end - 1]) [to, end] = [to - 1, end - 1];
+  return { from, to, text: changePrefix(job.edited.slice(start, end), oldPrefix, newPrefix, job.lineEnding) };
 }
 
 function* attempts(places) {

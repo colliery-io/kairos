@@ -171,9 +171,9 @@ pub struct ImpactingItem {
     /// The editorial lifecycle (documents only).
     #[diesel(sql_type = Nullable<Text>)]
     pub lifecycle: Option<String>,
-    /// The name of the column (ADRs on a board only).
+    /// The state (ADRs only, KAIROS-A-0095).
     #[diesel(sql_type = Nullable<Text>)]
-    pub column_name: Option<String>,
+    pub state: Option<String>,
     /// Set when the item is archived.
     #[diesel(sql_type = Nullable<Timestamptz>)]
     pub archived_at: Option<DateTime<Utc>>,
@@ -445,17 +445,16 @@ pub fn items_of_repository(
                      WHERE m.item_id = d.id AND md.slug = 'document_type' \
                      LIMIT 1) AS document_type, \
                    d.lifecycle::text AS lifecycle, \
-                   NULL::text AS column_name, \
+                   NULL::text AS state, \
                    d.deleted_at AS archived_at \
               FROM item_impacts i \
               JOIN documents d ON d.id = i.item_id \
              WHERE i.target_kind = 'repository' AND i.target_id = $1 \
             UNION ALL \
             SELECT a.id, 'adr', a.short_code, a.title, \
-                   NULL::text, NULL::text, c.name, a.deleted_at \
+                   NULL::text, NULL::text, a.state, a.deleted_at \
               FROM item_impacts i \
               JOIN adrs a ON a.id = i.item_id \
-              LEFT JOIN board_columns c ON c.id = a.column_id \
              WHERE i.target_kind = 'repository' AND i.target_id = $1 \
          ) items \
          WHERE ($2 OR archived_at IS NULL) \
@@ -469,8 +468,8 @@ pub fn items_of_repository(
 /// The ADRs of a team that no `impacts` link names (KAIROS-T-0599), as
 /// `get_repository` shows them for the owner team of a repository.
 ///
-/// An ADR of the team is an ADR on a live board of the team. An ADR in the
-/// column `Superseded` is not in the list. An ADR with an `impacts` link
+/// The team owns the ADR (KAIROS-A-0094). A superseded ADR is not in the
+/// list. An ADR with an `impacts` link
 /// to a repository is not in the list either: the link says what it is
 /// about, and the read of that repository lists it
 /// ([`items_of_repository`]). So no ADR shows twice.
@@ -490,10 +489,8 @@ pub fn team_adrs_without_impacts(
         n: i64,
     }
     const MATCHING: &str = "FROM adrs a \
-         JOIN boards b ON b.id = a.board_id AND b.deleted_at IS NULL AND b.team_id = $1 \
-         LEFT JOIN board_columns c ON c.id = a.column_id \
-         WHERE ($2 OR a.deleted_at IS NULL) \
-           AND COALESCE(c.name, '') <> 'Superseded' \
+         WHERE a.team_id = $1 AND ($2 OR a.deleted_at IS NULL) \
+           AND a.state <> 'superseded' \
            AND NOT EXISTS (SELECT 1 FROM item_impacts i \
                             WHERE i.item_id = a.id AND i.target_kind = 'repository')";
     let total: Count = sql_query(format!("SELECT count(*) AS n {MATCHING}"))
@@ -503,7 +500,7 @@ pub fn team_adrs_without_impacts(
     let items = sql_query(format!(
         "SELECT a.id AS item_id, 'adr' AS entity_type, a.short_code, a.title, \
                 NULL::text AS document_type, NULL::text AS lifecycle, \
-                c.name AS column_name, a.deleted_at AS archived_at \
+                a.state, a.deleted_at AS archived_at \
          {MATCHING} \
          ORDER BY a.created_at DESC, a.short_code DESC \
          LIMIT $3"

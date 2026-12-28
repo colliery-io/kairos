@@ -625,6 +625,16 @@ fn filter_to_core(
                 .collect::<Result<Vec<core_search::SearchTaskType>, _>>()
         })
         .transpose()?;
+    let state = filter
+        .state
+        .as_ref()
+        .map(|states| {
+            states
+                .iter()
+                .map(|s| enum_field(s, "filter.state", "draft, decided, superseded"))
+                .collect::<Result<Vec<core_search::SearchAdrState>, _>>()
+        })
+        .transpose()?;
     let work_class = filter
         .work_class
         .as_ref()
@@ -657,6 +667,7 @@ fn filter_to_core(
         repository_id: None,
         task_type,
         work_class,
+        state,
         is_bucket: filter.is_bucket,
         metadata: filter.metadata.clone(),
         created_after: filter
@@ -750,6 +761,7 @@ pub(crate) fn map_validation_error(e: SearchValidationError) -> ApiError {
         SearchValidationError::EmptyEntityTypes => json!({"field": "filter.entity_type"}),
         SearchValidationError::EmptyTaskTypes => json!({"field": "filter.task_type"}),
         SearchValidationError::EmptyWorkClasses => json!({"field": "filter.work_class"}),
+        SearchValidationError::EmptyStates => json!({"field": "filter.state"}),
         SearchValidationError::BlankMetadataKey => json!({"field": "filter.metadata"}),
         SearchValidationError::InvertedDateRange { after, before } => json!({
             "field": "filter.created_after",

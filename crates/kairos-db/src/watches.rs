@@ -175,18 +175,18 @@ pub fn list(conn: &mut PgConnection, user: Uuid) -> Result<Vec<WatchedItem>, Die
         "SELECT w.item_id, d.short_code, d.entity_type, d.title, \
                 (d.deleted_at IS NOT NULL) AS archived, w.with_children, w.created_at, \
                 b.name AS board, col.name AS \"column\", \
-                CASE WHEN d.entity_type = 'document' \
+                CASE WHEN d.entity_type IN ('document', 'adr') \
                      THEN COALESCE(ot.name, 'Organization') END AS owner, \
                 COALESCE(NULLIF(btrim(u.display_name), ''), u.email) AS claim, \
                 p.updated_at, \
-                CASE WHEN col.is_done THEN 'done' \
+                CASE WHEN COALESCE(col.is_done, ad.state <> 'draft') THEN 'done' \
                      WHEN lower(btrim(col.name)) = 'blocked' OR EXISTS ( \
                        SELECT 1 FROM item_relationships r \
                          JOIN (SELECT id, column_id FROM strategies WHERE deleted_at IS NULL \
                                UNION ALL SELECT id, column_id FROM initiatives \
                                  WHERE deleted_at IS NULL \
-                               UNION ALL SELECT id, column_id FROM tasks WHERE deleted_at IS NULL \
-                               UNION ALL SELECT id, column_id FROM adrs WHERE deleted_at IS NULL) bp \
+                               UNION ALL SELECT id, column_id FROM tasks \
+                                 WHERE deleted_at IS NULL) bp \
                            ON bp.id = r.source_id \
                          JOIN board_columns bc ON bc.id = bp.column_id \
                         WHERE r.relationship = 'blocks' AND r.target_id = d.id \
@@ -200,12 +200,13 @@ pub fn list(conn: &mut PgConnection, user: Uuid) -> Result<Vec<WatchedItem>, Die
            JOIN (SELECT id, board_id, column_id, updated_at FROM tasks \
                  UNION ALL SELECT id, board_id, column_id, updated_at FROM initiatives \
                  UNION ALL SELECT id, board_id, column_id, updated_at FROM strategies \
-                 UNION ALL SELECT id, board_id, column_id, updated_at FROM adrs \
+                 UNION ALL SELECT id, NULL::uuid, NULL::uuid, updated_at FROM adrs \
                  UNION ALL SELECT id, NULL::uuid, NULL::uuid, updated_at FROM documents) p \
              ON p.id = d.id \
            LEFT JOIN boards b ON b.id = p.board_id \
            LEFT JOIN documents doc ON doc.id = d.id \
-           LEFT JOIN teams ot ON ot.id = doc.team_id \
+           LEFT JOIN adrs ad ON ad.id = d.id \
+           LEFT JOIN teams ot ON ot.id = COALESCE(doc.team_id, ad.team_id) \
            LEFT JOIN board_columns col ON col.id = p.column_id \
            LEFT JOIN task_claims cl ON cl.task_id = d.id \
            LEFT JOIN public.users u ON u.id = cl.user_id \

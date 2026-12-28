@@ -131,11 +131,11 @@ pub struct SearchFilter {
     /// Restrict to these entity types.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entity_type: Option<Vec<SearchEntityType>>,
-    /// Restrict to items on this board (excludes documents, which do not
-    /// live on boards).
+    /// Restrict to items on this board (excludes documents and ADRs, which
+    /// have no board).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board_id: Option<Uuid>,
-    /// Restrict to items in this board column (excludes documents).
+    /// Restrict to items in this board column (excludes documents and ADRs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column_id: Option<Uuid>,
     /// Restrict to the tasks of this team, and the documents and the ADRs
@@ -156,6 +156,10 @@ pub struct SearchFilter {
     /// excluded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_class: Option<Vec<SearchWorkClass>>,
+    /// Restrict to the ADRs in these states (KAIROS-A-0095; excludes each
+    /// other type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<Vec<SearchAdrState>>,
     /// Restrict to (non-)bucket initiatives (`is_bucket` is an
     /// initiative-level attribute; other entity types are excluded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,6 +226,7 @@ impl SearchFilter {
             || self.repository_id.is_some()
             || self.task_type.is_some()
             || self.work_class.is_some()
+            || self.state.is_some()
             || self.is_bucket.is_some()
             || self.metadata.as_ref().is_some_and(|m| !m.is_empty())
             || self.created_after.is_some()
@@ -309,6 +314,30 @@ impl SearchWorkClass {
         match self {
             SearchWorkClass::Planned => "planned",
             SearchWorkClass::Support => "support",
+        }
+    }
+}
+
+/// The `filter.state` vocabulary: the states of an ADR (`adrs.state`,
+/// KAIROS-A-0095).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchAdrState {
+    /// `'draft'`.
+    Draft,
+    /// `'decided'`.
+    Decided,
+    /// `'superseded'`.
+    Superseded,
+}
+
+impl SearchAdrState {
+    /// The TEXT value stored in `adrs.state`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SearchAdrState::Draft => "draft",
+            SearchAdrState::Decided => "decided",
+            SearchAdrState::Superseded => "superseded",
         }
     }
 }
@@ -463,6 +492,9 @@ pub enum SearchValidationError {
         "The list filter.work_class is empty. Send one work class or more, or remove the field."
     )]
     EmptyWorkClasses,
+    /// `filter.state` is present but empty (KAIROS-T-0894).
+    #[error("The list filter.state is empty. Send one state or more, or remove the field.")]
+    EmptyStates,
     /// A `filter.metadata` key is blank.
     #[error(
         "A key of filter.metadata is empty. Send the slug of a metadata definition as the key."
@@ -555,6 +587,11 @@ pub fn validate(request: &SearchRequest) -> Result<(), SearchValidationError> {
             && classes.is_empty()
         {
             return Err(SearchValidationError::EmptyWorkClasses);
+        }
+        if let Some(states) = &filter.state
+            && states.is_empty()
+        {
+            return Err(SearchValidationError::EmptyStates);
         }
         if let Some(metadata) = &filter.metadata
             && metadata.keys().any(|k| k.trim().is_empty())
@@ -790,6 +827,27 @@ mod tests {
         assert_eq!(
             validate(&request),
             Err(SearchValidationError::EmptyWorkClasses)
+        );
+        let request = SearchRequest {
+            filter: Some(SearchFilter {
+                state: Some(vec![]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(validate(&request), Err(SearchValidationError::EmptyStates));
+    }
+
+    /// KAIROS-T-0894: a state alone is a filter, and only the three states are
+    /// in the vocabulary.
+    #[test]
+    fn state_filter_alone_is_a_capability() {
+        let request: SearchRequest =
+            serde_json::from_str(r#"{"filter": {"state": ["draft", "decided"]}}"#).expect("states");
+        assert_eq!(validate(&request), Ok(()));
+        assert!(
+            serde_json::from_str::<SearchRequest>(r#"{"filter": {"state": ["discussion"]}}"#)
+                .is_err()
         );
     }
 

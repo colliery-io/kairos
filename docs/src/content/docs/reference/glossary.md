@@ -68,8 +68,17 @@ To see the entries about one item, use the filter by entity.
 ## ADR
 
 Architecture Decision Record. One of the five work-item types, letter `A` in a
-short code. An ADR normally sits on an ADR board; an organization admin may also create
-one off-board, with no board and no column.
+short code. An ADR has an [owner](#owner-team) and no board (KAIROS-A-0095). It has
+one of three states:
+
+| State | Meaning |
+|---|---|
+| `draft` | The decision is not made. Each new ADR is a draft. |
+| `decided` | The decision is made. The ADR names who decided and when. |
+| `superseded` | A decided ADR has a `supersedes` [edge](#relationship) to this one. |
+
+A member of the owner team marks an ADR as decided, or puts a decided ADR back to
+a draft. Nobody sets `superseded`: it comes and goes with the edge.
 
 This book names the ADRs of the Kairos project by short code. An ADR with the
 prefix `KAIROS-A-` is a file in the archive of the repository. The book links
@@ -130,8 +139,8 @@ See
 
 ## board
 
-Four board **levels** exist — `strategy`, `initiative`, `delivery`, `adr` —
-grouping into three kinds of board.
+Three board **levels** exist — `strategy`, `initiative`, `delivery` — grouping
+into two kinds of board.
 
 - **Flight-level boards** — a strategy board and an initiative board hold
   Flight Level 3 and Flight Level 2 work. A tenant is provisioned with one of
@@ -140,7 +149,6 @@ grouping into three kinds of board.
   when it is created, slugged `{team-slug}-delivery`, and it is the only kind
   of board that tasks live on. It is also the unit of authorization: board
   capabilities are granted per board.
-- **The ADR board** — holds ADRs.
 
 A board has a slug, and the GUI, the MCP tools and the CLI find a board by its
 slug. Two live boards cannot have the same slug. Kairos refuses the create and
@@ -159,17 +167,12 @@ Every board has a team. The rule has two forms.
   A team has only one delivery board. Kairos refuses to create a second
   delivery board for a team. Kairos refuses to delete the only delivery board
   of a team. The team of a board does not change.
-- An ADR board can have a team: the ADR board of the team, for the delivery
-  ADRs of the team. It has the prefix of the team. A team has only one ADR
-  board. When the team is deleted, its ADR board is deleted too.
 - A strategy or initiative board has a team (KAIROS-T-0440): the team in the
   create request, or its own empty team, `<level>-<board slug>`. The members of
   that team can edit and move the items of the board. Each person with a grant
   on the board can do the same.
-- An ADR board with no team is the ADR board of the organization. Its team is
-  the list of the members of the board.
 
-Documents sit on no board at all. A document has an owner: a team or the
+Documents and ADRs sit on no board at all. Each one has an owner: a team or the
 organization. See [owner team](#owner-team).
 
 ## board policy
@@ -386,7 +389,7 @@ document is about. See
 A column that the board marks as done. It is a terminal column: work in it is
 complete. The mark is a flag on the column (`is_done`), and the board sets it.
 The name of the column does not decide it. The default boards set the flag on
-Completed. The default ADR board sets it on Decided and on Superseded.
+Completed.
 
 Two results follow from the flag:
 
@@ -422,7 +425,7 @@ A board's first column by position, among its live columns. A new task and a
 new initiative start there. Kairos refuses a create into a different column
 (KAIROS-T-0566, KAIROS-T-0643). Create the item, then move it.
 
-A new strategy or ADR goes there by default. A task that moves to a different delivery board
+A new strategy goes there by default. A task that moves to a different delivery board
 goes there. A [request](#request) goes there.
 
 ## external reference
@@ -613,11 +616,11 @@ organization admin can write each one.
 The organization can be the owner in place of a team. Then only an organization
 admin writes the document or the ADR.
 
-A document has one owner and no board. The create of a document names it: `team`
-or `organization: true`. The team of the ADR board owns an ADR.
+Each one has one owner and no board. The create names the owner: `team` or
+`organization: true`.
 
-The code of a document gets the prefix of the delivery board of the owner team.
-A document of the organization gets the prefix of the organization.
+The code gets the prefix of the delivery board of the owner team. A document or an
+ADR of the organization gets the prefix of the organization.
 
 The change of the owner of a document is a move. The principal must be a member
 of the owner team now and of the new one. See
@@ -904,11 +907,8 @@ permissions or the board of a task.
 A team has a slug, and the page of the team is `/teams/{slug}`. A slug that a
 caller sends must agree with the rule of a [slug](#slug).
 
-Every board has a team. A delivery board, a team ADR board, a strategy board and
-an initiative board have a team of this kind. The team of the ADR board of the
-organization is the list of the members of that board. That list is not a
-record in the team directory, and it has no team page.
-See [board](#board).
+Every board has a team of this kind: a delivery board, a strategy board and an
+initiative board. See [board](#board).
 
 See [Teams and boards](../../explanation/teams-and-boards/).
 

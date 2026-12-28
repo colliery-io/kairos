@@ -182,8 +182,8 @@ the item gives no owner. The create of a document names its owner. What cannot
 exist is a document with no owner, so the owner of a document cannot be removed,
 and each `supports` edge of a document can go.
 
-ADRs impact repositories too. An ADR already has a board of its own, so only
-the second link is new for it.
+ADRs impact repositories too. An ADR has the same two links: its owner, and the
+repositories that it is about.
 
 The link is not stored as an edge between two items, because a repository is
 not an item. The graph view, the traversal of a search and the cascade of an

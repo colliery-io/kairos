@@ -22,6 +22,8 @@
 //! Against real Postgres from the compose stack (A-0012 tier 2). Each test
 //! owns a scratch database.
 
+#[path = "common/adr_boards.rs"]
+mod adr_boards;
 #[path = "common/scratch.rs"]
 mod scratch;
 
@@ -311,7 +313,6 @@ fn boards_share_a_prefix_only_for_different_types() {
     // Given the board "initiatives" with prefix "COLLIERY" (provisioning).
     let all = prefixes(&mut conn);
     assert_eq!(all["initiatives"], "COLLIERY");
-    assert_eq!(all["adrs"], "COLLIERY");
     assert_eq!(all["strategy"], "COLLIERY");
 
     let colliery_team = team(&mut conn, "colliery-io");
@@ -357,22 +358,6 @@ fn boards_share_a_prefix_only_for_different_types() {
     let message = err.to_string();
     assert!(message.contains("colliery-io-delivery"), "{message}");
     assert!(message.contains("tasks"), "{message}");
-
-    // The same for an ADR board: `adrs` has COLLIERY for ADRs.
-    let err = create_board(
-        &mut conn,
-        BoardLevel::Adr,
-        "More decisions",
-        "more-adrs",
-        CodePrefix::Given("COLLIERY"),
-        None,
-        Some(user),
-    )
-    .expect_err("COLLIERY is taken for ADRs");
-    assert!(
-        matches!(&err, BoardError::CodePrefixTaken { board_slug, .. } if board_slug == "adrs"),
-        "{err:?}"
-    );
 
     // A board needs a valid prefix: "sk-adi", lower case, too short, too
     // long, a digit first.
@@ -583,7 +568,9 @@ fn the_migration_keeps_each_code_and_can_run_2_times() {
     let before = codes(&mut conn);
     assert_eq!(before.len(), 13);
 
-    // When the migration runs.
+    // When the migration runs. It ran before KAIROS-T-0894, when an ADR had a
+    // board.
+    adr_boards::back(&mut conn);
     conn.batch_execute(UP).expect("the up migration");
 
     // Then every existing short code is the same as before.
@@ -592,7 +579,6 @@ fn the_migration_keeps_each_code_and_can_run_2_times() {
     let expected: BTreeMap<String, String> = [
         ("strategy", "COLLIERY"),
         ("initiatives", "COLLIERY"),
-        ("adrs", "COLLIERY"),
         ("colliery-io-delivery", "COLLIERY"),
         ("skadi", "SKADI"),
         ("crt", "CRT"),

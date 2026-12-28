@@ -218,7 +218,7 @@ pub fn member_implies_on_initiative_board(required: &str) -> bool {
 
 /// The capabilities that membership gives on a board of the level
 /// `board_level` (the text of `boards.board_level`): the strategy set, the
-/// initiative set, or none (delivery and ADR boards, KAIROS-T-0410).
+/// initiative set, or none (a delivery board, KAIROS-T-0410).
 pub fn board_member_capabilities(board_level: &str) -> &'static [&'static str] {
     match board_level {
         "strategy" => STRATEGY_BOARD_MEMBER_CAPABILITIES,
@@ -253,17 +253,15 @@ pub fn member_capabilities_of_grants<S: AsRef<str>>(
 }
 
 /// The board levels (the text of `boards.board_level`), in the order that
-/// a page shows them: strategy, initiative, delivery, ADR (KAIROS-T-0413).
-pub const BOARD_LEVELS: &[&str] = &["strategy", "initiative", "delivery", "adr"];
+/// a page shows them (KAIROS-T-0413). An ADR has no board (KAIROS-A-0095).
+pub const BOARD_LEVELS: &[&str] = &["strategy", "initiative", "delivery"];
 
 /// The grantable capabilities that APPLY on a board of the level
 /// `board_level` (KAIROS-T-0413): the capabilities that authorize a write
 /// that a board of that level can have. A board holds one item type, so
-/// each level but the ADR level has one `manage_<type>`, and
+/// each level has one `manage_<type>`, and
 /// `transition_items`, `configure_boards`, `administer_members` and
-/// `approve_proposals` (KAIROS-T-0659). An ADR is written by its owner team
-/// (KAIROS-A-0094), so an ADR board has no `manage_<type>`. An unknown level
-/// has none.
+/// `approve_proposals` (KAIROS-T-0659). An unknown level has none.
 ///
 /// The ONE map of levels to capabilities: the server refuses a grant of a
 /// different capability in the change of the grants of one person over
@@ -295,17 +293,10 @@ pub fn capabilities_of_level(board_level: &str) -> &'static [&'static str] {
         PURGE,
         APPROVE_PROPOSALS,
     ];
-    const ADR: &[&str] = &[
-        TRANSITION_ITEMS,
-        CONFIGURE_BOARDS,
-        ADMINISTER_MEMBERS,
-        APPROVE_PROPOSALS,
-    ];
     match board_level {
         "strategy" => STRATEGY,
         "initiative" => INITIATIVE,
         "delivery" => DELIVERY,
-        "adr" => ADR,
         _ => &[],
     }
 }
@@ -995,12 +986,10 @@ mod tests {
         assert!(member_capabilities_of_grants("initiative", &[PAGES]).is_empty());
         assert!(member_capabilities_of_grants("strategy", &[TRANSITION_ITEMS]).is_empty());
         assert!(member_capabilities_of_grants("delivery", &[MEMBER]).is_empty());
-        assert!(member_capabilities_of_grants("adr", &[MEMBER]).is_empty());
     }
 
     /// KAIROS-T-0413: each level has the `manage_<type>` of its item type
-    /// and the four capabilities that each board has. An ADR board has no
-    /// `manage_<type>` (KAIROS-A-0094). Each applicable
+    /// and the four capabilities that each board has. Each applicable
     /// capability is grantable, and each grantable capability applies on
     /// some level.
     #[test]
@@ -1012,13 +1001,12 @@ mod tests {
             APPROVE_PROPOSALS,
         ];
         for (level, own) in [
-            ("strategy", Some(MANAGE_STRATEGIES)),
-            ("initiative", Some(MANAGE_INITIATIVES)),
-            ("delivery", Some(MANAGE_TASKS)),
-            ("adr", None),
+            ("strategy", MANAGE_STRATEGIES),
+            ("initiative", MANAGE_INITIATIVES),
+            ("delivery", MANAGE_TASKS),
         ] {
             let applies = capabilities_of_level(level);
-            assert!(own.is_none_or(|own| applies.contains(&own)), "{level}");
+            assert!(applies.contains(&own), "{level}");
             for capability in common {
                 assert!(applies.contains(&capability), "{level} {capability}");
             }
@@ -1030,8 +1018,7 @@ mod tests {
                 _ => 0,
             };
             // KAIROS-T-0659: `approve_proposals` on each level.
-            let own = usize::from(own.is_some());
-            assert_eq!(applies.len(), 4 + own + extra, "{level}");
+            assert_eq!(applies.len(), 5 + extra, "{level}");
             assert!(applies.iter().all(|c| CAPABILITIES.contains(c)));
         }
         assert!(!capabilities_of_level("delivery").contains(&MANAGE_STRATEGIES));
@@ -1041,13 +1028,13 @@ mod tests {
         assert!(!capabilities_of_level("initiative").contains(&PAGES));
         // KAIROS-T-0570: a task is purged on its delivery board.
         assert!(capabilities_of_level("delivery").contains(&PURGE));
-        assert!(!capabilities_of_level("adr").contains(&PURGE));
         // KAIROS-T-0541: the member grant applies on strategy and
         // initiative boards only.
         assert!(capabilities_of_level("strategy").contains(&MEMBER));
         assert!(capabilities_of_level("initiative").contains(&MEMBER));
         assert!(!capabilities_of_level("delivery").contains(&MEMBER));
-        assert!(!capabilities_of_level("adr").contains(&MEMBER));
+        // KAIROS-A-0095: no board has the level `adr`.
+        assert!(capabilities_of_level("adr").is_empty());
         assert!(capabilities_of_level("team").is_empty());
         for capability in CAPABILITIES {
             assert!(

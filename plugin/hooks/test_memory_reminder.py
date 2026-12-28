@@ -40,7 +40,6 @@ WIRING = {
     "tenant": "acme",
     "repository": "payments-api",
     "team_board": "platform-delivery",
-    "adr_board": "platform-adrs",
 }
 
 
@@ -116,14 +115,10 @@ class FiresOnAMemoryPath(MemoryReminderCase):
                 text = self.context(self.run_hook(payload(tool, session=f"s-{index}")))
                 self.assertIsNotNone(text)
 
-    def test_the_adr_board_comes_from_the_wiring(self):
-        self.wire()
+    def test_the_adr_names_its_owner_and_no_board(self):
         text = self.context(self.run_hook(payload()))
-        self.assertIn("`board: platform-adrs`", text)
-
-    def test_with_no_wiring_the_board_is_found_with_my_boards(self):
-        text = self.context(self.run_hook(payload()))
-        self.assertIn("`my_boards`", text)
+        self.assertIn("`team: <your team>`", text)
+        self.assertNotIn("board", text)
 
     def test_claude_memory_dir_is_a_memory_folder_too(self):
         env = dict(self.env, CLAUDE_MEMORY_DIR=os.path.join(self.tmp.name, "mem"))

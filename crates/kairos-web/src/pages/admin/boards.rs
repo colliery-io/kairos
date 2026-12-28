@@ -26,14 +26,11 @@ use super::{
 };
 use crate::auth::use_auth;
 
-const LEVELS: [&str; 4] = ["strategy", "initiative", "delivery", "adr"];
+const LEVELS: [&str; 3] = ["strategy", "initiative", "delivery"];
 
 /// The level of a delivery board. Every other level is a board of the
 /// organization.
 const DELIVERY: &str = "delivery";
-
-/// The level of an ADR board. It can have a team (COLLIERY-T-3102).
-const ADR: &str = "adr";
 
 /// What the create form says when a delivery board has no team
 /// (COLLIERY-T-0230). The server refuses the same request with a 422. The
@@ -50,21 +47,10 @@ fn create_refusal(level: &str, team_id: Option<&str>) -> Option<&'static str> {
 }
 
 /// The team to send with a new board. A delivery board has a delivery team
-/// (COLLIERY-T-0230), and an ADR board can have a team (COLLIERY-T-3102).
-/// The team control stays set after the level changes, so the level
+/// (COLLIERY-T-0230). The team control stays set after the level changes, so the level
 /// decides, not the control. Pure, host-tested.
 fn team_for_level(level: &str, team_id: Option<String>) -> Option<String> {
-    team_id.filter(|_| level == DELIVERY || level == ADR)
-}
-
-/// The label of the team control: required for a delivery board, optional
-/// for an ADR board (COLLIERY-T-3102). Pure, host-tested.
-fn team_label(level: &str) -> &'static str {
-    if level == ADR {
-        "Team (optional; the ADR board of a team has the prefix of the team)"
-    } else {
-        "Owner team (required)"
-    }
+    team_id.filter(|_| level == DELIVERY)
 }
 
 /// The title and the caption of the members panel of a board
@@ -255,7 +241,7 @@ pub fn AdminBoardsPage() -> impl IntoView {
                                  level."
                             </Text>
                         </About>
-                        <Show when=move || matches!(level.get().as_str(), DELIVERY | ADR)>
+                        <Show when=move || level.get() == DELIVERY>
                             {move || {
                                 let options = match teams.get() {
                                     Some(Ok(teams)) => {
@@ -267,7 +253,7 @@ pub fn AdminBoardsPage() -> impl IntoView {
                                     _ => vec![String::new()],
                                 };
                                 view! {
-                                    <Select label=team_label(&level.get()) options value=team_slug/>
+                                    <Select label="Owner team (required)" options value=team_slug/>
                                 }
                             }}
                         </Show>
@@ -867,26 +853,12 @@ mod tests {
         );
     }
 
-    /// COLLIERY-T-3102: an ADR board can have a team, and the team is
-    /// optional.
-    #[test]
-    fn an_adr_board_is_sent_with_its_team_or_with_none() {
-        assert_eq!(create_refusal("adr", None), None);
-        assert_eq!(
-            team_for_level("adr", Some("t1".into())),
-            Some("t1".to_string())
-        );
-        assert_eq!(team_for_level("adr", None), None);
-        assert!(team_label("adr").contains("optional"));
-        assert!(team_label("delivery").contains("required"));
-    }
-
     /// COLLIERY-T-0230: on a board of the organization the members are the
     /// team of the board, and the panel says so. A delivery board keeps the
     /// words it had: its team is the delivery team.
     #[test]
     fn the_members_of_a_board_of_the_organization_are_its_team() {
-        for level in ["strategy", "initiative", "adr"] {
+        for level in ["strategy", "initiative"] {
             let (title, caption) = members_panel_words(level);
             assert_eq!(title, "Team of this board", "{level}");
             assert!(

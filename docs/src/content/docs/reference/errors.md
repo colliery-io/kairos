@@ -262,7 +262,7 @@ server refuses a value that is not an integer, with `VALIDATION`.
 | Code | Status | Meaning | `details` |
 |---|---|---|---|
 | `INVALID_TRANSITION` | 422 | The move is not an edge in the board's transition graph | `from` and `to` (`id`, `name` each) and `allowed_targets` — the columns reachable from the current one, as `id`/`name` pairs |
-| `ITEM_NOT_ON_BOARD` | 422 | The item has no board placement, so it cannot transition or be moved: an off-board ADR, and over MCP a document, which never has one | — |
+| `ITEM_NOT_ON_BOARD` | 422 | The item has no board placement, so it cannot transition: over MCP a document or an ADR, which never has one | — |
 | `NOT_CLAIMABLE` | 422 | A hand-off or a release of the claim of a task that is not in a column that holds claims (Active) (KAIROS-T-0359) | — |
 | `NO_CLAIM` | 422 | A release of the claim of a task that has no claim | — |
 | `TASK_DONE` | 422 | A cancel of a task that is in a done column (KAIROS-T-0362), or a move to another board of a task that is in a done column (KAIROS-T-0564). Reopen the task first | `short_code` and `fix` for a move |
@@ -281,11 +281,17 @@ server refuses a value that is not an integer, with `VALIDATION`.
 | `DUPLICATE_TRANSITION` | 422 | That edge already exists | — |
 | `NO_ENTRY_COLUMN` | 422 | The target board has no column to admit an arriving item | — |
 | `TEAM_HAS_DELIVERY_BOARD` | 422 | The team has a live delivery board. A team has only one delivery board | `team_id` and `board` (`id`, `name`, `slug`), the board that the team has |
-| `TEAM_HAS_ADR_BOARD` | 422 | The team has a live ADR board. A team has only one ADR board | `team_id` and `board` (`id`, `name`, `slug`), the board that the team has |
-| `TEAM_OWNS_DOCS` | 422 | The team owns live documents or live ADRs. Give each document to a different owner, or archive it. Then delete the team | `team_id`, `item_count` and `items`: the short codes, **capped at 20** |
+| `TEAM_OWNS_DOCS` | 422 | The team owns live documents or live ADRs. Give each one to a different owner, or archive it. Then delete the team | `team_id`, `item_count` and `items`: the short codes, **capped at 20** |
 | `LAST_DELIVERY_BOARD` | 422 | The board is the only delivery board of a team. Delete the team to remove the team and its board together | `board_id` and `team` (`id`, `name`) |
 | `BOARD_TEAM_IS_FIXED` | 422 | The update of a board has a `team_id` that is not the team of the board. The team of a board does not change. Move the task to give work to a different team | `board_id` and `team_id`, the team that the board has |
 | `CODE_PREFIX_IS_FIXED` | 422 | The body of a route other than a create has the field `code_prefix`, for example the update of a board. The short-code prefix of a board does not change. To give an item a code with a different prefix, move it to a different board with a rename | `field`: `code_prefix`, and `allowed`: the fields of the body |
+
+### The state of an ADR
+
+| Code | Status | Meaning | `details` |
+|---|---|---|---|
+| `ADR_SUPERSEDED` | 422 | A mark or a reopen of a superseded ADR (KAIROS-A-0095). Its state changes only with the `supersedes` edge: remove the edge, or put the ADR that supersedes it back to a draft | `short_code` and `superseded_by` |
+| `VALIDATION` | 422 | A mark with no decision maker or no decision date | `missing`: each missing field |
 
 ### Moving and restoring work
 

@@ -41,9 +41,9 @@ pub(crate) fn kind_label(item: &ImpactingItem) -> String {
 }
 
 /// The state of an item that impacts a repository: the lifecycle of a
-/// document, or the column of an ADR. Pure, host-tested.
+/// document, or the state of an ADR. Pure, host-tested.
 pub(crate) fn state_label(item: &ImpactingItem) -> Option<String> {
-    item.lifecycle.clone().or_else(|| item.column.clone())
+    item.lifecycle.clone().or_else(|| item.state.clone())
 }
 
 /// The documents and the ADRs that impact one repository. The list is
@@ -279,7 +279,7 @@ mod tests {
         entity_type: &str,
         document_type: Option<&str>,
         lifecycle: Option<&str>,
-        column: Option<&str>,
+        state: Option<&str>,
     ) -> ImpactingItem {
         ImpactingItem {
             short_code: "ACME-D-0004".into(),
@@ -287,7 +287,7 @@ mod tests {
             entity_type: entity_type.into(),
             document_type: document_type.map(str::to_string),
             lifecycle: lifecycle.map(str::to_string),
-            column: column.map(str::to_string),
+            state: state.map(str::to_string),
         }
     }
 
@@ -298,10 +298,8 @@ mod tests {
         assert_eq!(state_label(&vision).as_deref(), Some("published"));
         let plain = item("document", None, Some("draft"), None);
         assert_eq!(kind_label(&plain), "document");
-        let adr = item("adr", None, None, Some("Decided"));
+        let adr = item("adr", None, None, Some("decided"));
         assert_eq!(kind_label(&adr), "ADR");
-        assert_eq!(state_label(&adr).as_deref(), Some("Decided"));
-        // An ADR that is not on a board has no state.
-        assert_eq!(state_label(&item("adr", None, None, None)), None);
+        assert_eq!(state_label(&adr).as_deref(), Some("decided"));
     }
 }

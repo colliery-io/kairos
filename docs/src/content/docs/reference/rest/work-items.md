@@ -938,7 +938,7 @@ refuses it when the code has the prefix of the new owner.
 |---|---|---|---|---|
 | `short_code` | path | yes | `string` | Document short code |
 
-Request body (required): `application/json`, [`SetDocumentOwnerRequest`](../schemas/#setdocumentownerrequest)
+Request body (required): `application/json`, [`SetOwnerRequest`](../schemas/#setownerrequest)
 
 | Response | Body | Meaning |
 |---|---|---|
@@ -977,10 +977,15 @@ repository. An unknown repository is a 422 `VALIDATION`.
 
 ### `POST /api/adrs`
 
-Create an ADR. Its owner is the team of the board (KAIROS-A-0094). A
-member of that team or an organization admin can create it. On a board
-with no team, and with no `board_id`, the organization owns it. Then only
-an admin can create it.
+Create an ADR. It needs one owner (KAIROS-A-0094): `team`, or
+`organization: true`. The code of the ADR gets the prefix of the delivery
+board of the team. For the organization, it gets the prefix of the
+organization.
+
+The caller must be a member of the owner team, or an organization admin.
+For the organization, only an admin can. The new ADR is a draft, also with
+a `decision_maker` and a `decision_date`
+(`POST /api/adrs/{short_code}/decide` gives the mark).
 
 `parent` (KAIROS-T-0591) is the short code of the item that the ADR
 supports: a strategy, an initiative or a task. The ADR and its
@@ -995,9 +1000,10 @@ Request body (required): `application/json`, [`CreateAdrRequest`](../schemas/#cr
 | Response | Body | Meaning |
 |---|---|---|
 | `201` | [`Adr`](../schemas/#adr) | Created |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the team of the board, or not an organization admin for an ADR of the organization |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the owner team, or not an organization admin for an ADR of the organization |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown team |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown board/column/parent, a board that is not an ADR board, a parent that is not a strategy, an initiative or a task, or bad date |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | No owner or two owners (details.field is team), a board, an unknown parent, a parent that is not a strategy, an initiative or a task, or bad date |
 
 ### `GET /api/adrs/{short_code}`
 
@@ -1049,25 +1055,94 @@ Request body (required): `application/json`, [`UpdateContentRequest`](../schemas
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Stale version; details.current carries the current entity |
 
-### `POST /api/adrs/{short_code}/transition`
+### `POST /api/adrs/{short_code}/decide`
 
-Move an ADR to another column of its board (requires `transition_items`
-on the ADR's board). The creator of the ADR gets no right here
-(COLLIERY-T-0228). An off-board ADR cannot be transitioned: 422
-`ITEM_NOT_ON_BOARD`.
+Mark an ADR as decided (KAIROS-A-0095), with who decided and when.
+
+The mark needs `decision_maker` and `decision_date`. A field that the body
+leaves out keeps the value of the ADR. With none, the answer is 422
+`VALIDATION`, and `details.missing` names each missing field. The state, the
+two fields and `accepted_commit` are one write.
+
+The caller must be a member of the owner team, or an organization admin.
+The creator of the ADR gets no right to it. On a decided ADR, this corrects
+the fields. Each ADR that this one supersedes becomes superseded.
 
 | Parameter | In | Required | Type | Description |
 |---|---|---|---|---|
 | `short_code` | path | yes | `string` | ADR short code |
-| `Idempotency-Key` | header | no | `string`, nullable | Optional. A key that you choose for this write: 8 to 128 characters of letters, digits, '.', '_', ':' and '-' (a UUID is a good key). Send it when you may retry the request. For 24 hours, a request with the same key and the same arguments writes nothing and gives the first status and body again, with the header `Idempotent-Replayed: true`. The same key with other arguments is refused with REQUEST_KEY_REUSED (KAIROS-A-0065). |
 
-Request body (required): `application/json`, [`TransitionRequest`](../schemas/#transitionrequest)
+Request body (required): `application/json`, [`DecideAdrRequest`](../schemas/#decideadrrequest)
 
 | Response | Body | Meaning |
 |---|---|---|
-| `200` | [`Adr`](../schemas/#adr) | Transitioned (new column) |
-| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing capability |
+| `200` | [`Adr`](../schemas/#adr) | The decided ADR |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the owner team |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
-| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Invalid transition (details.allowed_targets) or ITEM_NOT_ON_BOARD |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | VALIDATION: no decision_maker, no decision_date, or a bad date. ADR_SUPERSEDED: a different ADR supersedes this one (details.superseded_by) |
+
+### `PATCH /api/adrs/{short_code}/decision`
+
+Set or correct who decided an ADR and when (KAIROS-T-0894).
+
+The state does not change. A field that the body leaves out stays, and
+`null` clears it. A decided or a superseded ADR keeps the two fields: a
+`null` there is 422 `VALIDATION`. The right is that of the mark.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `short_code` | path | yes | `string` | ADR short code |
+
+Request body (required): `application/json`, [`SetAdrDecisionRequest`](../schemas/#setadrdecisionrequest)
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`Adr`](../schemas/#adr) | The ADR |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the owner team |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | A bad date, or a decided ADR would lose a field |
+
+### `PATCH /api/adrs/{short_code}/owner`
+
+Change the owner of an ADR (KAIROS-A-0094): to a team (`team`), or to the
+organization (`organization: true`). Send exactly one.
+
+The rule is that of a document (`PATCH /api/documents/{short_code}/owner`).
+The caller must be a member of the owner team now and of the new owner
+team. Only an organization admin can give an ADR to the organization, or
+take one from it.
+
+`rename: true` also gives the ADR the next code of the new owner.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `short_code` | path | yes | `string` | ADR short code |
+
+Request body (required): `application/json`, [`SetOwnerRequest`](../schemas/#setownerrequest)
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`Adr`](../schemas/#adr) | The ADR, with its owner |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the owner team now, or of the new owner team |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code, or unknown team |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | VALIDATION: no owner, or two owners (details.field is team). RENAME_NOT_NEEDED: a rename with no change of owner, or to the prefix of the code |
+
+### `POST /api/adrs/{short_code}/reopen`
+
+Take the mark back: a decided ADR is a draft again (KAIROS-A-0095).
+
+For a mark that was a mistake. The right is that of the mark. The ADR keeps who
+decided and when. An ADR that this one supersedes gets its state from
+before. A draft changes nothing.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `short_code` | path | yes | `string` | ADR short code |
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`Adr`](../schemas/#adr) | The draft |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is not a member of the owner team |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | ADR_SUPERSEDED: a different ADR supersedes this one (details.superseded_by) |
 

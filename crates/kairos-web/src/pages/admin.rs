@@ -648,6 +648,7 @@ mod tests {
                 code: Some("VALIDATION".to_string()),
             },
             field: field.map(str::to_string),
+            details: serde_json::Value::Null,
         }
     }
 
@@ -733,6 +734,7 @@ mod tests {
         let network = api::Refusal {
             error: ApiError::Network,
             field: Some("slug".to_string()),
+            details: serde_json::Value::Null,
         };
         assert!(!is_form_refusal(&network, &SLUG_FIELD));
     }

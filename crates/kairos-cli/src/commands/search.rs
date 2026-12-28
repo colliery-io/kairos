@@ -51,6 +51,9 @@ pub struct SearchArgs {
     /// (KAIROS-T-0077)
     #[arg(long, value_name = "WORK_CLASS")]
     pub work_class: Vec<String>,
+    /// ADR state filter, repeatable: draft|decided|superseded
+    #[arg(long, value_name = "STATE")]
+    pub state: Vec<String>,
     /// Restrict to (non-)bucket initiatives
     #[arg(long, value_name = "BOOL")]
     pub is_bucket: Option<bool>,
@@ -148,6 +151,7 @@ impl SearchArgs {
             (self.repo.is_some(), "--repo"),
             (!self.task_type.is_empty(), "--kind"),
             (!self.work_class.is_empty(), "--work-class"),
+            (!self.state.is_empty(), "--state"),
             (self.is_bucket.is_some(), "--is-bucket"),
             (!self.metadata.is_empty(), "--metadata"),
             (self.after.is_some(), "--after"),
@@ -225,6 +229,7 @@ impl SearchArgs {
             || self.repo.is_some()
             || !self.task_type.is_empty()
             || !self.work_class.is_empty()
+            || !self.state.is_empty()
             || self.is_bucket.is_some()
             || metadata.is_some()
             || self.after.is_some()
@@ -247,6 +252,7 @@ impl SearchArgs {
             repository: self.repo.clone(),
             task_type: non_empty(&self.task_type),
             work_class: non_empty(&self.work_class),
+            state: non_empty(&self.state),
             is_bucket: self.is_bucket,
             metadata,
             created_after: self.after.clone(),

@@ -26,6 +26,21 @@ struct Stub {
     log: Arc<Mutex<Vec<String>>>,
 }
 
+/// Is the HTTP request `bytes` all there: the headers, and the body that
+/// `content-length` gives?
+fn is_complete(bytes: &[u8]) -> bool {
+    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let length = String::from_utf8_lossy(&bytes[..end])
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    bytes.len() >= end + 4 + length
+}
+
 impl Stub {
     fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -40,7 +55,9 @@ impl Stub {
                 let Ok(mut stream) = stream else { continue };
                 let mut request = Vec::new();
                 let mut buf = [0u8; 4096];
-                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                // The headers and the body: a close with unread bytes resets
+                // the connection, and the client can lose the answer.
+                while !is_complete(&request) {
                     match stream.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => request.extend_from_slice(&buf[..n]),
@@ -100,7 +117,7 @@ impl Stub {
             let id = format!("n{index}");
             nodes.push(json!({
                 "id": id, "short_code": neighbour, "entity_type": "adr",
-                "title": format!("Title of {neighbour}"), "status": "Decided", "depth": 1,
+                "title": format!("Title of {neighbour}"), "status": "decided", "depth": 1,
                 "degree": 1, "done": false,
             }));
             edges.push(json!({
@@ -206,17 +223,17 @@ fn citing_tree(sandbox: &Sandbox, stub: &Stub) {
         "docs/a.md",
         "See ACME-A-0005 and ACME-A-0006.\nOld: OLD-A-0001.\n",
     );
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     stub.adr(
         "ACME-A-0002",
         "ACME-A-0002",
-        "Superseded",
+        "superseded",
         false,
         &[("ACME-A-0003", "supersedes"), ("ACME-A-0004", "amends")],
     );
     // ACME-A-0005 is not on the stub: 404.
-    stub.adr("ACME-A-0006", "ACME-A-0006", "Decided", true, &[]);
-    stub.adr("OLD-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0006", "ACME-A-0006", "decided", true, &[]);
+    stub.adr("OLD-A-0001", "ACME-A-0001", "decided", false, &[]);
 }
 
 #[test]
@@ -332,7 +349,7 @@ fn a_saved_snapshot_gives_the_same_report_with_no_deployment() {
 fn the_check_reads_hidden_folders_and_skips_the_snapshot() {
     let sandbox = Sandbox::new();
     let stub = Stub::start();
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     sandbox.write(".github/workflows/ci.yml", "# ACME-A-0001\n");
     sandbox.write(".angreal/task.py", "# ACME-A-0001\n");
     sandbox.write(".git/config", "ACME-A-0002\n");
@@ -371,7 +388,7 @@ fn the_check_reads_hidden_folders_and_skips_the_snapshot() {
 fn the_binding_comes_from_the_checkout_of_the_files() {
     let sandbox = Sandbox::new();
     let stub = Stub::start();
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     sandbox.write(".git/HEAD", "ref: refs/heads/main\n");
     sandbox.write("a.md", "ACME-A-0001\n");
     let board = sandbox.dir.path();
@@ -406,14 +423,16 @@ fn the_binding_comes_from_the_checkout_of_the_files() {
     assert_eq!(stub.graph_hits(), 1);
 }
 
-/// KAIROS-T-0711: with --board-prefixes, the check reads only the codes of
-/// the ADR boards of the deployment. A code of another deployment is an
-/// info that says so, and the check reads no graph for it.
+/// KAIROS-T-0711: with --board-prefixes, the check reads only the codes with
+/// the prefix of a board of the deployment, or of an ADR that is there. An ADR
+/// keeps its code when the board of its prefix goes (KAIROS-T-0894). A code of
+/// another deployment is an info that says so, and the check reads no graph
+/// for it.
 #[test]
 fn board_prefixes_skip_the_codes_of_another_deployment() {
     let sandbox = Sandbox::new();
     let stub = Stub::start();
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     let board = |slug: &str, level: &str, prefix: &str| {
         json!({"id": slug, "name": slug, "slug": slug, "board_level": level,
                "team_id": null, "code_prefix": prefix,
@@ -422,16 +441,27 @@ fn board_prefixes_skip_the_codes_of_another_deployment() {
     stub.route(
         "/api/boards?limit=200&offset=0",
         200,
-        json!({"items": [board("adrs", "adr", "ACME"), board("work", "delivery", "WORK")],
+        json!({"items": [board("work", "delivery", "ACME"), board("plan", "initiative", "PLAN")],
                "total": 2, "limit": 200, "offset": 0}),
     );
-    sandbox.write("a.md", "ACME-A-0001\nOTHER-A-0002\nWORK-A-0003\n");
+    stub.route(
+        "/api/search",
+        200,
+        json!({"results": {"adrs": [
+                   {"id": "o", "short_code": "OLD-A-0009", "title": "Old", "team_id": null,
+                    "state": "decided", "decision_maker": null, "decision_date": null,
+                    "version": 1, "created_at": "2026-10-01T00:00:00Z",
+                    "updated_at": "2026-10-01T00:00:00Z"}]},
+               "total": 1, "limit": 100, "offset": 0}),
+    );
+    stub.adr("OLD-A-0009", "OLD-A-0009", "decided", false, &[]);
+    sandbox.write("a.md", "ACME-A-0001\nOTHER-A-0002\nOLD-A-0009\n");
     let output = sandbox.run_stub(&stub, &["adrs", "check", "--board-prefixes", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let report = json_of(&output);
     assert_eq!(
         report["summary"],
-        json!({"citations": 3, "adrs": 3, "fail": 0, "warn": 0, "info": 2})
+        json!({"citations": 3, "adrs": 3, "fail": 0, "warn": 0, "info": 1})
     );
     let other = report["adrs"]
         .as_array()
@@ -441,7 +471,7 @@ fn board_prefixes_skip_the_codes_of_another_deployment() {
         .unwrap();
     assert_eq!(other["found"], false);
     assert_eq!(other["status"], "unknown-prefix");
-    assert_eq!(stub.graph_hits(), 1, "no graph read for another prefix");
+    assert_eq!(stub.graph_hits(), 2, "no graph read for another prefix");
 
     // --board-prefixes needs the deployment: not with --snapshot.
     let output = sandbox.run(
@@ -576,7 +606,7 @@ fn a_stale_adr_and_a_passed_revisit_date_give_warnings() {
         "src/refund.rs",
         &format!("// ACME-A-0001: refunds.\n{body}"),
     );
-    stub.adr("ACME-A-0001", "ACME-A-0001", "Decided", false, &[]);
+    stub.adr("ACME-A-0001", "ACME-A-0001", "decided", false, &[]);
     metadata(
         &stub,
         "ACME-A-0001",

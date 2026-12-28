@@ -1383,7 +1383,12 @@ async fn an_amended_adr_shows_its_amendment_in_the_check_and_the_hook() {
         let created = run_cli(
             config_dir.path(),
             &[
-                "adrs", "create", "--board", "adrs", "--title", title, "--json",
+                "adrs",
+                "create",
+                "--organization",
+                "--title",
+                title,
+                "--json",
             ],
             None,
         )

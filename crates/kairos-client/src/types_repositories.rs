@@ -109,9 +109,8 @@ pub struct ImpactingItem {
     /// The editorial lifecycle of a document:
     /// `draft|review|published|archived`. Null for an ADR.
     pub lifecycle: Option<String>,
-    /// The name of the column of an ADR. Null for a document, and for an
-    /// ADR that is not on a board.
-    pub column: Option<String>,
+    /// The state of an ADR: `draft|decided|superseded`. Null for a document.
+    pub state: Option<String>,
     /// When the item was archived, RFC 3339. Absent while the item is
     /// live.
     #[serde(default, skip_serializing_if = "Option::is_none")]

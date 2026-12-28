@@ -1,11 +1,12 @@
 //! KAIROS-T-0893 (KAIROS-A-0094): the owner that a write is checked on is
 //! the owner that the document or the ADR has when the write happens.
 //!
-//! - a change of owner, and each edit of a document and of an ADR, on REST
-//!   and on MCP, while an admin gives the item to a different team: the
-//!   write waits, reads the new owner, and is refused,
-//! - an ADR goes on an ADR board only: REST, MCP `create_item` and the
-//!   promote of a note.
+//! - a change of owner, a change of the state of an ADR, and each edit of a
+//!   document and of an ADR, on REST and on MCP, while an admin gives the
+//!   item to a different team: the write waits, reads the new owner, and is
+//!   refused,
+//! - an ADR names an owner and no board: REST, MCP `create_item` and the
+//!   promote of a note (KAIROS-A-0095).
 //!
 //! Runs against the LIVE compose stack (`angreal services up`). Each test
 //! owns a scratch database.
@@ -188,7 +189,7 @@ struct Fixture {
     _scratch: ScratchConn,
 }
 
-/// The teams alpha, beta and gamma. `alpha` has the ADR board `alpha-adrs`.
+/// The teams alpha, beta and gamma. Robin is in alpha and in gamma.
 async fn fixture(scratch_db: &str) -> Fixture {
     let scratch = recreate_scratch_db(scratch_db);
     let scratch_url = with_database(&common::admin_database_url(), scratch_db);
@@ -256,16 +257,6 @@ async fn fixture(scratch_db: &str) -> Fixture {
                 )
                 .await;
         }
-        if slug == "alpha" {
-            admin
-                .ok(
-                    "POST",
-                    "/api/boards",
-                    json!({"name": "Alpha ADRs", "slug": "alpha-adrs", "board_level": "adr",
-                           "team_id": id, "code_prefix": "ALPHA"}),
-                )
-                .await;
-        }
     }
     conn.batch_execute("SET search_path TO org_acme, public")
         .expect("the tenant");
@@ -329,11 +320,7 @@ impl Fixture {
     /// An item of the team alpha that the admin made, so that Robin has the
     /// right through the team only.
     async fn item(&self, family: &str, archived: bool) -> String {
-        let body = if family == "documents" {
-            json!({"title": "The plan", "team": "alpha"})
-        } else {
-            json!({"title": "The decision", "board_id": "alpha-adrs"})
-        };
+        let body = json!({"title": "The plan", "team": "alpha"});
         let made = self.admin.ok("POST", &format!("/api/{family}"), body).await;
         let code = made["short_code"].as_str().expect("a code").to_string();
         self.admin
@@ -398,32 +385,72 @@ struct Count {
     n: i64,
 }
 
-/// Robin gives a document of alpha to gamma while an admin gives it to
-/// beta: Robin has no right on a document of beta, so it stays there.
+/// Robin gives an item of alpha to gamma while an admin gives it to beta:
+/// Robin has no right on an item of beta, so it stays there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_of_owner_checks_the_owner_of_the_locked_row() {
     let mut f = fixture("kairos_doc_owner_locks_t0893_test").await;
-    f.race(
-        "documents",
-        false,
-        Write::Rest(
-            "PATCH",
-            "/api/documents/{code}/owner",
-            json!({"team": "gamma"}),
+    for (family, path) in [
+        ("documents", "/api/documents/{code}/owner"),
+        ("adrs", "/api/adrs/{code}/owner"),
+    ] {
+        f.race(
+            family,
+            false,
+            Write::Rest("PATCH", path, json!({"team": "gamma"})),
+            &format!("REST owner of {family}"),
+        )
+        .await;
+        f.race(
+            family,
+            false,
+            Write::Mcp(
+                "move_item",
+                json!({"short_code": "{code}", "to_team": "gamma"}),
+            ),
+            &format!("MCP move_item of {family}"),
+        )
+        .await;
+    }
+}
+
+/// KAIROS-T-0894: the three writes of the state of an ADR, on the two
+/// surfaces.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_state_checks_the_owner_of_the_locked_row() {
+    let mut f = fixture("kairos_adr_state_locks_t0894_test").await;
+    let decision = json!({"decision_maker": "Robin", "decision_date": "2026-12-01"});
+    for (what, write) in [
+        (
+            "REST decide",
+            Write::Rest("POST", "/api/adrs/{code}/decide", decision.clone()),
         ),
-        "REST owner",
-    )
-    .await;
-    f.race(
-        "documents",
-        false,
-        Write::Mcp(
-            "move_item",
-            json!({"short_code": "{code}", "to_team": "gamma"}),
+        (
+            "REST reopen",
+            Write::Rest("POST", "/api/adrs/{code}/reopen", Value::Null),
         ),
-        "MCP move_item",
-    )
-    .await;
+        (
+            "REST decision",
+            Write::Rest("PATCH", "/api/adrs/{code}/decision", decision),
+        ),
+        (
+            "MCP decided",
+            Write::Mcp(
+                "set_adr_state",
+                json!({"short_code": "{code}", "state": "decided",
+                       "decision_maker": "Robin", "decision_date": "2026-12-01"}),
+            ),
+        ),
+        (
+            "MCP draft",
+            Write::Mcp(
+                "set_adr_state",
+                json!({"short_code": "{code}", "state": "draft"}),
+            ),
+        ),
+    ] {
+        f.race("adrs", false, write, what).await;
+    }
 }
 
 /// Each edit of a document and of an ADR, on the two surfaces.
@@ -569,32 +596,17 @@ async fn an_edit_checks_the_owner_of_the_locked_row() {
     }
 }
 
-/// An ADR goes on an ADR board only, and the refusal names the ADR board of
-/// the team of the board, when the team has one.
+/// KAIROS-A-0095: an ADR has an owner and no board. Each way to make one
+/// refuses a board and a create with no owner, and says what to send.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_adr_goes_on_an_adr_board_only() {
-    let mut f = fixture("kairos_adr_board_only_t0893_test").await;
-    let boards = f
-        .admin
-        .ok("GET", "/api/boards?limit=100", Value::Null)
-        .await;
-    let delivery = |prefix: &str| {
-        boards["items"]
-            .as_array()
-            .expect("boards")
-            .iter()
-            .find(|b| b["board_level"] == "delivery" && b["code_prefix"] == prefix)
-            .and_then(|b| b["slug"].as_str())
-            .unwrap_or_else(|| panic!("no delivery board {prefix}: {boards}"))
-            .to_string()
-    };
-    let (alpha, beta) = (delivery("ALPHA"), delivery("BETA"));
+async fn an_adr_names_an_owner_and_no_board() {
+    let mut f = fixture("kairos_adr_no_board_t0894_test").await;
     let task = f
         .admin
         .ok(
             "POST",
             "/api/tasks",
-            json!({"title": "The work", "board_id": alpha}),
+            json!({"title": "The work", "board_id": "alpha-delivery"}),
         )
         .await;
     let task = task["short_code"].as_str().expect("a code").to_string();
@@ -607,49 +619,47 @@ async fn an_adr_goes_on_an_adr_board_only() {
         .await;
     let promote: &'static str =
         Box::leak(format!("/api/tasks/{task}/notes/n-1/promote").into_boxed_str());
-    for (board, send) in [
-        (alpha.as_str(), "alpha-adrs"),
-        (beta.as_str(), "the slug or the id of an ADR board"),
-        ("strategy", "the slug or the id of an ADR board"),
-    ] {
+    for board in [None, Some("alpha-delivery"), Some("strategy")] {
+        let with = |mut body: Value, field: &str| {
+            if let Some(board) = board {
+                body[field] = json!(board);
+            }
+            body
+        };
         let writes = [
             Write::Rest(
                 "POST",
                 "/api/adrs",
-                json!({"title": "A decision", "board_id": board}),
+                with(json!({"title": "A decision"}), "board_id"),
             ),
             Write::Mcp(
                 "create_item",
-                json!({"item_type": "adr", "title": "A decision", "board": board}),
+                with(json!({"item_type": "adr", "title": "A decision"}), "board"),
             ),
-            Write::Rest("POST", promote, json!({"kind": "adr", "board": board})),
+            Write::Rest("POST", promote, with(json!({"kind": "adr"}), "board")),
             Write::Mcp(
                 "promote_note",
-                json!({"short_code": task, "note_id": "n-1", "kind": "adr", "board": board}),
+                with(
+                    json!({"short_code": task, "note_id": "n-1", "kind": "adr"}),
+                    "board",
+                ),
             ),
         ];
         for (at, write) in writes.iter().enumerate() {
             let (refusal, answer) = f.admin.write(write, "").await;
-            let what = format!("write {at} on {board}: {answer}");
+            let what = format!("write {at} with the board {board:?}: {answer}");
             assert_eq!(refusal.as_deref(), Some("VALIDATION"), "{what}");
-            assert!(answer.contains("An ADR goes on an ADR board"), "{what}");
-            assert!(answer.contains(send), "{what}");
+            assert!(
+                answer.contains("team") && answer.contains("organization"),
+                "{what}"
+            );
         }
     }
     let adrs: Count = diesel::sql_query("SELECT count(*) AS n FROM adrs")
         .get_result(&mut f.conn)
         .expect("the ADRs");
     assert_eq!(adrs.n, 0, "a refused create leaves no ADR");
-    // A person with no right on the board learns the board first, and not a
-    // team to join.
-    let on_beta = Write::Rest("POST", "/api/adrs", json!({"title": "x", "board_id": beta}));
-    let (refusal, answer) = f.robin.write(&on_beta, "").await;
-    assert_eq!(refusal.as_deref(), Some("VALIDATION"), "{answer}");
     f.robin
-        .ok(
-            "POST",
-            promote,
-            json!({"kind": "adr", "board": "alpha-adrs"}),
-        )
+        .ok("POST", promote, json!({"kind": "adr", "team": "alpha"}))
         .await;
 }

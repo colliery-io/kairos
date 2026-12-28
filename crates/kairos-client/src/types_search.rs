@@ -106,6 +106,10 @@ pub struct SearchFilter {
     /// entity types are excluded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_class: Option<Vec<String>>,
+    /// Restrict to the ADRs in these states (OR): `draft|decided|superseded`
+    /// (KAIROS-A-0095; other entity types are excluded).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<Vec<String>>,
     /// Restrict to (non-)bucket initiatives (initiative-level attribute;
     /// other entity types are excluded).
     #[serde(default, skip_serializing_if = "Option::is_none")]

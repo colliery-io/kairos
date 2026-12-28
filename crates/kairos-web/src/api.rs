@@ -338,6 +338,55 @@ async fn decode_response<T: DeserializeOwned>(
     path: &str,
     response: gloo_net::http::Response,
 ) -> Result<T, ApiError> {
+    let response = check_response(auth, sent_token, response).await?;
+    response.json::<T>().await.map_err(|e| {
+        ApiError::Unknown(format!("The page cannot read the response of {path}: {e}."))
+    })
+}
+
+/// A request of the editor of the Write mode (KAIROS-T-0905): a `GET`, or a
+/// `POST` when there is a body. The answer stays a value of JavaScript, and
+/// `signal` cancels the request.
+pub async fn request_value(
+    auth: Auth,
+    path: &str,
+    body: wasm_bindgen::JsValue,
+    signal: Option<web_sys::AbortSignal>,
+) -> Result<wasm_bindgen::JsValue, ApiError> {
+    let token = auth.token();
+    let unreadable = || ApiError::Unknown(format!("The page cannot read the response of {path}."));
+    let mut request = if body.is_undefined() {
+        gloo_net::http::Request::get(path)
+    } else {
+        gloo_net::http::Request::post(path)
+    }
+    .abort_signal(signal.as_ref());
+    if let Some(token) = token.as_deref().filter(|t| !t.is_empty()) {
+        request = request.header("authorization", &format!("Bearer {token}"));
+    }
+    let response = if body.is_undefined() {
+        request.send().await
+    } else {
+        let text = js_sys::JSON::stringify(&body).map_err(|_| unreadable())?;
+        let request = request.header("content-type", "application/json");
+        match request.body(text) {
+            Ok(request) => request.send().await,
+            Err(e) => Err(e),
+        }
+    }
+    .map_err(|_| ApiError::Network)?;
+    let response = check_response(auth, token, response).await?;
+    let text = response.text().await.map_err(|_| ApiError::Network)?;
+    js_sys::JSON::parse(&text).map_err(|_| unreadable())
+}
+
+/// The part of [`decode_response`] before the body: the warnings, the 401
+/// rule and the refusals.
+async fn check_response(
+    auth: Auth,
+    sent_token: Option<String>,
+    response: gloo_net::http::Response,
+) -> Result<gloo_net::http::Response, ApiError> {
     let status = response.status();
     let warnings = response
         .headers()
@@ -354,9 +403,7 @@ async fn decode_response<T: DeserializeOwned>(
     if !(200..300).contains(&status) {
         return Err(error_from_response(status, response).await);
     }
-    response.json::<T>().await.map_err(|e| {
-        ApiError::Unknown(format!("The page cannot read the response of {path}: {e}."))
-    })
+    Ok(response)
 }
 
 /// Map a non-2xx response onto [`ApiError`] via the S-0005 error envelope
@@ -374,12 +421,18 @@ pub struct Refusal {
     /// `details.field` of the envelope: the name of the field in the
     /// request. `None` when the refusal is not about one field.
     pub field: Option<String>,
+    /// All of `details`, for a page that needs more than the field.
+    pub details: serde_json::Value,
 }
 
 impl Refusal {
     /// A refusal that is not about a field.
     fn of(error: ApiError) -> Self {
-        Self { error, field: None }
+        Self {
+            error,
+            field: None,
+            details: serde_json::Value::Null,
+        }
     }
 
     /// The message of the server, when the refusal is about `field`.
@@ -396,13 +449,13 @@ impl Refusal {
 /// The body of a non-2xx response as a [`Refusal`].
 fn refusal_from_body(status: u16, body: String) -> Refusal {
     let envelope: Option<ErrorEnvelope> = serde_json::from_str(&body).ok();
-    let (message, code, field) = match envelope {
+    let (message, code, details) = match envelope {
         Some(envelope) => (
             envelope.error.message,
             Some(envelope.error.code),
-            envelope.error.details["field"].as_str().map(str::to_string),
+            envelope.error.details,
         ),
-        None => (body, None, None),
+        None => (body, None, serde_json::Value::Null),
     };
     Refusal {
         error: ApiError::Http {
@@ -410,7 +463,8 @@ fn refusal_from_body(status: u16, body: String) -> Refusal {
             message,
             code,
         },
-        field,
+        field: details["field"].as_str().map(str::to_string),
+        details,
     }
 }
 
@@ -419,23 +473,44 @@ fn refusal_from_body(status: u16, body: String) -> Refusal {
 /// of [`decode_response`].
 async fn write_json_refusal<B: Serialize, T: DeserializeOwned>(
     auth: Auth,
-    mut request: gloo_net::http::RequestBuilder,
+    request: gloo_net::http::RequestBuilder,
     path: &str,
     body: &B,
 ) -> Result<T, Refusal> {
-    let token = auth.token();
+    let request = signed(auth, request).json(body).map_err(|e| {
+        Refusal::of(ApiError::Unknown(format!(
+            "The page cannot write the request for {path}: {e}."
+        )))
+    })?;
+    send_refusal(auth, request, path).await
+}
+
+/// `GET path`, with the details of a refusal.
+pub async fn get_json_refusal<T: DeserializeOwned>(auth: Auth, path: &str) -> Result<T, Refusal> {
+    let request = signed(auth, gloo_net::http::Request::get(path))
+        .build()
+        .map_err(|_| Refusal::of(ApiError::Network))?;
+    send_refusal(auth, request, path).await
+}
+
+/// `request` with the bearer token of the session.
+fn signed(auth: Auth, request: gloo_net::http::RequestBuilder) -> gloo_net::http::RequestBuilder {
     // KAIROS-T-0327: a cookie session has no token in memory; the browser
     // sends the HttpOnly cookie.
-    if let Some(token) = token.as_deref().filter(|t| !t.is_empty()) {
-        request = request.header("authorization", &format!("Bearer {token}"));
+    match auth.token().as_deref().filter(|t| !t.is_empty()) {
+        Some(token) => request.header("authorization", &format!("Bearer {token}")),
+        None => request,
     }
+}
+
+/// Send `request`, and keep the details of a refusal.
+async fn send_refusal<T: DeserializeOwned>(
+    auth: Auth,
+    request: gloo_net::http::Request,
+    path: &str,
+) -> Result<T, Refusal> {
+    let token = auth.token();
     let response = request
-        .json(body)
-        .map_err(|e| {
-            Refusal::of(ApiError::Unknown(format!(
-                "The page cannot write the request for {path}: {e}."
-            )))
-        })?
         .send()
         .await
         .map_err(|_| Refusal::of(ApiError::Network))?;

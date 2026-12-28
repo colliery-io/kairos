@@ -11,7 +11,7 @@
 //! touched (shared-services discipline).
 //!
 //! Cast (per KAIROS-A-0006):
-//! - `svc`   — org ADMIN: implicit full access (creates the off-board ADR),
+//! - `svc`   — org ADMIN: implicit full access (creates the ADR of the organization),
 //! - `alice` — org member holding explicit capability grants per board,
 //! - `bob`   — org member with NO grants (the 403 matrix), granted
 //!   `manage_tasks` mid-test to prove 403 → 201 after grant.
@@ -27,7 +27,6 @@ use std::sync::Arc;
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use diesel::sql_query;
-use serde_json::Value;
 use uuid::Uuid;
 
 use common::{
@@ -36,7 +35,7 @@ use common::{
 };
 use kairos_client::types::{
     CreateAdrRequest, CreateDocumentRequest, CreateInitiativeRequest, CreateStrategyRequest,
-    CreateTaskRequest, Pagination, UpdateContentRequest,
+    CreateTaskRequest, DecideAdrRequest, Pagination, UpdateContentRequest,
 };
 use kairos_client::{EntityKind, Error, KairosClient};
 use kairos_db::models::{BoardLevel, NewOrganizationMember, OrgRole, RelationshipType};
@@ -174,8 +173,9 @@ async fn transition_any(
             .await
             .map(drop),
         EntityKind::Task => client.transition_task(code, to_column_id).await.map(drop),
-        EntityKind::Adr => client.transition_adr(code, to_column_id).await.map(drop),
-        EntityKind::Document => unreachable!("documents have no transition endpoint"),
+        EntityKind::Adr | EntityKind::Document => {
+            unreachable!("a document and an ADR have no column")
+        }
     }
 }
 
@@ -260,7 +260,6 @@ async fn entity_endpoints_against_live_stack() {
     let strategy_board = board_id(&mut conn, BoardLevel::Strategy);
     let initiative_board = board_id(&mut conn, BoardLevel::Initiative);
     let delivery_board = board_id(&mut conn, BoardLevel::Delivery);
-    let adr_board = board_id(&mut conn, BoardLevel::Adr);
 
     // Alice: explicit per-board grants (A-0006 whitelist); NOT an org admin.
     for (board, capability) in [
@@ -270,14 +269,13 @@ async fn entity_endpoints_against_live_stack() {
         (initiative_board, "transition_items"),
         (delivery_board, "manage_tasks"),
         (delivery_board, "transition_items"),
-        (adr_board, "transition_items"),
     ] {
         abac::grant_capability(&mut conn, board, alice_id, capability, svc_id)
             .expect("granting alice capability");
     }
     // KAIROS-A-0094: a member of a team writes its documents and ADRs. The
-    // team `writers` owns the ADR board and the documents of this test.
-    common::adr_team(&mut conn, "writers", &[alice_id]);
+    // team `writers` owns those of this test.
+    common::docs_team(&mut conn, "writers", &[alice_id]);
 
     // =======================================================================
     // Strategies: full happy path + 409 + 422 invalid transition
@@ -942,35 +940,31 @@ async fn entity_endpoints_against_live_stack() {
         .expect("re-archiving");
 
     // =======================================================================
-    // ADRs: board + off-board, ITEM_NOT_ON_BOARD, transitions
+    // ADRs: an owner and a state, and no board (KAIROS-A-0095)
     // =======================================================================
     let adr = alice
         .create_adr(&CreateAdrRequest {
-            board_id: Some(adr_board.to_string()),
-            column_id: None,
+            team: Some("writers".into()),
             title: "Use Postgres".into(),
-            content: String::new(),
             decision_maker: Some("dylan".into()),
             decision_date: Some("2026-07-10".into()),
-            parent: None,
+            ..Default::default()
         })
         .await
         .expect("creating adr");
     let adr_code = adr.short_code.clone();
     assert!(adr_code.contains("-A-"), "{adr_code}");
     assert_eq!(adr.decision_date.as_deref(), Some("2026-07-10"));
+    assert_eq!(adr.state, "draft", "a new ADR with both fields is a draft");
 
     // Malformed decision_date → 422 VALIDATION.
     let err = rejection(
         alice
             .create_adr(&CreateAdrRequest {
-                board_id: Some(adr_board.to_string()),
-                column_id: None,
+                team: Some("writers".into()),
                 title: "x".into(),
-                content: String::new(),
-                decision_maker: None,
                 decision_date: Some("July 10".into()),
-                parent: None,
+                ..Default::default()
             })
             .await,
     );
@@ -982,13 +976,10 @@ async fn entity_endpoints_against_live_stack() {
     // KAIROS-T-0591: `parent` writes the supports edge in the transaction
     // of the create; a refused parent leaves no ADR.
     let adr_request = |title: &str, parent: &str| CreateAdrRequest {
-        board_id: Some(adr_board.to_string()),
-        column_id: None,
+        team: Some("writers".into()),
         title: title.into(),
-        content: String::new(),
-        decision_maker: None,
-        decision_date: None,
         parent: Some(parent.to_string()),
+        ..Default::default()
     };
     let supported = alice
         .create_adr(&adr_request("Supports the initiative", &initiative_code))
@@ -1071,34 +1062,21 @@ async fn entity_endpoints_against_live_stack() {
         other => panic!("expected Conflict, got {other}"),
     }
 
-    let adr_columns = columns_of(&mut conn, adr_board);
-    let adr_edges = edges_of(&mut conn, adr_board);
-    let bad_target = invalid_target(&adr_columns, &adr_edges, adr_columns[0]);
-    let err = rejection(
-        alice
-            .transition_adr(&adr_code, &bad_target.to_string())
-            .await,
-    );
-    assert!(matches!(err, Error::InvalidTransition { .. }), "{err}");
-    let good_target = valid_target(&adr_edges, adr_columns[0]);
-    let body = alice
-        .transition_adr(&adr_code, &good_target.to_string())
+    // The state changes with a decision, not with a transition
+    // (tests/adr_writes.rs has the rules).
+    let decided = alice
+        .decide_adr(&adr_code, &DecideAdrRequest::default())
         .await
-        .expect("valid adr transition");
-    assert_eq!(body.column_id, Some(good_target.to_string()));
+        .expect("the two fields are on the ADR");
+    assert_eq!((decided.state.as_str(), decided.version), ("decided", 2));
 
-    // Off-board ADR: org-admin-only (A-0006 fallback). alice (member) 403s;
-    // svc (admin) creates it.
-    let off_board_request = CreateAdrRequest {
-        board_id: None,
-        column_id: None,
-        title: "Off-board decision".into(),
-        content: String::new(),
-        decision_maker: None,
-        decision_date: None,
-        parent: None,
+    // An ADR of the organization: an admin only (KAIROS-A-0094).
+    let of_the_organization = CreateAdrRequest {
+        organization: true,
+        title: "A decision of the organization".into(),
+        ..Default::default()
     };
-    let err = rejection(alice.create_adr(&off_board_request).await);
+    let err = rejection(alice.create_adr(&of_the_organization).await);
     match &err {
         Error::Forbidden {
             capability,
@@ -1106,34 +1084,18 @@ async fn entity_endpoints_against_live_stack() {
             ..
         } => {
             assert_eq!(capability.as_deref(), Some("write_docs"));
-            assert_eq!(details["board_id"], Value::Null);
+            assert_eq!(details["owner"], "organization", "{details}");
         }
         other => panic!("expected Forbidden, got {other}"),
     }
-
-    let off_board_adr = svc
-        .create_adr(&off_board_request)
+    let of_the_organization = svc
+        .create_adr(&of_the_organization)
         .await
-        .expect("svc creates the off-board adr");
-    assert_eq!(off_board_adr.board_id, None);
-    let off_board_code = off_board_adr.short_code.clone();
-
-    // Transitioning an off-board ADR → 422 ITEM_NOT_ON_BOARD (T-0010).
-    let err = rejection(
-        svc.transition_adr(&off_board_code, &good_target.to_string())
-            .await,
-    );
-    match &err {
-        Error::Other { status, code, .. } => {
-            assert_eq!(*status, 422);
-            assert_eq!(code, "ITEM_NOT_ON_BOARD");
-        }
-        other => panic!("expected 422 ITEM_NOT_ON_BOARD, got {other}"),
-    }
-
-    svc.delete_adr(&off_board_code)
+        .expect("svc creates the ADR of the organization");
+    assert_eq!(of_the_organization.team_id, None);
+    svc.delete_adr(&of_the_organization.short_code)
         .await
-        .expect("deleting off-board adr");
+        .expect("deleting the ADR of the organization");
 
     // =======================================================================
     // Documents: required parent contract, template stamping, inherited
@@ -1406,7 +1368,6 @@ async fn entity_endpoints_against_live_stack() {
         EntityKind::Strategy,
         EntityKind::Initiative,
         EntityKind::Task,
-        EntityKind::Adr,
     ] {
         let err =
             rejection(transition_any(&alice, kind, "ACME-X-9999", &Uuid::nil().to_string()).await);
@@ -1455,13 +1416,9 @@ async fn entity_endpoints_against_live_stack() {
     }
     let err = rejection(
         bob.create_adr(&CreateAdrRequest {
-            board_id: Some(adr_board.to_string()),
-            column_id: None,
+            team: Some("writers".into()),
             title: "x".into(),
-            content: String::new(),
-            decision_maker: None,
-            decision_date: None,
-            parent: None,
+            ..Default::default()
         })
         .await,
     );

@@ -19,9 +19,9 @@
 //!
 //! Delivery boards are per-team (`boards.team_id` is "set for delivery
 //! boards" per KAIROS-A-0002/S-0004), and a fresh tenant has no teams yet.
-//! Provisioning therefore creates the strategy board, one initiative board,
-//! and the ADR board; delivery boards are created later, alongside teams,
-//! from the same seeded `system_board_defaults` row. All FOUR default
+//! Provisioning therefore creates the strategy board and one initiative
+//! board; delivery boards are created later, alongside teams,
+//! from the same seeded `system_board_defaults` row. Each of the three default
 //! configs (including `delivery`) are seeded into
 //! `public.system_board_defaults` so that later step needs no extra data.
 //! (Interpretation recorded in KAIROS-T-0008.)
@@ -117,10 +117,9 @@ pub struct TenantInfo {
 ///
 /// No `delivery` entry on purpose — delivery boards are per-team and are
 /// created when teams are (see module docs).
-const PROVISION_BOARDS: [(BoardLevel, &str, &str); 3] = [
+const PROVISION_BOARDS: [(BoardLevel, &str, &str); 2] = [
     (BoardLevel::Strategy, "Strategy", "strategy"),
     (BoardLevel::Initiative, "Initiatives", "initiatives"),
-    (BoardLevel::Adr, "Architecture Decisions", "adrs"),
 ];
 
 /// Idempotent seed of the `public.system_*` default rows (KAIROS-A-0002
@@ -131,7 +130,7 @@ const PROVISION_BOARDS: [(BoardLevel, &str, &str); 3] = [
 /// on the natural key (`board_level` / `slug`), so re-running never
 /// duplicates and never overwrites operator customizations.
 const SEED_SYSTEM_DEFAULTS_SQL: &str = r#"
--- KAIROS-A-0002 default board configurations (all four levels; delivery is
+-- KAIROS-A-0002 default board configurations (each level; delivery is
 -- consumed later when teams/delivery boards are created).
 INSERT INTO public.system_board_defaults (board_level, columns, transitions) VALUES
     ('strategy',
@@ -145,10 +144,7 @@ INSERT INTO public.system_board_defaults (board_level, columns, transitions) VAL
      E'Discovery -> Design\nDesign -> Decompose\nDecompose -> Ready\nReady -> Active\nActive -> Monitoring\nMonitoring -> Completed'),
     ('delivery',
      E'Backlog\nTodo\nBlocked\nActive\nCompleted',
-     E'Backlog -> Todo\nTodo -> Active\nActive -> Completed\nTodo -> Blocked\nBlocked -> Todo\nActive -> Blocked\nBlocked -> Active'),
-    ('adr',
-     E'Draft\nDiscussion\nDecided\nSuperseded',
-     E'Draft -> Discussion\nDiscussion -> Decided\nDecided -> Superseded')
+     E'Backlog -> Todo\nTodo -> Active\nActive -> Completed\nTodo -> Blocked\nBlocked -> Todo\nActive -> Blocked\nBlocked -> Active')
 ON CONFLICT (board_level) DO NOTHING;
 
 -- KAIROS-A-0003 default metadata definitions.
@@ -340,7 +336,7 @@ pub fn seed_system_defaults(conn: &mut PgConnection) -> Result<(), TenantError> 
 /// 4. run the embedded tenant migration tree with `search_path` pinned to
 ///    the new schema,
 /// 5. copy system templates + metadata definitions into the tenant tables
-///    (KAIROS-A-0003) and create the default strategy/initiative/ADR boards
+///    (KAIROS-A-0003) and create the default strategy/initiative boards
 ///    from `system_board_defaults` (KAIROS-A-0002; delivery boards are
 ///    per-team and created later — see module docs).
 ///

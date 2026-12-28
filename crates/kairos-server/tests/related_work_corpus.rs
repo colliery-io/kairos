@@ -273,8 +273,7 @@ fn seed(conn: &mut PgConnection, corpus: &Corpus) -> Seeded {
                 let a = items::create_adr(
                     conn,
                     CreateAdr {
-                        board_id: None,
-                        column_id: None,
+                        team_id: None,
                         title: &item.title,
                         content: &item.content,
                         decision_maker: None,

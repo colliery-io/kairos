@@ -34,8 +34,8 @@ use uuid::Uuid;
 use kairos_core::board::{ColumnRuleError, TransitionError};
 use kairos_db::boards::BoardError;
 use kairos_db::models::{
-    ActivityAction, BoardLevel, NewAdr, NewInitiative, NewStrategy, NewTask, NewTeam, NewUser,
-    TaskType, Team, User,
+    ActivityAction, BoardLevel, NewInitiative, NewStrategy, NewTask, NewTeam, NewUser, TaskType,
+    Team, User,
 };
 use kairos_db::{boards, provision_tenant, run_public_migrations, schema};
 
@@ -224,7 +224,6 @@ fn board_rules_lifecycle() {
     // ---- A-0002 defaults: provisioned boards' transition graphs -----------
     let strategy_board = board_id_by_slug(&mut conn, "strategy");
     let initiative_board = board_id_by_slug(&mut conn, "initiatives");
-    let adr_board = board_id_by_slug(&mut conn, "adrs");
 
     assert_eq!(
         column_names(&mut conn, strategy_board),
@@ -264,20 +263,6 @@ fn board_rules_lifecycle() {
         ]),
         "initiative board is the A-0002 forward-only chain"
     );
-    assert_eq!(
-        column_names(&mut conn, adr_board),
-        ["Draft", "Discussion", "Decided", "Superseded"]
-    );
-    assert_eq!(
-        transition_pairs(&mut conn, adr_board),
-        pairs(&[
-            ("Draft", "Discussion"),
-            ("Discussion", "Decided"),
-            ("Decided", "Superseded"),
-        ]),
-        "adr board is the A-0002 forward-only chain"
-    );
-
     // ---- create_board: per-team delivery board from the same defaults -----
     let team: Team = diesel::insert_into(schema::teams::table)
         .values(NewTeam {
@@ -451,55 +436,6 @@ fn board_rules_lifecycle() {
             "column:Todo->Blocked",
             "column:Blocked->Todo"
         ]
-    );
-
-    // ---- item transitions: adr (nullable board placement) ------------------
-    let adr_draft = column_id_by_name(&mut conn, adr_board, "Draft");
-    let adr_discussion = column_id_by_name(&mut conn, adr_board, "Discussion");
-    let adr_id: Uuid = diesel::insert_into(schema::adrs::table)
-        .values(NewAdr {
-            short_code: "A-0001".into(),
-            title: "Use the board engine".into(),
-            content: "".into(),
-            team_id: None,
-            board_id: Some(adr_board),
-            column_id: Some(adr_draft),
-            decision_maker: None,
-            decision_date: None,
-            created_by: actor_id,
-            updated_by: actor_id,
-        })
-        .returning(schema::adrs::id)
-        .get_result(&mut conn)
-        .expect("inserting adr");
-    boards::transition_adr(&mut conn, adr_id, adr_discussion, actor_id)
-        .expect("Draft -> Discussion");
-    assert_eq!(
-        activity_details(&mut conn, ActivityAction::Transition, adr_id),
-        ["column:Draft->Discussion"]
-    );
-
-    let off_board_adr: Uuid = diesel::insert_into(schema::adrs::table)
-        .values(NewAdr {
-            short_code: "A-0002".into(),
-            title: "Not on a board".into(),
-            content: "".into(),
-            team_id: None,
-            board_id: None,
-            column_id: None,
-            decision_maker: None,
-            decision_date: None,
-            created_by: actor_id,
-            updated_by: actor_id,
-        })
-        .returning(schema::adrs::id)
-        .get_result(&mut conn)
-        .expect("inserting off-board adr");
-    let err = boards::transition_adr(&mut conn, off_board_adr, adr_discussion, actor_id)
-        .expect_err("an ADR without a board cannot transition");
-    assert!(
-        matches!(err, BoardError::ItemNotOnBoard { entity_type: "adr", id } if id == off_board_adr),
-        "expected ItemNotOnBoard, got {err:?}"
     );
 
     // ---- column management on the strategy board ---------------------------

@@ -83,23 +83,22 @@ The server refuses a body with a field that is not in this table ([Errors](../..
 
 ## Adr
 
-An Architecture Decision Record, as returned by `/api/adrs`. Board placement is optional (`board_id`/`column_id` both set or both null).
+An Architecture Decision Record, as returned by `/api/adrs`. It has an owner and a state, and no board (KAIROS-A-0095).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `archived_at` | `string`, nullable | no | When this work was put away, RFC 3339; absent while it is live. Archiving hides work from default listings and nothing more (KAIROS-A-0020) â anything serving an archived row marks it, so an auditor never mistakes it for live work. |
-| `board_id` | `string`, nullable | no | ADR board (UUID), if placed on one. The board gives the column, and no right to write the ADR. |
-| `column_id` | `string`, nullable | no | Current column (UUID), if placed on a board. |
 | `content` | `string` | yes | Markdown content. |
 | `created_at` | `string` | yes | RFC 3339. |
 | `created_by` | `string` | yes | Creator user id (UUID). |
-| `decision_date` | `string`, nullable | no | `YYYY-MM-DD`. |
-| `decision_maker` | `string`, nullable | no |  |
+| `decision_date` | `string`, nullable | no | When they decided, `YYYY-MM-DD`. |
+| `decision_maker` | `string`, nullable | no | Who decided. |
 | `id` | `string` | yes | Entity id (UUID). |
 | `impacts` | array of [`Impact`](#impact) | no | The repositories that the ADR impacts (COLLIERY-T-0269), by slug. An `impacts` link says what the ADR is about. It gives no right. |
 | `notes` | `array`, nullable | no | The notes of the item, in the order of their ids (KAIROS-T-0630). Present on the read of one item (`GET /api/{family}/{short_code}`), empty when the item has none. Absent from lists and from the answers of writes. A note is not part of `content`. |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-A-{NNNN}`). |
-| `team_id` | `string`, nullable | no | The owner team (UUID): the team of the board at the create. Null: the organization owns the ADR (KAIROS-A-0094). A member of the owner team can write the ADR. |
+| `state` | `string` | yes | `draft|decided|superseded` (KAIROS-A-0095). A new ADR is a draft. `POST /api/adrs/{short_code}/decide` marks it as decided. An ADR is superseded while a decided ADR has a `supersedes` edge to it. |
+| `team_id` | `string`, nullable | no | The owner team (UUID). Null: the organization owns the ADR (KAIROS-A-0094). A member of the owner team can write the ADR. |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
 | `updated_by` | `string` | yes | Last editor user id (UUID). |
@@ -107,13 +106,11 @@ An Architecture Decision Record, as returned by `/api/adrs`. Board placement is 
 
 ## AdrCard
 
-An ADR on a board or in a search (KAIROS-T-0602).
+An ADR in a search (KAIROS-T-0602).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `archived_at` | `string`, nullable | no | When this work was put away, RFC 3339; absent while it is live (KAIROS-A-0020). |
-| `board_id` | `string`, nullable | no | ADR board (UUID), if placed on one. |
-| `column_id` | `string`, nullable | no | Current column (UUID), if placed on a board. |
 | `content` | `string`, nullable | no | Markdown content. Only with `fields=full` on the board route. A card has no notes (KAIROS-T-0630): the read of the item gives them. |
 | `created_at` | `string` | yes | RFC 3339. |
 | `created_by` | `string`, nullable | no | Creator user id (UUID). Only with `fields=full` on the board route. |
@@ -125,6 +122,7 @@ An ADR on a board or in a search (KAIROS-T-0602).
 | `notes_count` | `integer`, nullable | no | The number of the notes of the item (KAIROS-T-0649). Present on the board route; absent on a search hit. |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-A-{NNNN}`). |
 | `snippet` | `string`, nullable | no | About 200 characters of the content, near the first match of `q`. Only on a search hit. |
+| `state` | `string` | yes | `draft|decided|superseded` (KAIROS-A-0095). |
 | `team_id` | `string`, nullable | no | The owner team (UUID). Null: the organization (KAIROS-A-0094). |
 | `title` | `string` | yes |  |
 | `updated_at` | `string` | yes | RFC 3339. |
@@ -244,7 +242,7 @@ A board (`/api/boards` list element).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `blockers_gate` | `boolean`, nullable | yes | The board policy `blockers_gate` of a delivery board (KAIROS-T-0565): when true, a task with an open blocker does not move into a claims column or a done column. The refusal is a 422 `BLOCKED`. When false, the move goes on with a `Kairos-Warning`. False by default. `null` on each other level. |
-| `board_level` | `string` | yes | `strategy|initiative|delivery|adr`. |
+| `board_level` | `string` | yes | `strategy|initiative|delivery`. An ADR has no board (KAIROS-A-0095). |
 | `code_prefix` | `string` | yes | The short-code prefix of the board (COLLIERY-T-3099): an item on the board gets a code `{code_prefix}-{type letter}-{number}`. It is set when the board is created and never changes. The default is for the client only: a response of an older server has no prefix. |
 | `created_at` | `string` | yes | RFC 3339. |
 | `id` | `string` | yes | Board id (UUID). |
@@ -253,7 +251,7 @@ A board (`/api/boards` list element).
 | `parent_gate` | `boolean`, nullable | yes | The board policy `parent_gate` of a delivery board (KAIROS-T-0641): when true, a task moves into a claims column (Active) only while its parent initiative is active (in Active or Monitoring, or a bucket). A move under an initiative that is not active is a 422 `PARENT_NOT_ACTIVE`. True by default. `null` on each other level. |
 | `size_warning` | `integer`, nullable | no | The setting `size_warning` of an initiative board (KAIROS-T-0779): past this many tasks, Kairos asks whether an initiative is too big. 15 by default. `null` on each other level. |
 | `slug` | `string` | yes |  |
-| `team_id` | `string`, nullable | no | Owning team (UUID). A delivery board has one (COLLIERY-T-0230). An ADR board can have one: the ADR board of the team (COLLIERY-T-3102). A strategy or initiative board has one too (KAIROS-T-0440): the one in the create, or its own team. The ADR board of the organization has none. |
+| `team_id` | `string`, nullable | no | Owning team (UUID). A delivery board has one (COLLIERY-T-0230). A strategy or initiative board has one too (KAIROS-T-0440): the one in the create, or its own team. |
 | `updated_at` | `string` | yes | RFC 3339. |
 
 ## BoardColumn
@@ -280,7 +278,6 @@ One column's items in the `GET /api/boards/{id}/items` view: every live workflow
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `adrs` | array of [`AdrCard`](#adrcard) | yes |  |
 | `column` | [`BoardColumn`](#boardcolumn) | yes |  |
 | `initiatives` | array of [`InitiativeCard`](#initiativecard) | yes |  |
 | `item_count` | `integer` | yes | The live items in the column, on each page (KAIROS-T-0371): the count that the WIP limit is for. Not changed by the filters or the page. The default is for the client only (an older server). |
@@ -570,15 +567,15 @@ One tool folder and its disk use.
 
 ## CreateAdrRequest
 
-Body of `POST /api/adrs`. `board_id`/`column_id` follow the DDL rule: both set (on-board) or both omitted (off-board; creation is then org-admin-only, KAIROS-A-0006 fallback).
+Body of `POST /api/adrs`. An ADR has one owner (KAIROS-A-0094): a team, or the organization. Send exactly one of `team` and `organization: true`. The code gets the prefix of the owner. A member of the team, or an organization admin, can create it. For the organization, only an admin can. The new ADR is a draft.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `board_id` | `string`, nullable | no | ADR board — SLUG or UUID (KAIROS-T-0150); omit for an off-board ADR. |
-| `column_id` | `string`, nullable | no | Column (UUID); defaults to the board's first column when `board_id` is set. |
 | `decision_date` | `string`, nullable | no | `YYYY-MM-DD`. |
 | `decision_maker` | `string`, nullable | no |  |
+| `organization` | `boolean` | no | `true`: the organization owns the ADR. Send it, or `team`. |
 | `parent` | `string`, nullable | no | The short code of the item that the ADR supports: a strategy, an initiative or a task (KAIROS-T-0591). The server writes the `supports` edge in the transaction of the create: a refused parent leaves no ADR. A retired code finds its item. |
+| `team` | `string`, nullable | no | The owner team (slug or UUID). Send it, or `organization: true`. |
 | `title` | `string` | yes |  |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
@@ -602,11 +599,11 @@ Body of `POST /api/boards`: creates a board seeded with the system default colum
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `board_level` | `string` | yes | `strategy|initiative|delivery|adr`. |
+| `board_level` | `string` | yes | `strategy|initiative|delivery`. An ADR has no board (KAIROS-A-0095). |
 | `code_prefix` | `string` | yes | The short-code prefix of the board (COLLIERY-T-3099). Required. It must match `^[A-Z][A-Z0-9]{1,9}$`, and no live board of the same level can have it: each pair (prefix, type) is unique, and the level gives the types of a board. It never changes. A bad prefix is a 422 `VALIDATION` with `details.field` = `code_prefix`. A prefix that a live board of the same level has is a 409 `CONFLICT` that names that board. |
 | `name` | `string` | yes |  |
 | `slug` | `string` | yes |  |
-| `team_id` | `string`, nullable | no | Owning team (UUID). Required for a delivery board (COLLIERY-T-0230). Optional for an ADR board: the ADR board of the team, with the prefix of the team (COLLIERY-T-3102). Leave it out for a strategy or initiative board. |
+| `team_id` | `string`, nullable | no | Owning team (UUID). Required for a delivery board (COLLIERY-T-0230). Leave it out for a strategy or initiative board. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
@@ -956,6 +953,18 @@ One day of the cumulative flow.
 |---|---|---|---|
 | `counts` | array of `integer` | yes |  |
 | `date` | `string` | yes | `YYYY-MM-DD`. |
+
+## DecideAdrRequest
+
+Body of `POST /api/adrs/{short_code}/decide` (KAIROS-A-0095): mark an ADR as decided. The mark needs who decided and when. A field that the body leaves out keeps the value of the ADR.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `accepted_commit` | `string`, nullable | no | The commit of the main branch at the decision: the metadata `accepted_commit` (KAIROS-A-0070). The check of the ADRs reads it. |
+| `decision_date` | `string`, nullable | no | When they decided, `YYYY-MM-DD`. |
+| `decision_maker` | `string`, nullable | no | Who decided: the name of a person or of a group. |
+
+The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
 ## DefaultBranchSource
 
@@ -1348,11 +1357,11 @@ One document or ADR that impacts a repository (COLLIERY-T-0269), in [`Repository
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `archived_at` | `string`, nullable | no | When the item was archived, RFC 3339. Absent while the item is live. |
-| `column` | `string`, nullable | no | The name of the column of an ADR. Null for a document, and for an ADR that is not on a board. |
 | `document_type` | `string`, nullable | no | The value of the metadata `document_type` (`vision`, `architecture`, ...). Null for an ADR, and for a document that has no document type. |
 | `entity_type` | `string` | yes | `document` or `adr`. |
 | `lifecycle` | `string`, nullable | no | The editorial lifecycle of a document: `draft|review|published|archived`. Null for an ADR. |
 | `short_code` | `string` | yes | The short code of the item. |
+| `state` | `string`, nullable | no | The state of an ADR: `draft|decided|superseded`. Null for a document. |
 | `title` | `string` | yes |  |
 
 ## IndexFile
@@ -2249,10 +2258,9 @@ Body of `POST /api/{entity_type}/{short_code}/notes/{note_id}/promote` (KAIROS-T
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `board` | `string`, nullable | no | For an ADR only, and required there: the ADR board that gets it (slug or UUID). |
 | `kind` | `string` | yes | `adr` or `document`. |
-| `organization` | `boolean` | no | For a document only. `true`: the organization owns the document. |
-| `team` | `string`, nullable | no | For a document only: the owner team (slug or UUID). Send it, or `organization: true`. |
+| `organization` | `boolean` | no | `true`: the organization owns the new item. Send it, or `team`. |
+| `team` | `string`, nullable | no | The owner team of the new item (slug or UUID). Send it, or `organization: true`. |
 | `title` | `string`, nullable | no | The title of the new item. Default: the first line of the note. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
@@ -2637,6 +2645,7 @@ The `filter` capability. Fields are AND with each other; array values are OR wit
 | `metadata_missing` | `array`, nullable | no | Only items with NO value for each of these metadata definitions, by slug (KAIROS-T-0368): "bugs without a priority" is `["priority"]`. An unknown slug is refused. |
 | `owned_by` | `string`, nullable | no | Only the strategies and the initiatives that this person owns (KAIROS-T-0488): a user id, an email, a user name, or `me`. Other entity types are excluded. An unknown person is refused. |
 | `repository` | `string`, nullable | no | Restrict to the items of this repository (slug or UUID of a live repository — KAIROS-T-0115 made every repository reference on the wire the same shape; the old name `repository_id` is refused, COLLIERY-T-0259). The items of a repository are the tasks that link to it, and the documents and the ADRs that impact it (COLLIERY-T-0269). Strategies and initiatives are excluded. With `task_type` or `work_class`, only tasks match. |
+| `state` | `array`, nullable | no | Restrict to the ADRs in these states (OR): `draft|decided|superseded` (KAIROS-A-0095; other entity types are excluded). |
 | `task_type` | `array`, nullable | no | Restrict to tasks of these types (`task|bug|tech_debt|support|spike`; excludes non-task entities). |
 | `team` | `string`, nullable | no | Restrict to the tasks of this team, and the documents and the ADRs that it owns (KAIROS-T-0893), by slug or UUID (KAIROS-T-0368). Strategies and initiatives are excluded. Not with `team_id`. |
 | `team_id` | `string`, nullable | no | The old name of `team` (KAIROS-T-0696): a UUID only. Kairos still accepts it; send `team`. Not with `team`. |
@@ -2828,6 +2837,17 @@ One session, for the audit listing. Never the token or its hash.
 | `last_used_at` | `string`, nullable | no | `null` until the session is first used. |
 | `revoked_at` | `string`, nullable | no | `null` while the session is live. |
 
+## SetAdrDecisionRequest
+
+Body of `PATCH /api/adrs/{short_code}/decision`: set or correct who decided and when. The state does not change. A field that the body leaves out does not change, and `null` clears it. A decided ADR keeps the two fields.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `decision_date` | `string`, nullable | no | When they decided, `YYYY-MM-DD`. |
+| `decision_maker` | `string`, nullable | no | Who decided. |
+
+The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
+
 ## SetAgentTriageRequest
 
 `PUT /api/boards/{id}/agent-triage` body.
@@ -2845,18 +2865,6 @@ Body of `PUT /api/initiatives/{short_code}/complexity`: set the complexity of an
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `complexity` | `string` | yes | `xs|s|m|l|xl`, or `none` to clear. |
-
-The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
-
-## SetDocumentOwnerRequest
-
-Body of `PATCH /api/documents/{short_code}/owner` (KAIROS-T-0893): change the owner of a document. Send exactly one of `team` and `organization: true`: a document always has one owner (KAIROS-A-0094). The server refuses none, or the two: 422 `VALIDATION`, and `details.field` is `team`. The owner that the document has changes nothing: the response is 200, and the server writes nothing.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `organization` | `boolean` | no | `true`: the organization becomes the owner. Send it, or `team`. |
-| `rename` | `boolean` | no | COLLIERY-T-3101 (default `false`): the document also gets the next code of its new owner. Kairos retires the old code and changes the references to it one time. A rename needs a new owner with a different code prefix. |
-| `team` | `string`, nullable | no | The new owner team (slug or UUID). Send it, or `organization: true`. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
@@ -2887,6 +2895,18 @@ Body of `PUT /api/org/read-tokens/{host}` (KAIROS-T-0431, an organization admin)
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `token` | `string` | yes | The token. Kairos encrypts it, and no read gives it back. |
+
+The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
+
+## SetOwnerRequest
+
+Body of `PATCH /api/documents/{short_code}/owner` (KAIROS-T-0893): change the owner of a document. Send exactly one of `team` and `organization: true`: a document always has one owner (KAIROS-A-0094). The server refuses none, or the two: 422 `VALIDATION`, and `details.field` is `team`. The owner that the document has changes nothing: the response is 200, and the server writes nothing.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `organization` | `boolean` | no | `true`: the organization becomes the owner. Send it, or `team`. |
+| `rename` | `boolean` | no | COLLIERY-T-3101 (default `false`): the document also gets the next code of its new owner. Kairos retires the old code and changes the references to it one time. A rename needs a new owner with a different code prefix. |
+| `team` | `string`, nullable | no | The new owner team (slug or UUID). Send it, or `organization: true`. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
@@ -3697,7 +3717,7 @@ The grants of one person on one board (a row of [`UserGrants`]).
 |---|---|---|---|
 | `applicable` | array of `string` | yes | The capabilities that apply at the level of the board. A change can grant only these on the board. |
 | `board_id` | `string` | yes | The board (UUID). |
-| `board_level` | `string` | yes | `strategy|initiative|delivery|adr`. |
+| `board_level` | `string` | yes | `strategy|initiative|delivery`. An ADR has no board (KAIROS-A-0095). |
 | `board_name` | `string` | yes |  |
 | `board_slug` | `string` | yes |  |
 | `capabilities` | array of `string` | yes | The stored grants of the person on the board (sorted). Globs too. |

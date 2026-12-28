@@ -13,6 +13,8 @@
 //! Against real Postgres from the compose stack. Each test owns a scratch
 //! database.
 
+#[path = "common/adr_boards.rs"]
+mod adr_boards;
 #[path = "common/scratch.rs"]
 mod scratch;
 
@@ -137,6 +139,13 @@ fn tenant(base_name: &str) -> (PgConnection, scratch::ScratchGuard) {
          VALUES (gen_random_uuid(), 'dex|robin', 'robin', 'robin@example.test', 'Robin');",
     )
     .expect("a user");
+    // The migrations of this file ran before KAIROS-T-0894.
+    adr_boards::back(&mut conn);
+    conn.batch_execute(
+        "INSERT INTO boards (name, slug, board_level, code_prefix) \
+         VALUES ('Decisions', 'adrs', 'adr', 'ACME')",
+    )
+    .expect("the ADR board of the organization");
     (conn, guard)
 }
 

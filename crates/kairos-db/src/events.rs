@@ -21,7 +21,7 @@
 //! side (`kairos-server/src/ws.rs`) and is stripped before the event
 //! reaches a client socket; the remaining fields are exactly the S-0005
 //! client shape (`column_id` omitted when not applicable, `board_id`
-//! `null` for off-board items — documents and unplaced ADRs).
+//! `null` for off-board items — documents and ADRs).
 //!
 //! # The outbox (KAIROS-T-0632)
 //!
@@ -456,7 +456,10 @@ fn placement_by_id(entity_type: &str) -> Option<&'static str> {
             "SELECT short_code, NULL::uuid AS board_id, NULL::uuid AS column_id \
              FROM documents WHERE id = $1"
         }
-        "adr" => "SELECT short_code, board_id, column_id FROM adrs WHERE id = $1",
+        "adr" => {
+            "SELECT short_code, NULL::uuid AS board_id, NULL::uuid AS column_id \
+             FROM adrs WHERE id = $1"
+        }
         _ => return None,
     })
 }
@@ -556,7 +559,7 @@ pub fn emit_item_events_by_codes(
                FROM tasks WHERE short_code = ANY($1) \
              UNION ALL SELECT 'document', short_code, NULL::uuid, NULL::uuid \
                FROM documents WHERE short_code = ANY($1) \
-             UNION ALL SELECT 'adr', short_code, board_id, column_id \
+             UNION ALL SELECT 'adr', short_code, NULL::uuid, NULL::uuid \
                FROM adrs WHERE short_code = ANY($1) \
          ) p \
          ORDER BY array_position($1, p.short_code)"

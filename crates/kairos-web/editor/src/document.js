@@ -46,6 +46,11 @@ const isEmptyCell = (cell) => (cell.content ?? []).every(isEmptyParagraph);
 const isEmptyRow = (row) => (row.content ?? []).every(isEmptyCell);
 const withoutEmptyEnd = (cells) => cells.slice(0, cells.findLastIndex((cell) => !isEmptyCell(cell)) + 1);
 
+// A typed address is text, and the parser makes a link of it. Kairos shows the
+// two in the same way.
+const isBareAddress = ({ type, attrs }, text) =>
+  type === 'link' && !attrs.title && ['', 'mailto:', 'http://'].some((start) => attrs.href === start + text);
+
 // Markdown cannot say a bold space at the end of a bold word, and nobody can
 // see it. So a space has no marks, and equal neighbours are one text.
 function describeInline(content) {
@@ -60,7 +65,7 @@ function describeInline(content) {
       runs.push([node.type, JSON.stringify(describeNode(node))]);
       continue;
     }
-    const marks = (node.marks ?? []).map(({ type, attrs = {} }) => [type, attrs.href, attrs.title]);
+    const marks = (node.marks ?? []).filter((mark) => !isBareAddress(mark, node.text)).map(({ type, attrs = {} }) => [type, attrs.href, attrs.title]);
     if (marks.some(([type]) => type === 'inlineCode')) {
       add(JSON.stringify(marks), node.text);
       continue;
@@ -70,5 +75,19 @@ function describeInline(content) {
     add(JSON.stringify(marks.sort()), text);
     add('[]', after);
   }
-  return runs;
+  return withoutOuterSpaces(runs);
+}
+
+// Markdown cannot say a space at the start or the end of a line of text. A
+// person who types leaves one there often.
+function withoutOuterSpaces(runs) {
+  const isSpace = (run) => run?.[0] === '[]' && !run[1].trim();
+  let [from, to] = [0, runs.length];
+  while (from < to && isSpace(runs[from])) from++;
+  while (to > from && isSpace(runs[to - 1])) to--;
+  return runs.slice(from, to).map(([marks, text], at, { length }) => {
+    if (marks !== '[]') return [marks, text];
+    const start = at === 0 ? text.trimStart() : text;
+    return [marks, at === length - 1 ? start.trimEnd() : start];
+  });
 }

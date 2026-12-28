@@ -177,8 +177,13 @@ const NAMES: &[Name] = &[
     one("replace", "the text that replaces it"),
     one("q", "the full-text query"),
     one("code_prefix", "the short-code prefix of a board or a team"),
+    one(
+        "accepted_commit",
+        "the commit of the main branch at a decision",
+    ),
     one("decision_date", "the date of a decision"),
     one("decision_maker", "who makes a decision"),
+    one("state", "the state of an ADR"),
     one("target_name", "the name of a new webhook target"),
     one("url", "the URL of a webhook target"),
     one("repo_url", "the URL of a repository for a browser"),
@@ -228,7 +233,6 @@ const NAMES: &[Name] = &[
     one("version", "a version of an item or a page"),
     one("request_key", "the key of a retry"),
     // Flags.
-    one("adr_board", "also make the ADR board"),
     one("agents_decide", "an agent decides triage"),
     one("all", "each unread notification"),
     one("allowed", "the move is allowed"),
@@ -348,6 +352,10 @@ const SHAPES: &[(&str, &str)] = &[
     ),
     (
         "work_class",
+        "A filter of search takes a list (any of the values); a write takes one value.",
+    ),
+    (
+        "state",
         "A filter of search takes a list (any of the values); a write takes one value.",
     ),
     (

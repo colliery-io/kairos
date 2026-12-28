@@ -14,10 +14,6 @@ Once per session per file: the record is
 `~/.claude/kairos-memory/`, with the paths that got the reminder. Records
 older than 30 days are removed.
 
-The ADR board comes from `adr_board` of the wiring (read with
-session_start.wiring: `kairos config show`); without one the text says
-`my_boards`.
-
 The output is `additionalContext` only. No `permissionDecision`: the
 normal permission flow of the tool decides, and "allow" would skip the
 prompt of the person. Each error gives no output and exit 0. No
@@ -30,12 +26,6 @@ import re
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
-
-import session_start  # noqa: E402  (the wiring)
-
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit")
 SESSION_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
 MEMORY_FOLDER = re.compile(r"(^|/)\.claude/projects/[^/]+/memory/")
@@ -45,8 +35,8 @@ REMINDER = (
     "Kairos: this write goes to local memory ({path}). Local memory holds the "
     "preferences and the tooling of the person. A fact about the system under "
     "work belongs in Kairos, where the next session and the next person find "
-    "it: an ADR (`create_item` with `item_type: adr`, {board}, `parent: <the "
-    "task or the initiative>`), the spec document (`edit_item`), or a note on "
+    "it: an ADR (`create_item` with `item_type: adr`, `team: <your "
+    "team>`, `parent: <the task or the initiative>`), the spec document (`edit_item`), or a note on "
     "the initiative (`append_note`). COLLIERY-I-0628. The write goes on."
 )
 
@@ -115,17 +105,9 @@ def is_memory_path(file_path, memory_dir):
     return False
 
 
-def adr_board():
-    return (session_start.wiring() or {}).get("adr_board", "")
-
-
-def build_context(path, board):
+def build_context(path):
     """The reminder for one path (pure; testable)."""
-    if board:
-        where = f"`board: {board}`"
-    else:
-        where = "`board: <the ADR board of your team, from `my_boards`>`"
-    return REMINDER.format(path=path, board=where)
+    return REMINDER.format(path=path)
 
 
 def main():
@@ -152,7 +134,7 @@ def main():
             {
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
-                    "additionalContext": build_context(file_path, adr_board()),
+                    "additionalContext": build_context(file_path),
                 }
             },
             sys.stdout,

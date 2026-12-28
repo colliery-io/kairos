@@ -12,7 +12,7 @@
 /** The maximum of `limit` of the route. */
 export const BOARD_PAGE_LIMIT = 1000;
 
-const FAMILIES = ['strategies', 'initiatives', 'tasks', 'adrs'] as const;
+const FAMILIES = ['strategies', 'initiatives', 'tasks'] as const;
 
 /** One page of the route, for a limit and an offset. */
 export type ReadBoardPage = (limit: number, offset: number) => Promise<any>;

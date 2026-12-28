@@ -110,7 +110,7 @@ the work existed and who did what to it, either way.
 So: anything somebody might plausibly pick back up should be **moved**, not
 archived. See [Find archived work](../find-archived-work/#when-a-restore-is-refused).
 
-## 4. Give the documents to a different owner
+## 4. Give the documents and the ADRs to a different owner
 
 ```text
 422 TEAM_OWNS_DOCS — The team "Mobile" owns 2 live documents or ADRs:
@@ -118,21 +118,19 @@ archived. See [Find archived work](../find-archived-work/#when-a-restore-is-refu
 different owner (PATCH /api/documents/{code}/owner). Then delete the team.
 ```
 
-Do one of these for each document:
+Do one of these for each one:
 
 - **People still use it** → give it to the surviving team. You are an
-  organization admin, so you can do this for each document:
+  organization admin, so you can do this for each one:
 
   ```sh
   kairos documents move MOBILE-D-0001 --to-team platform
+  kairos adrs move MOBILE-A-0002 --to-team platform
   ```
 
 - **It is history** → archive it: `kairos documents archive MOBILE-D-0003
   --confirm`. After the delete of the team, a restore of the document is refused
-  with `RESTORE_BLOCKED`.
-
-An ADR has no change of owner. Archive the ADRs of the team. Each member of the
-organization can still read them.
+  with `RESTORE_BLOCKED`. Each member of the organization can still read it.
 
 ## 5. Delete the team
 

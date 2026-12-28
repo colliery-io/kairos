@@ -236,13 +236,6 @@ async fn the_rendered_sites_against_live_stack() {
     .await;
     let team_id = team["id"].as_str().unwrap().to_string();
     let delivery = team["delivery_board_id"].as_str().unwrap().to_string();
-    let adr_board = post(
-        "/api/boards",
-        json!({"name": "Platform decisions", "slug": "platform-adrs", "board_level": "adr",
-               "team_id": team_id, "code_prefix": "PLAT"}),
-    )
-    .await;
-    let adr_board_id = adr_board["id"].as_str().unwrap().to_string();
     let boards = api(&router, Method::GET, "/api/boards?limit=200", &t, None).await;
     let board_id = |slug: &str| {
         boards["items"]
@@ -256,7 +249,6 @@ async fn the_rendered_sites_against_live_stack() {
             .to_string()
     };
     let initiatives = board_id("initiatives");
-    let org_adrs = board_id("adrs");
     post(
         "/api/repositories",
         json!({"slug": "payments", "forge": "other", "repo_full_name": "payments",
@@ -318,15 +310,24 @@ async fn the_rendered_sites_against_live_stack() {
 
     let old_adr = post(
         "/api/adrs",
-        json!({"board_id": adr_board_id, "title": "Old decision", "content": "Old."}),
+        json!({"team": "platform", "title": "Old decision", "content": "Old."}),
     )
     .await;
     let new_adr = post(
         "/api/adrs",
-        json!({"board_id": adr_board_id, "title": "New decision", "content": "New."}),
+        json!({"team": "platform", "title": "New decision", "content": "New."}),
     )
     .await;
     let (old_code, new_code) = (code(&old_adr), code(&new_adr));
+    // KAIROS-A-0095: only a decided ADR supersedes another.
+    api(
+        &router,
+        Method::POST,
+        &format!("/api/adrs/{new_code}/decide"),
+        &t,
+        Some(json!({"decision_maker": "Robin", "decision_date": "2026-12-01"})),
+    )
+    .await;
     post(
         "/api/relationships",
         json!({"source_short_code": new_code, "target_short_code": old_code,
@@ -354,7 +355,7 @@ async fn the_rendered_sites_against_live_stack() {
     .await;
     let org_adr = post(
         "/api/adrs",
-        json!({"board_id": org_adrs, "title": "Org decision", "content": "Org ADR."}),
+        json!({"organization": true, "title": "Org decision", "content": "Org ADR."}),
     )
     .await;
     let org_adr_code = code(&org_adr);

@@ -34,6 +34,7 @@ use leptos_router::hooks::{use_location, use_params_map};
 
 use super::team_tabs::{TabsSource, TeamTab, TeamTabs};
 use crate::auth::use_auth;
+use crate::pages::item::adr::NewAdr;
 use crate::pages::item::api::error_text;
 use crate::pages::item::markdown;
 use api::team_type_color;
@@ -283,9 +284,12 @@ fn TeamBody(view_model: TeamView, tab: TeamTab, on_changed: Callback<()>) -> imp
             view! {
                 <Panel title="Documentation">
                     // KAIROS-T-0439: the Pages view holds the tree and the archive.
-                    <Anchor href=all_pages>
-                        <Text dimmed=true size="xs">"All pages, the archive and restore"</Text>
-                    </Anchor>
+                    <Group justify="between">
+                        <Anchor href=all_pages>
+                            <Text dimmed=true size="xs">"All pages, the archive and restore"</Text>
+                        </Anchor>
+                        <NewAdr team_slug=team_slug.clone() team_id=team.id.clone()/>
+                    </Group>
                     {move || view! {
                         <tree::TeamTree
                             team_id=team_id_for_tree.clone()

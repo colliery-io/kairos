@@ -481,10 +481,9 @@ async fn edit_rule_and_link_rule_against_live_stack() {
     .expect("payments repo");
     let strategy_board = board_of_level(&mut conn, BoardLevel::Strategy);
     let initiative_board = board_of_level(&mut conn, BoardLevel::Initiative);
-    let adr_board = board_of_level(&mut conn, BoardLevel::Adr);
-    // The team of the ADR board owns its ADRs (KAIROS-A-0094). Nobody is in it
-    // until case 3.
-    let deciders = common::adr_team(&mut conn, "deciders", &[]);
+    // The team that owns the ADRs (KAIROS-A-0094). Nobody is in it until
+    // case 3.
+    let deciders = common::docs_team(&mut conn, "deciders", &[]);
     let columns = svc.list_columns(&platform_board).await.expect("columns");
     let backlog = columns
         .iter()
@@ -537,13 +536,10 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         .await
         .expect("initiative");
     let adr_request = |title: &str| CreateAdrRequest {
-        board_id: Some(adr_board.clone()),
-        column_id: None,
+        team: Some("deciders".into()),
         title: title.into(),
         content: "original content".into(),
-        decision_maker: None,
-        decision_date: None,
-        parent: None,
+        ..Default::default()
     };
     let adr_one = svc
         .create_adr(&adr_request("ADR one"))
@@ -876,7 +872,7 @@ async fn edit_rule_and_link_rule_against_live_stack() {
     checks.mcp_allowed("2 MCP unlink_items: only the TARGET is hers", &reply);
 
     // =======================================================================
-    // Case 3. A member of the team of the board creates an ADR with a parent that
+    // Case 3. A member of the owner team creates an ADR with a parent that
     // he does not manage (criterion g)
     // =======================================================================
     svc.add_team_member(
@@ -886,11 +882,11 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         },
     )
     .await
-    .expect("bob in the team of the ADR board");
+    .expect("bob in the team deciders");
     let reply = bob_mcp
         .call(
             "create_item",
-            json!({"item_type": "adr", "title": "The ADR of bob",
+            json!({"item_type": "adr", "title": "The ADR of bob", "team": "deciders",
                    "parent": initiative.short_code}),
         )
         .await;
@@ -921,7 +917,7 @@ async fn edit_rule_and_link_rule_against_live_stack() {
     // Case 4. A member who can edit an ADR links it, with no admin role
     // (criteria a, b, c)
     // =======================================================================
-    // bob can edit the ADRs (the team of the board). He can edit neither the
+    // bob can edit the ADRs (the owner team). He can edit neither the
     // initiative nor the strategy.
     let supports = checks.allowed(
         "4 REST supports: he can edit the ADR (the target)",
@@ -1119,7 +1115,7 @@ async fn edit_rule_and_link_rule_against_live_stack() {
         .expect("alice creates a document of her team");
     svc.set_document_owner(
         &alice_document.short_code,
-        &kairos_client::types::SetDocumentOwnerRequest {
+        &kairos_client::types::SetOwnerRequest {
             team: Some(teams[2].id.clone()),
             ..Default::default()
         },

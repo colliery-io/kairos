@@ -108,6 +108,9 @@ pub struct SearchFilter {
     /// `planned|support`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_class: Option<Vec<String>>,
+    /// The states of an ADR: `draft|decided|superseded`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_bucket: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -210,6 +213,9 @@ pub struct Hit {
     /// Initiatives only (standing buckets, KAIROS-A-0001).
     #[serde(default)]
     pub is_bucket: Option<bool>,
+    /// ADRs only: `draft|decided|superseded` (KAIROS-A-0095).
+    #[serde(default)]
+    pub state: Option<String>,
     /// RFC 3339.
     pub created_at: String,
     /// When this hit was put away, RFC 3339; **absent while it is live**,
@@ -224,14 +230,14 @@ pub struct Hit {
     /// older server.
     #[serde(default)]
     pub snippet: Option<String>,
-    /// The board (UUID). A document has none, and an ADR can have none.
+    /// The board (UUID). A document and an ADR have none.
     #[serde(default)]
     pub board_id: Option<String>,
-    /// The column (UUID). A document has none.
+    /// The column (UUID). A document and an ADR have none.
     #[serde(default)]
     pub column_id: Option<String>,
-    /// The team (UUID): for a document, its owner, and `None` is the
-    /// organization.
+    /// The team (UUID): for a document or an ADR, its owner, and
+    /// `None` is the organization.
     #[serde(default)]
     pub team_id: Option<String>,
     /// Tasks only: the claim, while the task is in Active.

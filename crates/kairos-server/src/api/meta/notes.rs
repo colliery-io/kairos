@@ -95,7 +95,6 @@ pub(crate) async fn promote_note(
                             source: (item_id, item_type, &source_code),
                             note_id: &note_id,
                             kind: &body.kind,
-                            board: body.board.as_deref(),
                             owner: crate::api::documents::OwnerInput {
                                 team: body.team.as_deref(),
                                 organization: body.organization,

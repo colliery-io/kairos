@@ -10,7 +10,7 @@ use leptos::prelude::*;
 
 use super::api::{self, Family, ItemDetail};
 use crate::auth::use_auth;
-use crate::pages::editor::{MarkdownEditor, Saver, ServerCopy, Uploader, draft_key};
+use crate::pages::editor::{MarkdownEditor, Saver, ServerCopy, TemplateOf, Uploader, draft_key};
 
 /// The editable content panel. It stays mounted while the page shows the
 /// item (KAIROS-T-0618): a save gives the item that the PATCH returns to
@@ -42,6 +42,8 @@ pub fn ContentEditor(
     /// Whether the editor is open (KAIROS-T-0835): the header of the page
     /// has the Edit button.
     editing: RwSignal<bool>,
+    /// The template of the item, for the "/" menu (KAIROS-T-0905).
+    template: TemplateOf,
 ) -> impl IntoView {
     let auth = use_auth();
     // KAIROS-T-0581: the draft is kept outside this subtree, so a reload
@@ -94,12 +96,23 @@ pub fn ContentEditor(
             on_saved=on_version
             saver
             uploader
+            template=Some(template)
             // KAIROS-T-0323: a ticket is read more than it is changed.
             start_in_preview=true
             // KAIROS-T-0836: the content reads as a page until Edit.
             read_first=true
             editing_signal=editing
         />
+    }
+}
+
+/// Where the template of the item is (KAIROS-T-0905): a document names its
+/// own, and each other item has the one of its type.
+pub(crate) fn template_of(family: Family, item: &ItemDetail) -> TemplateOf {
+    TemplateOf {
+        id: item.template_id.clone(),
+        item_type: family.entity_type(),
+        task_type: item.task_type.clone(),
     }
 }
 

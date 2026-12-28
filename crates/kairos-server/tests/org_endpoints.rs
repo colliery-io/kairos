@@ -150,7 +150,7 @@ async fn org_and_admin_endpoints_against_live_stack() {
         .expect("provisioning acme through the API");
     assert_eq!(created.slug, "acme");
     assert_eq!(created.schema, "org_acme");
-    assert_eq!(created.boards_created.len(), 3);
+    assert_eq!(created.boards_created, ["strategy", "initiatives"]);
     assert_eq!(created.initial_admin.external_id, svc_sub);
     assert_eq!(created.initial_admin.role, "admin");
 
@@ -384,7 +384,7 @@ async fn org_and_admin_endpoints_against_live_stack() {
         .list_boards(Pagination::default())
         .await
         .expect("listing boards");
-    assert_eq!(body.total, 3, "{body:?}");
+    assert_eq!(body.total, 2, "{body:?}");
     let strategy_board = body
         .items
         .iter()
@@ -1056,7 +1056,6 @@ async fn org_and_admin_endpoints_against_live_stack() {
     assert_eq!(draft_group.strategies.len(), 2, "{items:?}");
     assert_eq!(draft_group.tasks.len(), 0);
     assert_eq!(draft_group.initiatives.len(), 0);
-    assert_eq!(draft_group.adrs.len(), 0);
     for group in items.columns.iter().filter(|g| g.column.name != "Draft") {
         assert_eq!(group.strategies.len(), 0);
     }

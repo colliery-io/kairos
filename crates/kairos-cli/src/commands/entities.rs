@@ -11,9 +11,9 @@ use clap::Args;
 
 use kairos_client::types::{
     Adr, AppendNoteResponse, CreateAdrRequest, CreateDocumentRequest, CreateInitiativeRequest,
-    CreateStrategyRequest, CreateTaskRequest, DeleteResponse, Document, ImpactListQuery,
-    Initiative, ItemNote, ListEnvelope, ListQuery, Pagination, PromoteNoteRequest,
-    PromoteNoteResponse, RestoreResponse, SetDocumentOwnerRequest, Strategy, Task,
+    CreateStrategyRequest, CreateTaskRequest, DecideAdrRequest, DeleteResponse, Document,
+    ImpactListQuery, Initiative, ItemNote, ListEnvelope, ListQuery, Pagination, PromoteNoteRequest,
+    PromoteNoteResponse, RestoreResponse, SetAdrDecisionRequest, SetOwnerRequest, Strategy, Task,
     UpdateContentRequest,
 };
 use kairos_client::types_meta::{
@@ -242,6 +242,7 @@ impl NoteArgs {
 /// Arguments of `promote-note` (KAIROS-T-0505): turn a note into a draft
 /// ADR or document.
 #[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("owner").required(true).args(["team", "organization"]))]
 pub struct PromoteNoteArgs {
     /// The item's short code (e.g. ACME-T-0001)
     pub short_code: String,
@@ -250,15 +251,11 @@ pub struct PromoteNoteArgs {
     /// What the note becomes: adr or document
     #[arg(long, value_parser = ["adr", "document"])]
     pub kind: String,
-    /// For an ADR, required: the ADR board that gets it (slug or UUID)
-    #[arg(long, value_name = "BOARD", conflicts_with_all = ["team", "organization"])]
-    pub board: Option<String>,
-    /// For a document: the owner team (slug or UUID). Give it, or
+    /// The owner team of the new item (slug or UUID). Give it, or
     /// --organization
-    #[arg(long, value_name = "TEAM", conflicts_with = "organization")]
+    #[arg(long, value_name = "TEAM")]
     pub team: Option<String>,
-    /// For a document: the organization is the owner (an organization admin
-    /// only)
+    /// The organization is the owner (an organization admin only)
     #[arg(long)]
     pub organization: bool,
     /// The title of the new item (default: the first line of the note)
@@ -342,25 +339,71 @@ pub struct HandOffArgs {
     pub common: Common,
 }
 
-/// Arguments of `kairos documents move` (KAIROS-T-0893).
+/// Arguments of `kairos documents move` (KAIROS-T-0893) and of
+/// `kairos adrs move` (KAIROS-T-0894).
 #[derive(Args, Debug)]
 #[command(group = clap::ArgGroup::new("owner").required(true).args(["to_team", "to_organization"]))]
-pub struct DocumentMoveArgs {
-    /// The document's short code (e.g. ACME-D-0001)
+pub struct OwnerMoveArgs {
+    /// The short code of the document or the ADR (e.g. ACME-D-0001)
     pub short_code: String,
-    /// The new owner team (slug or UUID). Its members can write the
-    /// document. You must be a member of the owner team now and of this
-    /// team, or an organization admin
+    /// The new owner team (slug or UUID). Its members can write the item.
+    /// You must be a member of the owner team now and of this team, or an
+    /// organization admin
     #[arg(long = "to-team", value_name = "TEAM")]
     pub to_team: Option<String>,
-    /// Give the document to the organization (an organization admin only)
+    /// Give the item to the organization (an organization admin only)
     #[arg(long = "to-organization")]
     pub to_organization: bool,
-    /// Also give the document the next code of its new owner. The old code
+    /// Also give the item the next code of its new owner. The old code
     /// is retired, and each reference to it in the text of the
     /// items changes to the new code
     #[arg(long)]
     pub rename: bool,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+/// Arguments of `kairos adrs decide` (KAIROS-T-0894).
+#[derive(Args, Debug)]
+pub struct DecideArgs {
+    /// The ADR's short code (e.g. ACME-A-0001)
+    pub short_code: String,
+    /// Who decided: the name of a person or of a group. Needed when the ADR
+    /// has none
+    #[arg(long = "by", value_name = "NAME")]
+    pub by: Option<String>,
+    /// When they decided (YYYY-MM-DD). Needed when the ADR has no date
+    #[arg(long = "on", value_name = "DATE")]
+    pub on: Option<String>,
+    /// The commit of the main branch at the decision, for the metadata
+    /// accepted_commit. `kairos adrs check` compares the citing files with it
+    #[arg(long, value_name = "SHA")]
+    pub commit: Option<String>,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+/// Arguments of `kairos adrs reopen` (KAIROS-T-0894).
+#[derive(Args, Debug)]
+pub struct ReopenAdrArgs {
+    /// The ADR's short code (e.g. ACME-A-0001)
+    pub short_code: String,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+/// Arguments of `kairos adrs decision` (KAIROS-T-0894).
+#[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("field").required(true).multiple(true).args(["by", "on"]))]
+pub struct DecisionArgs {
+    /// The ADR's short code (e.g. ACME-A-0001)
+    pub short_code: String,
+    /// Who decided: the name of a person or of a group
+    #[arg(long = "by", value_name = "NAME")]
+    pub by: Option<String>,
+    /// When they decided (YYYY-MM-DD)
+    #[arg(long = "on", value_name = "DATE")]
+    pub on: Option<String>,
     #[command(flatten)]
     pub common: Common,
 }
@@ -1117,7 +1160,8 @@ impl EntityView for Document {
 
 impl EntityView for Adr {
     const NOUN: &'static str = "ADR";
-    const HEADERS: &'static [&'static str] = &["CODE", "TITLE", "DECIDED", "VER", "UPDATED"];
+    const HEADERS: &'static [&'static str] =
+        &["CODE", "TITLE", "STATE", "DECIDED", "VER", "UPDATED"];
 
     fn short_code(&self) -> &str {
         &self.short_code
@@ -1135,10 +1179,10 @@ impl EntityView for Adr {
         self.notes.as_deref().unwrap_or_default()
     }
     fn column_id(&self) -> Option<&str> {
-        self.column_id.as_deref()
+        None
     }
     fn board_id(&self) -> Option<&str> {
-        self.board_id.as_deref()
+        None
     }
     fn archived_at(&self) -> Option<&str> {
         self.archived_at.as_deref()
@@ -1147,6 +1191,7 @@ impl EntityView for Adr {
         vec![
             self.short_code.clone(),
             self.title.clone(),
+            self.state.clone(),
             or_dash(&self.decision_date),
             self.version.to_string(),
             self.updated_at.clone(),
@@ -1156,8 +1201,7 @@ impl EntityView for Adr {
         vec![
             ("id", self.id.clone()),
             ("owner", owner_cell(&self.team_id)),
-            ("board", or_dash(&self.board_id)),
-            ("column", or_dash(&self.column_id)),
+            ("state", self.state.clone()),
             ("impacts", impacts_cell(&self.impacts)),
             ("decision maker", or_dash(&self.decision_maker)),
             ("decision date", or_dash(&self.decision_date)),
@@ -1504,26 +1548,50 @@ fn renamed_line(before: &str, after: &str) -> Option<String> {
     })
 }
 
-/// Render the change of the owner of a document (KAIROS-T-0893).
-pub fn emit_document_moved(common: &Common, document: &Document) -> Result<(), CliError> {
+/// The output of `documents move` and `adrs move` (KAIROS-T-0893).
+fn emit_owner(
+    common: &Common,
+    noun: &str,
+    item: &impl EntityView,
+    team_id: Option<&str>,
+) -> Result<(), CliError> {
     if common.json {
-        return print_json(document);
+        return print_json(item);
     }
-    println!(
-        "{}",
-        document_moved_line(&document.short_code, document.team_id.as_deref())
-    );
+    println!("{}", owner_moved_line(noun, item.short_code(), team_id));
     Ok(())
 }
 
-/// The line of [`emit_document_moved`]: the owner of the document after the
-/// call, from the answer of the server (KAIROS-T-0607). The CLI does not
-/// read the document first, so it does not say whether the owner changed.
-fn document_moved_line(short_code: &str, team_id: Option<&str>) -> String {
+/// The line of [`emit_owner`]: the owner of the item after the call, from the
+/// answer of the server (KAIROS-T-0607). The CLI does not read the item first,
+/// so it does not say whether the owner changed.
+fn owner_moved_line(noun: &str, short_code: &str, team_id: Option<&str>) -> String {
     match team_id {
-        Some(team_id) => format!("The owner of the document {short_code} is the team {team_id}."),
-        None => format!("The owner of the document {short_code} is the organization."),
+        Some(team_id) => format!("The owner of the {noun} {short_code} is the team {team_id}."),
+        None => format!("The owner of the {noun} {short_code} is the organization."),
     }
+}
+
+/// The output of `adrs decide`, `adrs reopen` and `adrs decision`
+/// (KAIROS-T-0894).
+pub fn emit_adr_state(common: &Common, adr: &Adr) -> Result<(), CliError> {
+    if common.json {
+        return print_json(adr);
+    }
+    println!("{}", adr_state_line(adr));
+    Ok(())
+}
+
+/// The state of an ADR after a call, and who decided it when.
+fn adr_state_line(adr: &Adr) -> String {
+    let code = &adr.short_code;
+    let decision = match (&adr.decision_maker, &adr.decision_date) {
+        (Some(maker), Some(date)) => format!(" {maker} decided it on {date}."),
+        (Some(maker), None) => format!(" Decision maker: {maker}. It has no decision date."),
+        (None, Some(date)) => format!(" Decision date: {date}. It names no decision maker."),
+        (None, None) => String::new(),
+    };
+    format!("The ADR {code} is {}.{decision}", adr.state)
 }
 
 /// `documents lifecycle` output (KAIROS-T-0555).
@@ -1918,24 +1986,28 @@ impl DocumentCreateArgs {
     }
 }
 
-/// Arguments of `kairos adrs create`.
+/// Arguments of `kairos adrs create`. The owner is one of `--team` and
+/// `--organization`.
 #[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("owner").required(true).args(["team", "organization"]))]
 pub struct AdrCreateArgs {
     /// Title
     #[arg(long)]
     pub title: String,
-    /// ADR board (slug or UUID). The team of the board owns the ADR. Omit it
-    /// for an ADR of the organization with no board (org-admin only)
-    #[arg(long, value_name = "BOARD")]
-    pub board: Option<String>,
-    /// Column to place it in: a name (with --board) or an id (UUID).
-    /// Default: the first column of the board
-    #[arg(long, value_name = "COLUMN")]
-    pub column: Option<String>,
-    /// Decision maker
+    /// The owner team of the ADR (slug or UUID). Its members can write the
+    /// ADR, and you must be one of them or an organization admin. The code
+    /// of the ADR gets the prefix of the team
+    #[arg(long, value_name = "TEAM")]
+    pub team: Option<String>,
+    /// The organization is the owner, in place of a team (an organization
+    /// admin only)
+    #[arg(long)]
+    pub organization: bool,
+    /// Who decides. The new ADR is a draft: `kairos adrs decide` marks it as
+    /// decided
     #[arg(long)]
     pub decision_maker: Option<String>,
-    /// Decision date (YYYY-MM-DD)
+    /// The date of the decision (YYYY-MM-DD)
     #[arg(long, value_name = "DATE")]
     pub decision_date: Option<String>,
     /// The item that the ADR supports (short code of a strategy, an
@@ -1948,10 +2020,10 @@ pub struct AdrCreateArgs {
 }
 
 impl AdrCreateArgs {
-    async fn request(&self, client: &KairosClient) -> Result<CreateAdrRequest, CliError> {
+    async fn request(&self, _client: &KairosClient) -> Result<CreateAdrRequest, CliError> {
         Ok(CreateAdrRequest {
-            board_id: self.board.clone(),
-            column_id: create_column(client, self.board.as_deref(), self.column.as_deref()).await?,
+            team: self.team.clone(),
+            organization: self.organization,
             title: self.title.clone(),
             content: String::new(),
             decision_maker: self.decision_maker.clone(),
@@ -1992,6 +2064,7 @@ macro_rules! entity_family_cli {
         $(, lane($lane_variant:ident = $lane_fn:ident))?
         $(, parent($parent_variant:ident))?
         $(, lifecycle($lifecycle_variant:ident = $lifecycle_fn:ident))?
+        $(, decisions($decide_variant:ident = $decide_fn:ident, $back_variant:ident = $back_fn:ident, $decision_variant:ident = $decision_fn:ident))?
         $(, complexity($complexity_variant:ident = $complexity_fn:ident))?
     ) => {
         #[doc = concat!("Operations on ", $noun, "s.")]
@@ -2043,7 +2116,7 @@ macro_rules! entity_family_cli {
             )?
             $(
             #[command(about = concat!("Move a ", $noun, " to another owner: a team, or the organization"))]
-            $owner_variant(DocumentMoveArgs),
+            $owner_variant(OwnerMoveArgs),
             )?
             $(
             #[command(about = concat!("Take the claim of a ", $noun,
@@ -2087,6 +2160,16 @@ macro_rules! entity_family_cli {
                                       ": draft, review, published or archived ",
                                       "(the edit rule applies)"))]
             $lifecycle_variant(LifecycleArgs),
+            )?
+            $(
+            #[command(about = concat!("Mark an ", $noun, " as decided, with who decided and when"))]
+            $decide_variant(DecideArgs),
+            #[command(about = concat!("Take the mark back: a decided ", $noun,
+                                      " is a draft again"))]
+            $back_variant(ReopenAdrArgs),
+            #[command(about = concat!("Set or correct who decided an ", $noun,
+                                      " and when; the state does not change"))]
+            $decision_variant(DecisionArgs),
             )?
             $(
             #[command(about = concat!("Set the complexity of an ", $noun,
@@ -2202,7 +2285,6 @@ macro_rules! entity_family_cli {
                         let client = client(&args.common)?;
                         let request = PromoteNoteRequest {
                             kind: args.kind.clone(),
-                            board: args.board.clone(),
                             team: args.team.clone(),
                             organization: args.organization,
                             title: args.title.clone(),
@@ -2245,14 +2327,14 @@ macro_rules! entity_family_cli {
                         let item = client
                             .$owner_fn(
                                 &args.short_code,
-                                &SetDocumentOwnerRequest {
+                                &SetOwnerRequest {
                                     team: args.to_team.clone(),
                                     organization: args.to_organization,
                                     rename: args.rename,
                                 },
                             )
                             .await?;
-                        emit_document_moved(&args.common, &item)?;
+                        emit_owner(&args.common, $noun, &item, item.team_id.as_deref())?;
                         if !args.common.json {
                             if let Some(line) = renamed_line(&args.short_code, &item.short_code) {
                                 println!("{line}");
@@ -2317,6 +2399,32 @@ macro_rules! entity_family_cli {
                         let client = client(&args.common)?;
                         let document = client.$lifecycle_fn(&args.short_code, &args.to).await?;
                         emit_lifecycle(&args.common, &document)
+                    }
+                    )?
+                    $(
+                    Self::$decide_variant(args) => {
+                        let client = client(&args.common)?;
+                        let request = DecideAdrRequest {
+                            decision_maker: args.by.clone(),
+                            decision_date: args.on.clone(),
+                            accepted_commit: args.commit.clone(),
+                        };
+                        let adr = client.$decide_fn(&args.short_code, &request).await?;
+                        emit_adr_state(&args.common, &adr)
+                    }
+                    Self::$back_variant(args) => {
+                        let client = client(&args.common)?;
+                        let adr = client.$back_fn(&args.short_code).await?;
+                        emit_adr_state(&args.common, &adr)
+                    }
+                    Self::$decision_variant(args) => {
+                        let client = client(&args.common)?;
+                        let request = SetAdrDecisionRequest {
+                            decision_maker: args.by.clone().map(Some),
+                            decision_date: args.on.clone().map(Some),
+                        };
+                        let adr = client.$decision_fn(&args.short_code, &request).await?;
+                        emit_adr_state(&args.common, &adr)
                     }
                     )?
                     $(
@@ -2438,7 +2546,12 @@ entity_family_cli!(
     delete = delete_adr,
     restore = restore_adr,
     kind = EntityKind::Adr,
-    transition(Transition) = transition_adr
+    owner_move(Move) = set_adr_owner,
+    decisions(
+        Decide = decide_adr,
+        Reopen = reopen_adr,
+        Decision = set_adr_decision
+    )
 );
 
 #[cfg(test)]
@@ -2575,11 +2688,11 @@ mod tests {
     #[test]
     fn the_move_of_a_document_and_the_lane_name_the_result() {
         assert_eq!(
-            document_moved_line("ACME-D-0001", Some("t-2")),
+            owner_moved_line("document", "ACME-D-0001", Some("t-2")),
             "The owner of the document ACME-D-0001 is the team t-2."
         );
         assert_eq!(
-            document_moved_line("ACME-D-0001", None),
+            owner_moved_line("document", "ACME-D-0001", None),
             "The owner of the document ACME-D-0001 is the organization."
         );
         assert_eq!(
@@ -3059,19 +3172,39 @@ mod tests {
             "create",
             "--title",
             "T",
-            "--board",
-            "adrs",
+            "--team",
+            "web",
             "--parent",
             "ACME-I-0002",
         ])
         .expect("parses");
         match parsed.command {
-            AdrsCommand::Create(args) => assert_eq!(args.parent.as_deref(), Some("ACME-I-0002")),
+            AdrsCommand::Create(args) => {
+                assert_eq!(args.parent.as_deref(), Some("ACME-I-0002"));
+                assert_eq!(args.team.as_deref(), Some("web"));
+            }
             other => panic!("not create: {other:?}"),
         }
+        // KAIROS-A-0094: exactly one owner, and a decision names a field.
+        for bad in [
+            &["adrs", "create", "--title", "T"][..],
+            &[
+                "adrs",
+                "create",
+                "--title",
+                "T",
+                "--team",
+                "web",
+                "--organization",
+            ],
+            &["adrs", "create", "--title", "T", "--board", "adrs"],
+            &["adrs", "decision", "ACME-A-0001"],
+        ] {
+            assert!(Cli::try_parse_from(bad).is_err(), "{bad:?}");
+        }
         let body = CreateAdrRequest {
-            board_id: None,
-            column_id: None,
+            team: None,
+            organization: true,
             title: "T".into(),
             content: String::new(),
             decision_maker: None,

@@ -5,7 +5,6 @@
 //!   edit and for an archive; a board grant gives nothing,
 //! - the scope of an agent key: `write_docs`, and a list of boards means the
 //!   delivery boards of the owner teams,
-//! - the owner of an ADR is the team of the board that it is created on,
 //! - the change of the owner, its record and the code prefix,
 //! - what reads the owner: the tree of the team, `related_work`, the restore
 //!   and the delete of a team.
@@ -42,7 +41,6 @@ struct Fixture {
     web: Uuid,
     data: Uuid,
     web_board: Uuid,
-    web_adrs: Uuid,
     _guard: scratch::ScratchGuard,
 }
 
@@ -132,7 +130,6 @@ fn fixture(base_name: &str) -> Fixture {
     let data = team(&mut conn, "data", Some(sam));
     let web_board = board(&mut conn, BoardLevel::Delivery, "web", "WEB", web, robin);
     board(&mut conn, BoardLevel::Delivery, "data", "DATA", data, robin);
-    let web_adrs = board(&mut conn, BoardLevel::Adr, "web-adrs", "WEB", web, robin);
     Fixture {
         conn,
         robin,
@@ -141,7 +138,6 @@ fn fixture(base_name: &str) -> Fixture {
         web,
         data,
         web_board,
-        web_adrs,
         _guard: guard,
     }
 }
@@ -182,12 +178,11 @@ impl Fixture {
         (made.id, made.short_code)
     }
 
-    fn adr(&mut self, board: Option<Uuid>, actor: Uuid) -> kairos_db::models::items::Adr {
+    fn adr(&mut self, team: Option<Uuid>, actor: Uuid) -> kairos_db::models::items::Adr {
         items::create_adr(
             &mut self.conn,
             CreateAdr {
-                board_id: board,
-                column_id: None,
+                team_id: team,
                 title: "Decision",
                 content: "text",
                 decision_maker: None,
@@ -208,19 +203,17 @@ impl Fixture {
 #[test]
 fn a_member_the_creator_and_an_admin_write_and_a_board_grant_does_not() {
     let mut f = fixture("kairos_doc_owner_rights_t0893");
-    let (robin, sam, jamie, web, web_board, web_adrs) =
-        (f.robin, f.sam, f.jamie, f.web, f.web_board, f.web_adrs);
+    let (robin, sam, jamie, web, web_board) = (f.robin, f.sam, f.jamie, f.web, f.web_board);
     let (of_web, _) = f.document(Some(web), jamie);
     let (of_org, _) = f.document(None, jamie);
-    let adr = f.adr(Some(web_adrs), jamie);
-    assert_eq!(adr.team_id, Some(web), "the team of the board owns the ADR");
+    let adr = f.adr(Some(web), jamie);
+    assert_eq!(adr.team_id, Some(web));
+    assert_eq!(adr.short_code, "WEB-A-0001", "the prefix of the owner team");
     let org_adr = f.adr(None, jamie);
     assert_eq!(org_adr.team_id, None);
 
-    // Sam holds each capability on the two boards of the team web.
-    for board in [web_board, web_adrs] {
-        abac::grant_capability(&mut f.conn, board, sam, "*", robin).expect("a grant");
-    }
+    // Sam holds each capability on the board of the team web.
+    abac::grant_capability(&mut f.conn, web_board, sam, "*", robin).expect("a grant");
     for edit_use in [EditUse::Edit, EditUse::Archive] {
         for item in [(ItemType::Document, of_web), (ItemType::Adr, adr.id)] {
             assert!(f.edits(robin, item, edit_use), "a member: {item:?}");
@@ -261,11 +254,11 @@ fn a_member_the_creator_and_an_admin_write_and_a_board_grant_does_not() {
 fn an_agent_key_with_boards_writes_the_docs_of_their_teams_only() {
     let mut f = fixture("kairos_doc_owner_scope_t0893");
     let (robin, web, data) = (f.robin, f.web, f.data);
-    let (web_board, web_adrs) = (f.web_board, f.web_adrs);
+    let web_board = f.web_board;
     let (of_web, _) = f.document(Some(web), robin);
     let (of_data, _) = f.document(Some(data), robin);
     let (of_org, _) = f.document(None, robin);
-    let adr = f.adr(Some(web_adrs), robin);
+    let adr = f.adr(Some(web), robin);
     let scope = |capability: &str, boards: Option<Vec<Uuid>>| {
         Some((
             robin,
@@ -291,11 +284,10 @@ fn an_agent_key_with_boards_writes_the_docs_of_their_teams_only() {
         !writes(web_only(), document(of_org)),
         "no board stands for it"
     );
-    // An ADR has its own board until KAIROS-T-0894, as before.
-    assert!(!writes(web_only(), (ItemType::Adr, adr.id)));
-    let adrs_only = || scope(WRITE_DOCS, Some(vec![web_adrs]));
-    assert!(writes(adrs_only(), (ItemType::Adr, adr.id)));
-    assert!(!writes(adrs_only(), document(of_web)));
+    // An ADR has no board (KAIROS-A-0095): the rule of a document.
+    assert!(writes(web_only(), (ItemType::Adr, adr.id)));
+    let elsewhere = || scope(WRITE_DOCS, Some(vec![Uuid::new_v4()]));
+    assert!(!writes(elsewhere(), (ItemType::Adr, adr.id)));
 }
 
 /// The owner team is the prior of `related_work` for each pair of documents
@@ -304,22 +296,14 @@ fn an_agent_key_with_boards_writes_the_docs_of_their_teams_only() {
 fn the_same_owner_team_relates_documents_and_adrs() {
     let mut f = fixture("kairos_doc_owner_related_t0893");
     let (robin, web, data) = (f.robin, f.web, f.data);
-    let more_adrs = board(
-        &mut f.conn,
-        BoardLevel::Adr,
-        "data-adrs",
-        "DATA",
-        data,
-        robin,
-    );
     let (web_doc, _) = f.document(Some(web), robin);
     let (web_doc_two, _) = f.document(Some(web), robin);
     let (data_doc, _) = f.document(Some(data), robin);
     let (org_doc, _) = f.document(None, robin);
     let (org_doc_two, _) = f.document(None, robin);
-    let web_adr = f.adr(Some(f.web_adrs), robin).id;
-    let web_adr_two = f.adr(Some(f.web_adrs), robin).id;
-    let data_adr = f.adr(Some(more_adrs), robin).id;
+    let web_adr = f.adr(Some(web), robin).id;
+    let web_adr_two = f.adr(Some(web), robin).id;
+    let data_adr = f.adr(Some(data), robin).id;
     let org_adr = f.adr(None, robin).id;
     let task = items::create_task(
         &mut f.conn,
@@ -360,7 +344,7 @@ fn the_same_owner_team_relates_documents_and_adrs() {
 #[test]
 fn a_create_of_an_adr_waits_for_the_delete_of_its_team() {
     let mut f = fixture("kairos_doc_owner_adr_race_t0893");
-    let (robin, web, web_adrs) = (f.robin, f.web, f.web_adrs);
+    let (robin, web) = (f.robin, f.web);
     let mut other = f.second_connection();
     sql_query("BEGIN").execute(&mut f.conn).expect("begin");
     sql_query("UPDATE teams SET deleted_at = now() WHERE id = $1")
@@ -371,8 +355,7 @@ fn a_create_of_an_adr_waits_for_the_delete_of_its_team() {
         items::create_adr(
             &mut other,
             CreateAdr {
-                board_id: Some(web_adrs),
-                column_id: None,
+                team_id: Some(web),
                 title: "Late",
                 content: "text",
                 decision_maker: None,
@@ -458,10 +441,10 @@ fn a_change_of_owner_keeps_the_code_and_each_reader_follows() {
 #[test]
 fn a_deleted_team_owns_nothing_new_and_blocks_a_restore() {
     let mut f = fixture("kairos_doc_owner_deleted_t0893");
-    let (robin, web, web_adrs) = (f.robin, f.web, f.web_adrs);
+    let (robin, web) = (f.robin, f.web);
     let (live, code) = f.document(Some(web), robin);
     let (archived, _) = f.document(Some(web), robin);
-    let adr = f.adr(Some(web_adrs), robin);
+    let adr = f.adr(Some(web), robin);
     kairos_db::soft_delete_item(&mut f.conn, ItemType::Document, archived, robin).expect("archive");
     let owned = items::live_docs_of_team(&mut f.conn, web).expect("the docs of the team");
     assert_eq!(owned, [adr.short_code.clone(), code]);

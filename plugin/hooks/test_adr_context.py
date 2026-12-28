@@ -45,7 +45,7 @@ exit 1
 """
 
 
-def state(code, title, status="Decided", **extra):
+def state(code, title, status="decided", **extra):
     value = {
         "code": code,
         "found": True,
@@ -166,7 +166,7 @@ class GivesTheAdrs(AdrContextCase):
         text = self.context(self.run_hook(self.payload()))
         self.assertIsNotNone(text)
         self.assertIn("ADRs that src/refund.rs cites", text)
-        self.assertIn("- ACME-A-0001 [Decided]: Postgres is the store", text)
+        self.assertIn("- ACME-A-0001 [decided]: Postgres is the store", text)
         self.assertIn("- ACME-A-0002 [Superseded]: Refunds are async", text)
         self.assertIn("Superseded by ACME-A-0007 (Refunds are sync).", text)
         self.assertIn("Amended by ACME-A-0008 (Refund limits).", text)
@@ -179,7 +179,7 @@ class GivesTheAdrs(AdrContextCase):
         self.assertTrue(calls[0].endswith("src/refund.rs --board-prefixes --json"), calls)
 
     def test_a_code_of_another_deployment_is_not_known_and_not_refused(self):
-        # KAIROS-T-0711: the CLI reads only the prefixes of the ADR boards of
+        # KAIROS-T-0711: the CLI reads only the prefixes of the boards of
         # the bound deployment; another prefix comes back as unknown-prefix.
         self.write("b.md", "OTHER-A-0001\n")
         self.set_report(
@@ -226,7 +226,7 @@ class GivesTheAdrs(AdrContextCase):
             }
         )
         text = self.context(self.run_hook(self.payload(file_path="a.md")))
-        self.assertIn("- OLD-A-0001 (now ACME-A-0009) [Decided]: Old ARCHIVED.", text)
+        self.assertIn("- OLD-A-0001 (now ACME-A-0009) [decided]: Old ARCHIVED.", text)
 
     def test_the_revisit_condition_is_shown(self):
         self.write("r.md", "ACME-A-0001\n")

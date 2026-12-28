@@ -25,7 +25,7 @@ use kairos_core::short_code::ItemType;
 use kairos_db::models::boards::{Board, BoardColumn, BoardTransition};
 use kairos_db::models::enums::{ActivityAction, BoardLevel};
 use kairos_db::models::graph::NewActivityLogEntry;
-use kairos_db::models::items::{Adr, Initiative, Strategy, Task};
+use kairos_db::models::items::{Initiative, Strategy, Task};
 use kairos_db::{abac, boards};
 use serde_json::json;
 use uuid::Uuid;
@@ -437,6 +437,15 @@ pub(crate) fn archive_completed_tasks(
     })
 }
 
+/// The level of a request, or 422 `VALIDATION`. `adr` gets its own text: an ADR
+/// has no board (KAIROS-A-0095).
+pub(crate) fn parse_level(value: &str) -> Result<BoardLevel, ApiError> {
+    if value.trim() == BoardLevel::Adr.as_str() {
+        return Err(map_config_error(kairos_db::boards::BoardError::NoAdrBoards));
+    }
+    parse_enum(value, "board_level", BoardLevel::OPEN)
+}
+
 /// Create a board seeded with the system default columns/transitions for
 /// its level (KAIROS-A-0002). An organization admin, or `manage_structure`
 /// on the organization (KAIROS-T-0337). A grant on one board does not count:
@@ -453,15 +462,8 @@ pub(crate) fn archive_completed_tasks(
 /// Kairos makes an empty team `<level>-<slug>` with its charter. An admin
 /// adds people to it. Board members and grants still work.
 ///
-/// An ADR board can have a team (COLLIERY-T-3102). That board holds the
-/// delivery ADRs of the team. Its `code_prefix` must be the
-/// prefix of the delivery board of the team. If not, the request is a 422
-/// `VALIDATION` with `details.field` = `code_prefix` and
-/// `details.expected`. An ADR board with no `team_id` is a board of the
-/// organization.
-///
-/// A team has one ADR board. A request for a second one is a 422
-/// `TEAM_HAS_ADR_BOARD`, and the refusal names the board that the team has.
+/// No board has the level `adr` (KAIROS-A-0095): an ADR has an owner and no
+/// board. Such a request is a 422 `VALIDATION`.
 ///
 /// A team has one delivery board (COLLIERY-T-0240). A request for a
 /// delivery board for a team that has a live delivery board is a 422
@@ -499,7 +501,7 @@ pub(crate) fn archive_completed_tasks(
         (status = 201, description = "Created, with the seeded configuration", body = dto::BoardDetail),
         (status = 403, description = "Not an org admin, and no manage_structure on the organization", body = kairos_client::types::ErrorEnvelope),
         (status = 409, description = "A live board has the slug, or a live board of the same level has the prefix; details.board names it; or REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request", body = kairos_client::types::ErrorEnvelope),
-        (status = 422, description = "Bad level/team reference, a slug that does not have the form of a board slug, a code_prefix that is absent or does not match the rule, a delivery board with no team, a strategy or initiative board with a team, the prefix of a team ADR board that is not the prefix of the team, TEAM_HAS_DELIVERY_BOARD, or TEAM_HAS_ADR_BOARD", body = kairos_client::types::ErrorEnvelope),
+        (status = 422, description = "Bad level/team reference, a slug that does not have the form of a board slug, a code_prefix that is absent or does not match the rule, a delivery board with no team, a strategy or initiative board with a team, the level adr (an ADR has no board), or TEAM_HAS_DELIVERY_BOARD", body = kairos_client::types::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn create_board(
@@ -533,7 +535,7 @@ pub(crate) fn create(
     user: Uuid,
     body: dto::CreateBoardRequest,
 ) -> Result<dto::BoardDetail, ApiError> {
-    let level = parse_enum::<BoardLevel>(&body.board_level, "board_level", BoardLevel::ALL)?;
+    let level = parse_level(&body.board_level)?;
     let team_id = body
         .team_id
         .as_deref()
@@ -1143,10 +1145,10 @@ pub(crate) async fn board_items(
         .run(&tenant.slug, move |conn| {
             use kairos_client::types_cards::{self as cards, CardFields};
             use kairos_db::board_items::{
-                AdrCardRow, BoardItemFilter, CardKind, InitiativeCardRow, StrategyCardRow,
-                TaskCardRow, board_item_page_of_code,
+                BoardItemFilter, CardKind, InitiativeCardRow, StrategyCardRow, TaskCardRow,
+                board_item_page_of_code,
             };
-            use kairos_db::schema::{adrs, initiatives, strategies, tasks};
+            use kairos_db::schema::{initiatives, strategies, tasks};
 
             let board = load_board_by_ref(conn, &id)?;
             let board_id = board.id;
@@ -1217,7 +1219,6 @@ pub(crate) async fn board_items(
                         strategies: vec![],
                         initiatives: vec![],
                         tasks: vec![],
-                        adrs: vec![],
                     },
                 )
                 .collect();
@@ -1257,8 +1258,6 @@ pub(crate) async fn board_items(
             );
             let mut task_rows: HashMap<Uuid, cards::TaskCard> =
                 cards_by_id!(conn, full, tasks, Task, TaskCardRow, ids_of(CardKind::Task));
-            let mut adr_rows: HashMap<Uuid, cards::AdrCard> =
-                cards_by_id!(conn, full, adrs, Adr, AdrCardRow, ids_of(CardKind::Adr));
 
             // Parent short codes for the children-progress map
             // (KAIROS-T-0080): collected while bucketing so the rollup
@@ -1292,15 +1291,6 @@ pub(crate) async fn board_items(
                             groups[i].tasks.push(card);
                         }
                     }
-                    CardKind::Adr => {
-                        if let Some(card) = adr_rows.remove(id)
-                            && let Some(column_id) = card.column_id.as_deref()
-                            && let Some(&i) = index_of.get(column_id)
-                        {
-                            item_codes.push((*id, card.short_code.clone()));
-                            groups[i].adrs.push(card);
-                        }
-                    }
                 }
             }
             // KAIROS-T-0649: the time in the column and the notes count of
@@ -1322,9 +1312,6 @@ pub(crate) async fn board_items(
                         (card.entered_column_at, card.notes_count) = marks(&card.id);
                     }
                     for card in &mut group.tasks {
-                        (card.entered_column_at, card.notes_count) = marks(&card.id);
-                    }
-                    for card in &mut group.adrs {
                         (card.entered_column_at, card.notes_count) = marks(&card.id);
                     }
                 }
@@ -1406,22 +1393,6 @@ pub(crate) async fn board_items(
                     }
                 }
             }
-            // COLLIERY-T-0269: the `impacts` links of each ADR, ONE query
-            // for the whole page.
-            {
-                let mut all: Vec<cards::AdrCard> = groups
-                    .iter_mut()
-                    .flat_map(|g| std::mem::take(&mut g.adrs))
-                    .collect();
-                super::super::convert::attach_impacts(conn, &mut all)?;
-                for adr in all {
-                    let column = adr.column_id.clone().unwrap_or_default();
-                    if let Some(&i) = index_of.get(&column) {
-                        groups[i].adrs.push(adr);
-                    }
-                }
-            }
-
             let item_ids: Vec<Uuid> = item_codes.iter().map(|(id, _)| *id).collect();
             // KAIROS-T-0627: the rollup of the items of the page only.
             let progress = kairos_db::graph::page_children_progress(conn, board_id, &item_ids)

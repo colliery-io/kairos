@@ -72,8 +72,8 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
   // 2. /boards: level bands, delivery grouped by owning team ---------------
   await test.step('boards page shows level bands with team grouping', async () => {
     const bands = page.locator('.kairos-board-band');
-    // strategy, initiative, delivery, adr — all four seeded levels present.
-    await expect(bands).toHaveCount(4);
+    // strategy, initiative, delivery — all three seeded levels present.
+    await expect(bands).toHaveCount(3);
     // The delivery band carries team headings linking into the team pages.
     const delivery = bands.filter({
       has: page.locator('.kairos-board-tile', { hasText: 'Platform Delivery' }),
@@ -86,8 +86,8 @@ test('team lens: bob → my teams → roster/board/stream → directory → acti
     await expect(
       delivery.locator('.kairos-board-tile', { hasText: 'Web Delivery' }).getByRole('link'),
     ).toHaveAttribute('href', '/boards/web-delivery');
-    // All five seeded boards are still reachable as tiles.
-    await expect(page.locator('.kairos-board-tile')).toHaveCount(5);
+    // All four seeded boards are still reachable as tiles.
+    await expect(page.locator('.kairos-board-tile')).toHaveCount(4);
   });
 
   // 3. "My teams" shows bob's team and navigates to it ---------------------

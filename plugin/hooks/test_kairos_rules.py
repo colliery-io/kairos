@@ -37,7 +37,6 @@ WIRING = {
     "tenant": "acme",
     "repository": "payments-api",
     "team_board": "platform-delivery",
-    "adr_board": "platform-adrs",
 }
 
 

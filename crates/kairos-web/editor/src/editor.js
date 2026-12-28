@@ -11,6 +11,7 @@ import { setMarkdown } from '@milkdown/kit/utils';
 import './editor.css';
 import { docOf, readsAs, writeMarkdown, writeUnedited } from './document.js';
 import { fragileBlocks } from './restore/fragile.js';
+import { addInserts } from './insert/index.js';
 import { restore } from './restore/index.js';
 
 /**
@@ -18,10 +19,11 @@ import { restore } from './restore/index.js';
  * editor of Milkdown too, for the tests.
  */
 export async function createEditor(element, options) {
-  const { markdown, onChange, readonly = false, label, tabIndent = false } = options;
+  const { markdown, onChange, readonly = false, label, tabIndent = false, services = {} } = options;
   let stored = markdown;
   let fragile = null; // of `stored`, when the first edit needs it
   let last = null;
+  let snippets = []; // Markdown that went in as it is, since `stored`
 
   const builder = new CrepeBuilder({
     root: element,
@@ -37,6 +39,7 @@ export async function createEditor(element, options) {
     // and the next key then replaces its text (KAIROS-T-0904).
     ctx.update(tableBlockConfig.key, (config) => ({ ...config, selectCellOnClick: false }));
   });
+  addInserts(builder.editor, services, (text) => { snippets = [...snippets, text]; });
   if (readonly) builder.setReadonly(true);
   // Not `markdownUpdated`: it writes the Markdown first, and a fault there
   // would stop it with no word to the page.
@@ -47,7 +50,7 @@ export async function createEditor(element, options) {
     const doc = editor.action(docOf);
     // A save, the draft and `onChange` ask for the same document.
     if (last?.doc === doc) return last.result;
-    last = { doc, result: resultOf(editor, stored, findFragile) };
+    last = { doc, result: resultOf(editor, stored, snippets, findFragile) };
     return last.result;
   }
 
@@ -76,6 +79,7 @@ export async function createEditor(element, options) {
     if (!applied) throw new Error('The editor cannot show this text.');
     stored = text;
     fragile = null;
+    snippets = [];
     last = null;
   }
 
@@ -88,11 +92,11 @@ export async function createEditor(element, options) {
   return { handle, editor };
 }
 
-function resultOf(editor, stored, findFragile) {
+function resultOf(editor, stored, snippets, findFragile) {
   const written = editor.action(writeMarkdown(stored));
   let result;
   try {
-    result = restore(stored, written);
+    result = restore(stored, written, snippets);
     if (result.text !== stored) result = checkFragile(result, findFragile());
   } catch (error) {
     // A fault in `restore` must not stop a person from saving.

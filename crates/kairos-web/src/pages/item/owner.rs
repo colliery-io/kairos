@@ -12,9 +12,8 @@
 //!
 //! - the change of the owner is a MOVE. The person needs the right to write
 //!   the documents of the owner now and of the new owner, and the creator
-//!   of the document gets no right to it. As in the move of a task, a switch
-//!   can give the document a code of the new owner (COLLIERY-T-3101,
-//!   COLLIERY-T-3104). An ADR has no change of owner;
+//!   gets no right to it. As in the move of a task, a switch can give the
+//!   item a code of the new owner (COLLIERY-T-3101, COLLIERY-T-3104);
 //! - an impacts link is an EDIT. The edit rule applies ([`may_edit`]).
 //!
 //! The server remains the authority. A refusal shows in the panel.
@@ -43,11 +42,16 @@ const NO_CHOICE: &str = "";
 pub(crate) type OwnerRead = LocalResource<Result<Option<api::OwnerTeam>, ApiError>>;
 
 /// The text after a change of the owner. Pure, host-tested.
-fn moved_text(value: &str, new_code: Option<(&str, &str)>) -> String {
-    let owner = if value == ORGANIZATION {
-        "The organization owns the document.".to_string()
+fn moved_text(family: Family, value: &str, new_code: Option<(&str, &str)>) -> String {
+    let what = if family == Family::Adr {
+        "ADR"
     } else {
-        format!("The team {value} owns the document.")
+        "document"
+    };
+    let owner = if value == ORGANIZATION {
+        format!("The organization owns the {what}.")
+    } else {
+        format!("The team {value} owns the {what}.")
     };
     match new_code {
         Some((old, new)) => {
@@ -74,8 +78,7 @@ pub(crate) fn impact_options(
         .collect()
 }
 
-/// The owner of a document or an ADR, and for a document the control that
-/// changes it.
+/// The owner of a document or an ADR, and the control that changes it.
 #[component]
 pub fn DocOwnerPanel(
     family: Family,
@@ -93,7 +96,7 @@ pub fn DocOwnerPanel(
     let auth = use_auth();
     let code = StoredValue::new(code);
     let value = RwSignal::new(NO_CHOICE.to_string());
-    // COLLIERY-T-3104: the move can also give the document a code of the
+    // COLLIERY-T-3104: the move can also give the item a code of the
     // new owner. Off by default: a move keeps the code.
     let rename = RwSignal::new(false);
     let busy = RwSignal::new(false);
@@ -106,11 +109,10 @@ pub fn DocOwnerPanel(
     // The half of the rule about the owner of now. The control offers only
     // the owners that the person can write for. The server decides.
     let can_move = Memo::new(move |_| {
-        family == Family::Document
-            && whoami
-                .and_then(|resource| resource.get())
-                .and_then(Result::ok)
-                .is_some_and(|me| team_id.with(|team| may_write_docs(&me, team.as_deref())))
+        whoami
+            .and_then(|resource| resource.get())
+            .and_then(Result::ok)
+            .is_some_and(|me| team_id.with(|team| may_write_docs(&me, team.as_deref())))
     });
     // The option of the owner of now, which the control leaves out.
     let here = Signal::derive(move || match owner.get() {
@@ -130,11 +132,11 @@ pub fn DocOwnerPanel(
         leptos::task::spawn_local(async move {
             let old = code.get_value();
             let fields = OwnerFields::of(&target);
-            match api::set_document_owner(auth, &old, fields, rename).await {
+            match api::set_doc_owner(auth, family, &old, fields, rename).await {
                 // A rename: the page of the old code is not the page of
-                // the document now. Go to the page of the new code.
+                // the item now. Go to the page of the new code.
                 Ok(moved) if moved.short_code != old => {
-                    toaster.success(moved_text(&target, Some((&old, &moved.short_code))));
+                    toaster.success(moved_text(family, &target, Some((&old, &moved.short_code))));
                     navigate(&format!("/items/{}", moved.short_code), Default::default());
                 }
                 // Success reads the item again, and the panel shows the
@@ -143,7 +145,7 @@ pub fn DocOwnerPanel(
                     busy.set(false);
                     value.set(NO_CHOICE.to_string());
                     open.set(false);
-                    on_moved.run(moved_text(&target, None));
+                    on_moved.run(moved_text(family, &target, None));
                 }
                 Err(e) => {
                     error.set(Some(e));
@@ -413,9 +415,16 @@ mod tests {
 
     #[test]
     fn the_text_after_a_change_names_the_owner_and_a_new_code() {
-        assert_eq!(moved_text("web", None), "The team web owns the document.");
         assert_eq!(
-            moved_text(ORGANIZATION, Some(("WEB-D-0001", "ACME-D-0007"))),
+            moved_text(Family::Document, "web", None),
+            "The team web owns the document."
+        );
+        assert_eq!(
+            moved_text(
+                Family::Document,
+                ORGANIZATION,
+                Some(("WEB-D-0001", "ACME-D-0007"))
+            ),
             "The organization owns the document. The new code is ACME-D-0007. The code \
              WEB-D-0001 is retired."
         );

@@ -324,9 +324,10 @@ class RecordThisDecision(unittest.TestCase):
         text = read(os.path.join(SKILLS, "engineering", "domain-modeling", "SKILL.md"))
         section = text.split("## Record this decision", 1)[1]
         for phrase in (
-            "`my_boards`",
             "`create_item`",
             "`item_type: adr`",
+            "`team:",
+            "`set_adr_state`",
             "`parent:",
             "`impacts`",
             "`supersedes`",

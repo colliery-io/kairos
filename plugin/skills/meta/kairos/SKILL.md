@@ -37,11 +37,13 @@ The team decides the board of a task, and the board decides its team (COLLIERY-A
 
 Your queue is the board of your team, filtered by the repository of the checkout. Call `board_items` with `board=<team_board>` and `repository=<slug>` (SessionStart context, from `/kairos:bootstrap`). `board_items` gives 200 items at most in one result. When the result is a part of the board, its first lines say so and give the `offset` of the next part. Call `board_items` again with that `offset` until you have each part. Then make the decision. The work of other teams in this repository is not in your queue. Find it with `search` (`filter.repository`). `get_repository <slug>` gives the owner of a repository, the "how to work here" description and the in-flight PRs.
 
-## Documents: a team is the owner, the repository is what the document is about
+## Documents and ADRs: a team is the owner, the repository is what they are about
 
-A document belongs to a team or to the organization. It has no board. `create_item` for a document names the owner: `team: <the slug of the team>`, or `organization: true`. A call with no owner, with two owners, or with `board` is refused, and `parent` gives no owner. `whoami` lists your teams.
+A document or an ADR belongs to a team or to the organization. It has no board. `create_item` names the owner: `team: <the slug of the team>`, or `organization: true`. A call with no owner, with two owners, or with `board` is refused, and `parent` gives no owner. `whoami` lists your teams.
 
-Each member of the owner team can write the document. Only an organization admin writes a document of the organization. The code of the document gets the prefix of the team. An ADR goes on an ADR board, and the team of that board owns it.
+Each member of the owner team can write the item. Only an organization admin writes an item of the organization. The code gets the prefix of the team.
+
+An ADR has a state: draft, decided or superseded. A new ADR is a draft. When a person decided, `set_adr_state {short_code, state: decided, decision_maker, decision_date, accepted_commit}` marks it, in one call. An ADR becomes superseded through a `supersedes` link from a decided ADR: nobody sets that state. `transition_item` does not work on an ADR.
 
 - **A document of a repository or a product as a whole** (its vision, its architecture overview): `create_item {item_type: document, team: <your team>, template: "Product Vision", title: ...}`.
 - **A document of one work item** (a PRD of an initiative, the findings of a research task): `create_item {item_type: document, team: <your team>, parent: <short code>, ...}`. `parent` writes the `supports` edge. The owner is the team that writes the document, also when the item is on a different board.
@@ -54,7 +56,7 @@ In a checkout, read the documents and the ADRs of the repository before you plan
 
 An initiative gets its teams from its tasks: the team of the board of each task below it. A strategy gets the teams of its initiatives. `get_item` shows them (`- teams:`), and `board_items` tags each card (`[teams: a, b]`) and filters with `team` or `no_team: true`. When you plan an initiative before it has tasks, and you know the team, call `set_team {short_code, team}`. `clear_team` removes a team set by hand; a team from tasks stays. A team gives no right on the item.
 
-`move_item` gives a document to a different owner: `to_team`, or `to_organization: true`. You must be a member of the owner team now and of the new one, or an organization admin.
+`move_item` gives a document or an ADR to a different owner: `to_team`, or `to_organization: true`. You must be a member of the owner team now and of the new one, or an organization admin.
 
 **A request to a different team** — the recipe lives with the `implement` skill (model-invoked, so agents can reach it without this router): [workflow/implement/CROSS-TEAM-FILING.md](../../workflow/implement/CROSS-TEAM-FILING.md). In one line: `create_item {board: the delivery board of that team, parent: your initiative}` → `link_items blocks` back to your item → report the short code. The request goes to the entry column of that board, in the support lane.
 

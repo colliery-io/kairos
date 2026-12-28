@@ -3,15 +3,15 @@ title: "MCP tools"
 ---
 
 Kairos serves the Model Context Protocol at `/mcp`. The surface is exactly
-eighty-five tools. A drift gate in the test suite
-asserts that `tools/list` returns these eighty-five and no others. The same
+eighty-six tools. A drift gate in the test suite
+asserts that `tools/list` returns these eighty-six and no others. The same
 gate asserts that this page has one section for each tool.
 
 The promise is for one release: this page agrees with `tools/list`. The count
 is not a promise for later releases. A later release can add a tool or an
 argument.
 
-This page describes Kairos 0.26.0. Argument names, types and defaults are those
+This page describes Kairos 0.27.0. Argument names, types and defaults are those
 of the JSON schema the server sends in `tools/list`.
 
 ## Profiles
@@ -22,7 +22,7 @@ organization.
 
 | URL | Profile | Tools |
 |---|---|---|
-| `/mcp` or `/mcp?profile=work` | work (the default) | The work on items, the repository directory and code index builds, the members, claims, notifications, notices and watches, the scales and templates, the plain-language check of a text, board flow, dispatch rules and team pages to read: 53 tools. |
+| `/mcp` or `/mcp?profile=work` | work (the default) | The work on items, the repository directory and code index builds, the members, claims, notifications, notices and watches, the scales and templates, the plain-language check of a text, board flow, dispatch rules and team pages to read: 54 tools. |
 | `/mcp?profile=admin` | admin | Teams, boards, columns and transitions, grants, metadata definitions and templates, the writes of dispatch rules and webhook targets, agent triage, the writes of team pages, org read tokens, the delete of repositories, purge, the count of the refusals: the other 32 tools. |
 | `/mcp?profile=all` | all | Each tool. |
 
@@ -37,7 +37,7 @@ The work tools:
 - items: `whoami`, `my_boards`, `my_work`, `board_items`, `search`, `get_item`,
   `get_history`, `related_work`, `create_item`, `edit_item`, `update_item`,
   `transition_item`, `move_item`, `append_note`, `promote_note`,
-  `set_lifecycle`, `set_state`, `set_metadata`;
+  `set_lifecycle`, `set_adr_state`, `set_state`, `set_metadata`;
 - links and fields: `link_items`, `unlink_items`, `propose_edge`,
   `set_repository`, `set_parent`, `set_work_class`, `set_complexity`,
   `set_team`, `clear_team`;
@@ -164,6 +164,7 @@ Codes an agent can receive, and what each means.
 | `RELATIONSHIP_RULE` | The relationship type is not allowed between those two item types. For `impacts`: the source is not a document and not an ADR. |
 | `CYCLE_DETECTED` | The edge would create a cycle. |
 | `ALREADY_LINKED` | That edge already exists. For `impacts`: the item impacts that repository already. |
+| `ADR_SUPERSEDED` | A `set_adr_state` with a `state` on a superseded ADR. The refusal names the ADR that supersedes it. The state changes with that `supersedes` edge only. |
 | `RENAME_NOT_NEEDED` | A `move_item` with `rename` to a board whose prefix the code has already. |
 | `NOT_CLAIMABLE` | A `claim_item`, a `hand_off_item` or a `release_item` of a task that is not in a column that holds or keeps claims (Active or Blocked). |
 | `NO_CLAIM` | A `release_item` of a task that has no claim. |
@@ -257,15 +258,13 @@ Each delivery board and each initiative board has a `policy:` line with its
 initiative is active); blockers_gate off (on: a task with an open blocker cannot
 move to a claims or done column; off: the move gets a warning)`.
 
-Each ADR board names its team
-(`ADR board of the team <slug>`), or the organization. A team ADR board holds
-the delivery ADRs of the team, with the prefix of the team. Each board of a team
+Each board of a team
 of the caller has a `team capabilities:` line. This line shows the
 capabilities that the team gives with no grant.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `board_level` | string | no | all levels | One of `strategy`, `initiative`, `delivery`, `adr`. The tool also accepts the name `level`. |
+| `board_level` | string | no | all levels | One of `strategy`, `initiative`, `delivery`. The tool also accepts the name `level`. |
 
 Refuses: `VALIDATION` for a `board_level` outside that vocabulary.
 
@@ -442,7 +441,7 @@ One repository in full. The output has these parts:
 - `## ADRs that the code cites`: the ADR short codes that the code cites.
   They come from the newest code index of the default branch: its
   comments, its doc strings and its test names. Each line has the ADR, its
-  column, and the count of its places and of its files. For a code that no
+  state, and the count of its places and of its files. For a code that no
   ADR of the organization has, the line says so. 100 codes at most. The tool `references` of the code tools gives each place. See
   [the places that cite an ADR](../configuration/#the-code-tools-the-places-that-cite-an-adr).
 - the in-flight branches and pull requests, each with its work item
@@ -476,29 +475,29 @@ after the end of a section shows the count of its rows:
 The section `## Documents and ADRs that impact this repository` has one line
 for each item. The documents come first, in the order of the short code. A
 document shows its document type, if it has one, and its lifecycle. An ADR
-shows its column, if it is on a board. An empty section shows `(none)`.
+shows its [state](#set_adr_state). An empty section shows `(none)`.
 
 ```text
 ## Documents and ADRs that impact this repository
 - ACME-D-0004 — The vision of fidius · document (vision) · lifecycle: published
 - ACME-D-0009 — An old plan · document · lifecycle: draft [archived]
-- ACME-A-0002 — Plugins are dynamic libraries · adr · column: Decided
+- ACME-A-0002 — Plugins are dynamic libraries · adr · state: decided
 ```
 
-The section `## ADRs of the owner team` lists the ADRs on the boards of the
+The section `## ADRs of the owner team` lists the ADRs of the
 owner team that have no `impacts` link. Most older ADRs have no link. An ADR
 with a link is in the first section of the repository that it names. Thus
 each ADR shows one time only. The section does not show a superseded ADR.
 
-Each line shows the column of the ADR. The newest ADR comes first. The
+Each line shows the state of the ADR. The newest ADR comes first. The
 section shows 50 ADRs at most. When there are more, the last line gives the
 count and names `team_pages`. An empty section shows `(none)`.
 
 ```text
 ## ADRs of the owner team
-The ADRs on the boards of the team platform that no `impacts` link names, newest first. A superseded ADR is not listed.
-- ACME-A-0007 — Retries use a fixed backoff · adr · column: Decided
-- ACME-A-0005 — One database per tenant · adr · column: Draft
+The ADRs of the team platform that no `impacts` link names, newest first. A superseded ADR is not listed.
+- ACME-A-0007 — Retries use a fixed backoff · adr · state: decided
+- ACME-A-0005 — One database per tenant · adr · state: draft
 - 3 more: `team_pages platform` lists each ADR of the team.
 ```
 
@@ -686,7 +685,7 @@ The items on a board, grouped by column: short code, type and title.
 | `include_deleted` | boolean | no | `false` | Add archived cards back, each marked `[archived]`, in the column they were put away in. Columns that have since been removed appear only when this is true, and only carrying archived cards. |
 | `limit` | integer | no | `200` | The number of items in the result. The maximum is 1000. Kairos changes a larger value to 1000. |
 | `offset` | integer | no | `0` | The number of items to skip. |
-| `team` | string | no | all | Narrow the strategies and the initiatives to those of this team, from tasks or set by hand. Slug or UUID. Tasks and ADRs do not change. Do not send with `no_team`. |
+| `team` | string | no | all | Narrow the strategies and the initiatives to those of this team, from tasks or set by hand. Slug or UUID. Tasks do not change. Do not send with `no_team`. |
 | `no_team` | boolean | no | `false` | Narrow the strategies and the initiatives to those with no team. Do not send with `team`. |
 | `details` | boolean | no | `false` | Add to each card the date of its last change and its metadata values. See below. |
 
@@ -694,7 +693,7 @@ The result has 200 items at most by default. The filters (`column`,
 `repository`, `team`, `no_team`, `include_deleted`) apply before `limit` and
 `offset`. The order of
 the items is: the position of the column, then the type, then the short code.
-The order of the types is: strategy, initiative, task, ADR.
+The order of the types is: strategy, initiative, task.
 
 When the result is a part of the board, its first lines say so:
 
@@ -820,8 +819,10 @@ gives the display name and the user name. The
 - created by: Robin (robin) on 2026-10-16T22:04:24Z
 ```
 
-A document has no board and no column. A document and an ADR have the line
-`owner`: `- owner: team platform`, or `- owner: the organization`.
+A document and an ADR have no board and no column. Each one has the line
+`owner`: `- owner: team platform`, or `- owner: the organization`. An ADR has
+the line `state`: `- state: draft`, `- state: decided` or
+`- state: superseded` (KAIROS-A-0095).
 
 A document or an ADR that impacts a repository has the line `impacts` in the
 section of the relationships. The mark `[archived]` shows a repository that is
@@ -1149,12 +1150,13 @@ are compact and grouped by type.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `entity_type` | array of string | no | all | `strategy`, `initiative`, `task`, `document`, `adr`. Must not be an empty array. |
-| `board` | string | no | — | Items on this board, by slug or UUID. A document has no board, so this filter gives no document: use `team`. The old name `board_id` is an alias. |
+| `board` | string | no | — | Items on this board, by slug or UUID. A document and an ADR have no board, so this filter gives none of them: use `team`. The old name `board_id` is an alias. |
 | `column` | string | no | — | Items in this column, by name (with `board`) or UUID. A name with no `board`, or a name the board does not have, is refused and the refusal lists the columns. The old name `column_id` is an alias. |
 | `team` | string | no | — | Tasks, documents and ADRs of this team, by slug or UUID. The old name `team_id` is an alias. |
 | `repository` | string | no | — | The items of this repository: see below. Slug or UUID of a live repository. |
 | `task_type` | array of string | no | all | `task`, `bug`, `tech_debt`, `support`, `spike`. Must not be an empty array. |
 | `work_class` | array of string | no | all | `planned`, `support`. Must not be an empty array. |
+| `state` | array of string | no | all | ADRs in these states: `draft`, `decided`, `superseded`. Must not be an empty array. |
 | `is_bucket` | boolean | no | both | Bucket or non-bucket initiatives. |
 | `metadata` | object of string to string | no | — | Conditions keyed by metadata-definition slug. Values allow a trailing `*` glob. Keys must not be blank. |
 | `created_after` | RFC 3339 string | no | — | Items created strictly after. |
@@ -1257,9 +1259,9 @@ names `update_item`.
 |---|---|---|---|---|
 | `item_type` | string | yes | — | `strategy`, `initiative`, `task`, `document`, `adr`. |
 | `title` | string | yes | — | The item's title. |
-| `board` | string | no | see below | Target board, slug or UUID. For a task, the board decides the team of the task. For an ADR, the team of the board owns the ADR. Not for a document: a document has no board. |
-| `team` | string | no | — | Documents only: the owner team, by slug or UUID. A document needs `team` or `organization: true`. |
-| `organization` | boolean | no | `false` | Documents only: `true` makes the organization the owner, in place of `team`. Only an organization admin can. |
+| `board` | string | no | see below | Target board, slug or UUID. For a task, the board decides the team of the task. Not for a document or an ADR: they have no board. |
+| `team` | string | no | — | Documents and ADRs only: the owner team, by slug or UUID. A document or an ADR needs `team` or `organization: true`. |
+| `organization` | boolean | no | `false` | Documents and ADRs only: `true` makes the organization the owner, in place of `team`. Only an organization admin can. |
 | `parent` | string | no | — | Parent item's short code. Creates the `parent` edge. For a document or an ADR, creates the `supports` edge. |
 | `template` | string | no | — | Documents only. Template id, slug or name: the document type. |
 | `content` | string | no | — | Removed in 0.26.0: a call with content is refused. Fill in the item with `update_item` or `edit_item`. Aliases: `body`, `text`. |
@@ -1275,16 +1277,17 @@ names `update_item`.
 `board` may be omitted when the tenant has exactly one live board of the
 matching level. For a task, that level is `delivery`. A `repository` does not
 replace `board`. The arguments `team` and `organization` are for a document
-only. With a different type, the tool refuses them and names `board`.
+and an ADR only. With a different type, the tool refuses them and names
+`board`.
 
-An ADR goes on the ADR board that `board` names. The tool refuses a board of a
-different level with `VALIDATION`, and names the ADR board of the team. When the
-organization has more than one ADR board, send `board`. For a delivery
-ADR, send the ADR board of your team.
+An ADR has an owner and no board (KAIROS-A-0095). Send `team` or
+`organization: true`. The tool refuses `board` with `VALIDATION`. The code gets
+the prefix of the owner. The new ADR is a draft, also with `decision_maker` and
+`decision_date`: [`set_adr_state`](#set_adr_state) marks it as decided.
 
 An ADR can have a `parent`. The `parent` names a strategy, an initiative or a
 task. The tool creates the `supports` edge from that item to the ADR. The
-caller must be a member of the team of the ADR board, or an organization admin.
+caller must be a member of the owner team, or an organization admin.
 The caller needs no capability on the board of the parent. The caller creates
 the ADR, so the link rule lets the caller link it.
 
@@ -1638,9 +1641,8 @@ CONFLICT: The note n-3 on ACME-T-0012 became ACME-A-0029 already. Kairos promote
 | `short_code` | string | yes | — | The short code of the item that has the note. |
 | `note_id` | string | yes | — | The id of the note, as `get_item` lists it: `n-3`. |
 | `kind` | string | yes | — | `adr` or `document`. |
-| `board` | string | yes for an `adr` | — | The ADR board that gets the ADR. Slug or UUID. Refused for a `document`. |
-| `team` | string | for a `document`: `team` or `organization` | — | The owner team of the document. Slug or UUID. Refused for an `adr`. |
-| `organization` | boolean | for a `document`: `team` or `organization` | `false` | `true` makes the organization the owner of the document. Only an organization admin can. |
+| `team` | string | `team` or `organization` | — | The owner team of the new item. Slug or UUID. |
+| `organization` | boolean | `team` or `organization` | `false` | `true` makes the organization the owner of the new item. Only an organization admin can. |
 | `title` | string | no | the first line of the note | The title of the new item. |
 
 The new item `supports` the item when the item is a strategy, an initiative
@@ -1657,10 +1659,10 @@ owns the new item, or an organization admin. The rule
 is that of `POST /api/{family}/{short_code}/notes/{note_id}/promote`.
 
 Refuses: `NOT_FOUND` for an unknown short code, an archived item, or an
-unknown board. `NOT_FOUND` for an unknown note id; the refusal lists the
+unknown team. `NOT_FOUND` for an unknown note id; the refusal lists the
 ids. `CONFLICT` for a note that has a mark already; `details.promoted_to`
-names the item. `VALIDATION` for a wrong kind, an ADR with no `board`, and a
-document with no owner or with a `board`.
+names the item. `VALIDATION` for a wrong kind, for no owner, and for
+a `board`.
 `FORBIDDEN` by the edit rule, or without the right of the owner. The
 events are `item_updated` and `note_promoted` for the item of the note.
 
@@ -1697,6 +1699,45 @@ Refuses: `NOT_FOUND` for an unknown short code or an archived document.
 `VALIDATION` for an item that is not a document. `VALIDATION` for an
 unknown value; the refusal names the value and lists the four values.
 `FORBIDDEN` by the edit rule.
+
+### `set_adr_state`
+
+Sets the state of an ADR: `draft` or `decided` (KAIROS-A-0095). The tool also
+corrects who decided and when.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `short_code` | string | yes | — | The short code of the ADR. |
+| `state` | string | no | kept | `decided` marks the ADR as decided. `draft` takes the mark back. Leave it out to correct the decision only. |
+| `decision_maker` | string | with `decided`, when the ADR has none | kept | Who decided: the name of a person or of a group. |
+| `decision_date` | string | with `decided`, when the ADR has none | kept | When they decided. `YYYY-MM-DD`. |
+| `accepted_commit` | string | no | — | With `decided` only: the commit of the main branch at the decision. It goes in the metadata `accepted_commit`, which the ADR check reads. |
+
+The mark is one write: the state, who decided, when, and the commit. Mark an
+ADR only when a person decided. Name that person.
+
+An ADR becomes `superseded` when a decided ADR has a `supersedes` edge to it
+([`link_items`](#link_items)). Nobody sets that state. A source that is a draft
+or archived changes nothing. When the last such edge goes, the ADR gets its
+state from before.
+
+The result says what changed:
+
+```text
+Set the state of ACME-A-0012 to decided (was draft). Robin decided it on 2026-12-01.
+ACME-A-0004 is superseded: ACME-A-0012 has a supersedes edge to it.
+```
+
+The caller must be a member of the owner team, or an organization admin. The
+creator of the ADR gets no right to it. The rules are those of
+`POST /api/adrs/{short_code}/decide`, `POST /api/adrs/{short_code}/reopen` and
+`PATCH /api/adrs/{short_code}/decision`.
+
+Refuses: `NOT_FOUND` for an unknown short code or an archived ADR. `VALIDATION`
+for an item that is not an ADR, for `superseded`, and for a call that changes
+nothing. `VALIDATION` for a mark with no `decision_maker` or no `decision_date`.
+`ADR_SUPERSEDED` for a new state of a superseded ADR. The refusal names the ADR
+that supersedes it. `FORBIDDEN` for a caller who is not in the owner team.
 
 ### `set_metadata`
 
@@ -2014,7 +2055,7 @@ keeps no owner.
 
 When you are the owner already, Kairos does not claim again. When a different
 person is the owner, Kairos refuses with `CONFLICT`. A task gets your claim
-from a move to Active with no flag. A strategy or an ADR with `claim: true`
+from a move to Active with no flag. A strategy with `claim: true`
 gets `VALIDATION`.
 
 When the initiative of a task has no owner and its board has `owner_gate`,
@@ -2037,16 +2078,16 @@ With the board policy `blockers_gate` on, Kairos refuses the move with
 Moves a task to another delivery board. It lands in that board's entry column
 and follows that board's team.
 
-The tool also gives a document to a different owner: a team or the
+The tool also gives a document or an ADR to a different owner: a team or the
 organization.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `short_code` | string | one of the two | — | The short code of the task or of the document. |
+| `short_code` | string | one of the two | — | The short code of the task, the document or the ADR. |
 | `short_codes` | string array | one of the two | — | 1 to 200 task codes, to move many tasks to one board in one call. See [Many tasks](#many-tasks). |
-| `to_board` | string | yes for a task | — | Target delivery board, slug or UUID. Refused for a document. |
-| `to_team` | string | for a document: `to_team` or `to_organization` | — | The new owner team of a document. Slug or UUID. Refused for a task. |
-| `to_organization` | boolean | for a document: `to_team` or `to_organization` | `false` | `true` gives the document to the organization. Only an organization admin can. |
+| `to_board` | string | yes for a task | — | Target delivery board, slug or UUID. Refused for a document and an ADR. |
+| `to_team` | string | for a document or an ADR: `to_team` or `to_organization` | — | The new owner team. Slug or UUID. Refused for a task. |
+| `to_organization` | boolean | for a document or an ADR: `to_team` or `to_organization` | `false` | `true` gives the item to the organization. Only an organization admin can. |
 | `rename` | boolean | no | `false`; `true` with `short_codes` | Give the item the next code of the target. See [A rename](#a-rename). |
 
 Requires `manage_tasks` on both the task's current board and the target. A
@@ -2099,26 +2140,26 @@ Moved COLLIERY-T-0100: colliery-io-delivery -> skadi / Backlog.
 Renamed COLLIERY-T-0100 -> SKADI-T-0001. The code COLLIERY-T-0100 is retired: a read with it finds the item. The references changed in 1 item(s): COLLIERY-T-0101.
 ```
 
-A rename of a document needs a different owner. Kairos refuses a rename to a board whose prefix the code has already
+A rename of a document or an ADR needs a different owner. Kairos refuses a rename to a board whose prefix the code has already
 (`RENAME_NOT_NEEDED`). Then the item does not move.
 
-#### A document
+#### A document or an ADR
 
 Send `to_team`, or `to_organization: true`, and not the two. A call with no new
 owner gets `VALIDATION`, and `details.field` is `to_team`. The tool
 refuses a call with `to_board` too, and the refusal names `to_team`. The edges of the
-document and its `impacts` links do not change.
+item and its `impacts` links do not change. An ADR keeps its state.
 
-The move of a document is not an edit. The caller must be a member of two teams:
+This move is not an edit. The caller must be a member of two teams:
 
-- the team that owns the document now
+- the team that owns the item now
 - the new owner team
 
-An organization admin can move each document. Only an organization admin gives a
-document to the organization, or takes one from it. The creator of the document
-gets no right to move it.
+An organization admin can move each one. Only an organization admin gives an
+item to the organization, or takes one from it. The creator gets no right to
+move it.
 
-The tool writes no new version of the document. The activity log gets one
+The tool writes no new version of the item. The activity log gets one
 entry with the action `update`.
 
 The result is one line:
@@ -2127,7 +2168,7 @@ The result is one line:
 Moved ACME-D-0004: owner team platform -> team web.
 ```
 
-A call can name the owner that the document has. That call is a success, and
+A call can name the owner that the item has. That call is a success, and
 it writes nothing.
 
 ```text
@@ -2141,11 +2182,11 @@ The tool refuses with these codes:
 | Code | When |
 |---|---|
 | `NOT_FOUND` | The short code is unknown, or the item is archived. The `to_board` or the `to_team` is unknown or archived. |
-| `VALIDATION` | The item is not a task and not a document. A task has no `to_board`, or it has `to_team` or `to_organization`. A document has no new owner, two owners, or `to_board`. |
+| `VALIDATION` | The item is a strategy or an initiative. A task has no `to_board`, or it has `to_team` or `to_organization`. A document or an ADR has no new owner, two owners, or `to_board`. |
 | `ITEM_NOT_ON_BOARD` | The task has no placement. |
-| `FORBIDDEN` | The caller does not hold `manage_tasks` on the two boards of a task. The caller is not a member of the two owner teams of a document, and the message names the owner. |
+| `FORBIDDEN` | The caller does not hold `manage_tasks` on the two boards of a task. The caller is not a member of the two owner teams of a document or an ADR, and the message names the owner. |
 | `SAME_BOARD`, `NOT_DELIVERY_BOARD`, `NO_ENTRY_COLUMN` | For a task only. |
-| `RENAME_NOT_NEEDED` | A rename to a board whose prefix the code has already, or a rename of a document whose owner does not change. |
+| `RENAME_NOT_NEEDED` | A rename to a board whose prefix the code has already, or a rename of a document or an ADR whose owner does not change. |
 
 ### `claim_item`
 
@@ -2285,8 +2326,10 @@ where an admin added one, removes the mark.
 
 To retire a different type:
 
-- A strategy or an ADR: move it with `transition_item`, and write the reason
-  with `append_note`.
+- A strategy: move it with `transition_item`, and write the reason with
+  `append_note`.
+- An ADR: write the ADR that replaces it, link the two with `supersedes`, and
+  mark the new one as decided.
 - A document: call `set_lifecycle` with `archived`.
 
 Needs `transition_items` on the board of the item: the capability of a move.
@@ -2366,7 +2409,8 @@ rules of the server.
 
 `amends`: the source ADR changes a part of the target ADR, and the rest of the
 target stays in force. `supersedes`: the source ADR replaces all of the target
-(KAIROS-A-0069). A `parent`, a `blocks` or an `amends` edge must not make a
+(KAIROS-A-0069). A decided source makes the target
+[superseded](#set_adr_state). A `parent`, a `blocks` or an `amends` edge must not make a
 cycle.
 
 | relationship | source | target |
@@ -2839,18 +2883,14 @@ principal of the call.
 
 ### `create_team`
 
-Creates a team and its delivery board, as `POST /api/teams` does. With
-`adr_board` `true`, it also creates the ADR board of the team, in the same
-transaction. That board is the board of `POST /api/boards` with `board_level`
-`adr` and the team.
+Creates a team and its delivery board, as `POST /api/teams` does.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | string | yes | — | The name of the team. |
-| `slug` | string | yes | — | The slug of the team. It must match `^[a-z][a-z0-9_-]{1,62}$`. The delivery board gets the slug `{slug}-delivery`. The ADR board gets `{slug}-adrs`. |
+| `slug` | string | yes | — | The slug of the team. It must match `^[a-z][a-z0-9_-]{1,62}$`. The delivery board gets the slug `{slug}-delivery`. |
 | `code_prefix` | string | yes | — | The short-code prefix of the boards of the team, for example `OPS`. It must match `^[A-Z][A-Z0-9]{1,9}$`. It does not change later. |
 | `team_type` | string | no | `stream_aligned` | `stream_aligned`, `platform`, `enabling` or `complicated_subsystem`. |
-| `adr_board` | boolean | no | `false` | `true` also makes the ADR board of the team. |
 
 The new board has no members. Use `add_team_member` and `grant_capability`.
 
@@ -2860,8 +2900,6 @@ The result is two lines:
 Created team home-ops (Home operations, stream_aligned). Delivery board: home-ops-delivery (prefix OPS).
 The board has no members. Use add_team_member and grant_capability.
 ```
-
-With `adr_board` `true`, the first line ends with `ADR board: home-ops-adrs.`
 
 Requires the organization admin role or `manage_structure` on the
 organization.
@@ -2887,16 +2925,15 @@ columns and transitions of its level.
 |---|---|---|---|---|
 | `name` | string | yes | — | The name of the board. |
 | `slug` | string | yes | — | The slug of the board. It must match `^[a-z][a-z0-9_-]{1,62}$`. |
-| `board_level` | string | yes | — | `strategy`, `initiative`, `delivery` or `adr`. |
-| `code_prefix` | string | yes | — | The short-code prefix of the board. It must match `^[A-Z][A-Z0-9]{1,9}$`. The ADR board of a team takes the prefix of the team. |
-| `team` | string | no | none | The owner team. Slug or UUID. A delivery board must have a team, and the team must have no delivery board. A strategy or an initiative board with no team gets its own empty team, `<level>-<slug>`. An ADR board with a team is the ADR board of that team. |
+| `board_level` | string | yes | — | `strategy`, `initiative` or `delivery`. |
+| `code_prefix` | string | yes | — | The short-code prefix of the board. It must match `^[A-Z][A-Z0-9]{1,9}$`. |
+| `team` | string | no | none | The owner team. Slug or UUID. A delivery board must have a team, and the team must have no delivery board. A strategy or an initiative board with no team gets its own empty team, `<level>-<slug>`. |
 
 Requires the organization admin role or `manage_structure` on the
 organization. A grant on one board does not create a board.
 
 Refuses: the refusals of `POST /api/boards` (`VALIDATION`, `CONFLICT`,
-`TEAM_HAS_DELIVERY_BOARD`, `TEAM_HAS_ADR_BOARD`), and `FORBIDDEN` as for
-`create_team`.
+`TEAM_HAS_DELIVERY_BOARD`), and `FORBIDDEN` as for `create_team`.
 
 ### `add_team_member`
 
@@ -3153,9 +3190,9 @@ The tree has one line for each node: the slug, the title, `[charter]` or
 position order.
 
 The documents and the ADRs of the team are nodes of the tree too. An item is
-the team's when a board of the team owns it. Its line has the short code, the
-title, the type and the status: `[document, draft]`, or the column of an ADR.
-The board keeps the item and its lifecycle. The tree only gives its place. An
+the team's when the team owns it. Its line has the short code, the
+title, the type and the status: `[document, draft]`, or `[adr, decided]`.
+The tree only gives its place. An
 item that nobody placed is at the end of the root.
 
 Refuses: `VALIDATION` for an unknown team or page.

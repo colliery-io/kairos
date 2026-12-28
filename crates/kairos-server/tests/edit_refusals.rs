@@ -242,11 +242,9 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
     let adr: Uuid = diesel::insert_into(schema::adrs::table)
         .values(NewAdr {
             short_code: "A-0001".into(),
-            title: "Off board".into(),
+            title: "The decision".into(),
             content: "".into(),
             team_id: None,
-            board_id: None,
-            column_id: None,
             decision_maker: None,
             decision_date: None,
             created_by: maker,
@@ -312,7 +310,7 @@ fn each_refusal_of_the_edit_and_link_rules_is_unchanged() {
 
     // 4. The link rule: the two ends.
     assert_refusal(
-        "4 an edge from a task to an off-board ADR",
+        "4 an edge from a task to an ADR of the organization",
         require_edge_write(
             conn,
             member,

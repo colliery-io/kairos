@@ -198,18 +198,17 @@ const isSameText = (a, b) => a.every((atom, at) =>
 function isOnlyTheEdit(a, a1, a2, b, b1, b2) {
   const [old, next] = [a.slice(a1, a2), b.slice(b1, b2)];
   if ([...old, ...next].some(({ isEdge }) => isEdge) || !a[a2]) return true;
-  if (marksChanged(old, next, [a[a1 - 1].marks, a[a2].marks])) return true;
 
   const [oldText, newText] = [textBetween(a, a1, a2), textBetween(b, b1, b2)];
   if (!old.length) return isOneInsert(oldText, newText);
   if (!next.length) return isOneInsert(newText, oldText);
+  if (marksChanged(old, next)) return true;
   return old[0].before === next[0].before && a[a2].before === b[b2].before;
 }
 
-function marksChanged(old, next, around) {
+function marksChanged(old, next) {
   const marksOf = (atoms) => [...new Set(atoms.map(({ marks }) => marks))].sort().join('\n');
-  if (old.length && next.length) return marksOf(old) !== marksOf(next);
-  return [...old, ...next].some(({ marks }) => !around.includes(marks));
+  return marksOf(old) !== marksOf(next);
 }
 
 /** All the text between two characters that did not change. */

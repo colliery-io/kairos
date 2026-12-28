@@ -22,13 +22,11 @@ pub struct Board {
     pub id: String,
     pub name: String,
     pub slug: String,
-    /// `strategy|initiative|delivery|adr`.
+    /// `strategy|initiative|delivery`. An ADR has no board (KAIROS-A-0095).
     pub board_level: String,
-    /// Owning team (UUID). A delivery board has one (COLLIERY-T-0230). An
-    /// ADR board can have one: the ADR board of the team (COLLIERY-T-3102).
-    /// A strategy or initiative board has one too (KAIROS-T-0440): the one
-    /// in the create, or its own team. The ADR board of the organization has
-    /// none.
+    /// Owning team (UUID). A delivery board has one (COLLIERY-T-0230). A
+    /// strategy or initiative board has one too (KAIROS-T-0440): the one
+    /// in the create, or its own team.
     pub team_id: Option<String>,
     /// The short-code prefix of the board (COLLIERY-T-3099): an item on
     /// the board gets a code `{code_prefix}-{type letter}-{number}`. It is
@@ -172,12 +170,10 @@ pub struct BoardDetail {
 pub struct CreateBoardRequest {
     pub name: String,
     pub slug: String,
-    /// `strategy|initiative|delivery|adr`.
+    /// `strategy|initiative|delivery`. An ADR has no board (KAIROS-A-0095).
     pub board_level: String,
     /// Owning team (UUID). Required for a delivery board
-    /// (COLLIERY-T-0230). Optional for an ADR board: the ADR board of the
-    /// team, with the prefix of the team (COLLIERY-T-3102). Leave it out
-    /// for a strategy or initiative board.
+    /// (COLLIERY-T-0230). Leave it out for a strategy or initiative board.
     #[serde(default)]
     pub team_id: Option<String>,
     /// The short-code prefix of the board (COLLIERY-T-3099). Required. It
@@ -263,7 +259,6 @@ pub struct BoardColumnItems {
     pub strategies: Vec<crate::types_cards::StrategyCard>,
     pub initiatives: Vec<crate::types_cards::InitiativeCard>,
     pub tasks: Vec<crate::types_cards::TaskCard>,
-    pub adrs: Vec<crate::types_cards::AdrCard>,
 }
 
 /// The default of `limit` of `GET /api/boards/{id}/items`
@@ -466,7 +461,7 @@ impl BoardItemsResponse {
     pub fn item_count(&self) -> usize {
         self.columns
             .iter()
-            .map(|c| c.strategies.len() + c.initiatives.len() + c.tasks.len() + c.adrs.len())
+            .map(|c| c.strategies.len() + c.initiatives.len() + c.tasks.len())
             .sum()
     }
 
@@ -485,7 +480,6 @@ impl BoardItemsResponse {
                     mine.strategies.append(&mut group.strategies);
                     mine.initiatives.append(&mut group.initiatives);
                     mine.tasks.append(&mut group.tasks);
-                    mine.adrs.append(&mut group.adrs);
                 }
                 None => self.columns.push(group),
             }
@@ -728,7 +722,7 @@ pub struct UserBoardGrants {
     pub board_id: String,
     pub board_slug: String,
     pub board_name: String,
-    /// `strategy|initiative|delivery|adr`.
+    /// `strategy|initiative|delivery`. An ADR has no board (KAIROS-A-0095).
     pub board_level: String,
     /// The capabilities that apply at the level of the board. A change
     /// can grant only these on the board.
@@ -1503,7 +1497,7 @@ mod tests {
                     "created_at": "2026-01-01T00:00:00Z",
                     "updated_at": "2026-01-01T00:00:00Z"
                 },
-                "strategies": [], "initiatives": [], "tasks": tasks, "adrs": []
+                "strategies": [], "initiatives": [], "tasks": tasks
             }],
             "total": total, "limit": limit, "offset": offset,
             "children_progress": progress,

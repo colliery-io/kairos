@@ -20,14 +20,15 @@ export function isUpload(data) {
 
 /**
  * `upload(file)` gives the Markdown of the image, or rejects with the reason.
- * `onUploads({ running, refused })` tells the page what runs and what failed.
+ * `onUploads({ running, refused, started })` tells the page what runs, what
+ * failed, and that a new paste or drop started.
  */
 export function imageUploads(ctx, { upload, onUploads }) {
   const key = new PluginKey('kairos-uploads');
   let running = 0;
   let nextId = 0;
   let isAlive = true;
-  const tell = (refused = []) => isAlive && onUploads?.({ running, refused });
+  const tell = (refused = [], started = false) => isAlive && onUploads?.({ running, refused, started });
 
   const plugin = new Plugin({
     key,
@@ -47,12 +48,12 @@ export function imageUploads(ctx, { upload, onUploads }) {
 
   /** Upload the files, and put the images at `pos` in their order. */
   async function add(view, files, pos) {
-    if (!upload) return tell([NO_IMAGES]);
+    if (!upload) return tell([NO_IMAGES], true);
     const refused = files.filter(({ size }) => size > MOST_BYTES).map(({ name }) => `${name}: ${TOO_LARGE}`);
     const queue = files.filter(({ size }) => size <= MOST_BYTES).map((file) => ({ file, id: ++nextId }));
     for (const { file, id } of queue) view.dispatch(view.state.tr.setMeta(key, { add: { id, pos, name: file.name } }));
     running += queue.length;
-    tell(refused);
+    tell(refused, true);
     for (const { file, id } of queue) {
       let markdown = null;
       const reasons = [];

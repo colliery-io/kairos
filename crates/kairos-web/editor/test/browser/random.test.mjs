@@ -12,7 +12,7 @@ import { randomFrom } from '../random.mjs';
 import { openPage } from './chromium.mjs';
 
 const FIRST_SEED = Number(process.env.KAIROS_EDITOR_SEED ?? 1);
-const CASES = Number(process.env.KAIROS_EDITOR_BROWSER_CASES ?? 600);
+const CASES = Number(process.env.KAIROS_EDITOR_BROWSER_CASES ?? 1500);
 const MOST_UNSURE = 0.06;
 const MOST_UNSURE_TYPING = 0.02;
 

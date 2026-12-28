@@ -111,9 +111,9 @@ function inTable(view, mark, command) {
 const SECTION = '## New_part\n*Why  so?* a_b\n\n+ one\n+ two';
 const IMAGE = '![p_q.png](/images/6f1c2f4e-58a0-4c6e-9d1f-0a8a3c1d2e3f)';
 const SERVICES = {
-  template: async () => `${SECTION}\n\n## Other\n`,
+  template: { id: '1' },
   people: () => [{ user_name: 'robin_x', display_name: 'Robin' }],
-  request: async () => ({ results: {} }),
+  request: async (path) => (path === '/api/templates/1' ? { content: `${SECTION}\n\n## Other\n` } : { results: {} }),
   upload: async () => IMAGE,
 };
 

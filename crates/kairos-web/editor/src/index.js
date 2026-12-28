@@ -20,11 +20,11 @@ import { createEditor } from './editor.js';
  *   a request to the API: the search of "@"
  * @param {(query: string) => { user_name: string, display_name: string }[] | null} [options.services.people]
  *   the people that a text can mention, or `null` while the page reads them
- * @param {() => Promise<string | null>} [options.services.template]
- *   the template of the item, for its sections in the "/" menu
+ * @param {{ id?: string, itemType: string, taskType?: string }} [options.services.template]
+ *   where the template of the item is, for its sections in the "/" menu
  * @param {(file: File) => Promise<string>} [options.services.upload]
  *   gives the Markdown of an uploaded image, or rejects with the reason
- * @param {(state: { running: number, refused: string[] }) => void} [options.services.onUploads]
+ * @param {(state: { running: number, refused: string[], started: boolean }) => void} [options.services.onUploads]
  * @returns {Promise<{ get, set, setReadonly, destroy }>}
  *   It rejects when the editor cannot show the text.
  *

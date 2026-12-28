@@ -8,6 +8,7 @@ import { mentionSource } from './mentions.js';
 import { copySerializer, handlePaste, transformPasted, transformPastedHTML } from './paste.js';
 import { slashSource } from './slash.js';
 import { suggestions } from './suggest.js';
+import { templateReader } from './template.js';
 import { imageUploads, isUpload } from './uploads.js';
 
 /**
@@ -23,7 +24,7 @@ export function addInserts(editor, services, addSnippet) {
   editor.config((ctx) => {
     uploads = imageUploads(ctx, services);
     lists = suggestions([
-      slashSource(ctx, { template: services.template, addSnippet }),
+      slashSource(ctx, { template: templateReader(services), addSnippet }),
       ...(services.request ? [mentionSource(services)] : []),
     ]);
     ctx.update(editorViewOptionsCtx, (before) => ({

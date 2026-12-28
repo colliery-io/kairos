@@ -23,6 +23,8 @@ use aurora_dark::components::Text;
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
 
+use super::services::{Services, Uploads, object_of};
+
 #[wasm_bindgen]
 extern "C" {
     /// `index.html` has this function, and the names of the files.
@@ -70,13 +72,14 @@ struct Mounted {
     handle: EditorHandle,
     /// The editor calls it, so it must live as long as the editor.
     on_change: Closure<dyn FnMut(JsValue)>,
+    services: Services,
 }
 
 /// Take an editor away. Its last calls can come until `destroy` ends.
 fn destroy(mounted: Mounted) {
     leptos::task::spawn_local(async move {
         let _ = mounted.handle.destroy().await;
-        drop(mounted.on_change);
+        drop((mounted.on_change, mounted.services));
     });
 }
 
@@ -209,23 +212,29 @@ impl Writer {
 }
 
 /// The options of `mount`.
-fn options_of(markdown: &str, on_change: &Closure<dyn FnMut(JsValue)>) -> JsValue {
-    let options = js_sys::Object::new();
-    for (name, value) in [
-        ("markdown", JsValue::from_str(markdown)),
-        ("label", JsValue::from_str("Content")),
+fn options_of(
+    markdown: &str,
+    on_change: &Closure<dyn FnMut(JsValue)>,
+    services: &Services,
+) -> JsValue {
+    object_of([
+        ("markdown", markdown.into()),
+        ("label", "Content".into()),
         ("onChange", on_change.as_ref().clone()),
-    ] {
-        // A set on a new plain object cannot fail.
-        let _ = js_sys::Reflect::set(&options, &name.into(), &value);
-    }
-    options.into()
+        ("services", services.object.clone()),
+    ])
 }
 
 /// The editor in place of the content. `leaving` runs after the last read of
 /// the text, when the editor goes away: the page stores the draft.
 #[component]
-pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView {
+pub(super) fn WriteArea(
+    writer: Writer,
+    leaving: Callback<()>,
+    /// Makes what the editor asks from the page (KAIROS-T-0905).
+    services: Rc<dyn Fn() -> Services>,
+    uploads: Uploads,
+) -> impl IntoView {
     // Each switch to the Write mode is one more try.
     writer.failed.set(None);
     writer.unread.set(false);
@@ -236,6 +245,7 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
     let open = {
         let alive = alive.clone();
         move |element: web_sys::Element| {
+            let (alive, services) = (alive.clone(), services.clone());
             leptos::task::spawn_local(async move {
                 let loaded = load_editor().await;
                 // The person can leave while the files load.
@@ -259,7 +269,8 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
                         }
                     })
                 };
-                let options = options_of(&text, &on_change);
+                let services = services();
+                let options = options_of(&text, &on_change, &services);
                 let handle = match mount_editor(&element, &options).await {
                     Ok(handle) => handle.unchecked_into::<EditorHandle>(),
                     Err(_) => {
@@ -269,7 +280,11 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
                         return;
                     }
                 };
-                let mounted = Mounted { handle, on_change };
+                let mounted = Mounted {
+                    handle,
+                    on_change,
+                    services,
+                };
                 if !alive.get() {
                     destroy(mounted);
                     return;
@@ -305,6 +320,7 @@ pub(super) fn WriteArea(writer: Writer, leaving: Callback<()>) -> impl IntoView 
         // stays, and the ways out that the page controls asked before.
         let _ = writer.pull();
         let _ = writer.unread.try_set(false);
+        let _ = uploads.running.try_set(0);
         alive.with_value(|alive| alive.set(false));
         if let Some(mounted) = writer.mounted.try_update_value(Option::take).flatten() {
             destroy(mounted);

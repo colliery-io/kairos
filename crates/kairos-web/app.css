@@ -1417,6 +1417,85 @@ a.kairos-row__toggle {
   margin: 0;
 }
 
+/* The place of an image while it uploads (KAIROS-T-0905). */
+.kairos-write .kairos-upload {
+  padding: 1px 4px;
+  background: var(--inset);
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+}
+
+/* The "/" and "@" lists of the Write mode (KAIROS-T-0905). The editor puts the
+   list at the end of the page and keeps it in the window. */
+.kairos-suggest {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 14rem;
+  max-width: min(30rem, calc(100vw - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+}
+
+.kairos-suggest[hidden],
+.kairos-suggest [hidden] {
+  display: none;
+}
+
+.kairos-suggest__list {
+  margin: 0;
+  padding: var(--space-xs) 0;
+  list-style: none;
+}
+
+.kairos-suggest__option {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  cursor: pointer;
+}
+
+.kairos-suggest__option[aria-selected="true"] {
+  background: var(--inset);
+  color: var(--fg-bright);
+}
+
+.kairos-suggest__kind {
+  flex: none;
+  width: 4.5rem;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.kairos-suggest__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kairos-suggest__hint {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.kairos-suggest__status {
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--muted);
+}
+
 /* Rendered markdown (preview pane + template preview). */
 .kairos-markdown {
   color: var(--fg);

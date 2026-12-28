@@ -129,6 +129,9 @@ pub struct ItemDetail {
     /// (COLLIERY-T-0269). Empty for the other families.
     #[serde(default)]
     pub impacts: Vec<Impact>,
+    /// The template that a document came from (KAIROS-T-0905).
+    #[serde(default)]
+    pub template_id: Option<String>,
     /// Editorial lifecycle (KAIROS-T-0078; documents only) —
     /// `draft|review|published|archived`.
     ///

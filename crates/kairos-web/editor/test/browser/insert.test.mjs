@@ -23,9 +23,17 @@ before(async () => {
       window.handle = await KairosEditor.mount(document.getElementById('editor'), {
         markdown,
         services: services === null ? undefined : {
-          template: async () => { window.log.templates++; return template; },
+          template: { itemType: 'task', taskType: 'bug' },
           people: (query) => window.answer.people?.filter((one) => one.user_name.startsWith(query)) ?? null,
           request: (path, body, signal) => new Promise((resolve, reject) => {
+            if (path.startsWith('/api/templates')) {
+              window.log.templates++;
+              resolve({ total: 3, items: [
+                { item_type: 'adr', content: '# No' }, { item_type: 'task', task_type: 'task', content: '# No' },
+                { item_type: 'task', task_type: 'bug', content: template },
+              ] });
+              return;
+            }
             window.log.requests.push({ path, body });
             signal.addEventListener('abort', () => { window.log.aborted++; reject(signal.reason); });
             const { fail, results, wait } = window.answer;

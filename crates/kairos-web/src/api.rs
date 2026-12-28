@@ -338,6 +338,55 @@ async fn decode_response<T: DeserializeOwned>(
     path: &str,
     response: gloo_net::http::Response,
 ) -> Result<T, ApiError> {
+    let response = check_response(auth, sent_token, response).await?;
+    response.json::<T>().await.map_err(|e| {
+        ApiError::Unknown(format!("The page cannot read the response of {path}: {e}."))
+    })
+}
+
+/// A request of the editor of the Write mode (KAIROS-T-0905): a `GET`, or a
+/// `POST` when there is a body. The answer stays a value of JavaScript, and
+/// `signal` cancels the request.
+pub async fn request_value(
+    auth: Auth,
+    path: &str,
+    body: wasm_bindgen::JsValue,
+    signal: Option<web_sys::AbortSignal>,
+) -> Result<wasm_bindgen::JsValue, ApiError> {
+    let token = auth.token();
+    let unreadable = || ApiError::Unknown(format!("The page cannot read the response of {path}."));
+    let mut request = if body.is_undefined() {
+        gloo_net::http::Request::get(path)
+    } else {
+        gloo_net::http::Request::post(path)
+    }
+    .abort_signal(signal.as_ref());
+    if let Some(token) = token.as_deref().filter(|t| !t.is_empty()) {
+        request = request.header("authorization", &format!("Bearer {token}"));
+    }
+    let response = if body.is_undefined() {
+        request.send().await
+    } else {
+        let text = js_sys::JSON::stringify(&body).map_err(|_| unreadable())?;
+        let request = request.header("content-type", "application/json");
+        match request.body(text) {
+            Ok(request) => request.send().await,
+            Err(e) => Err(e),
+        }
+    }
+    .map_err(|_| ApiError::Network)?;
+    let response = check_response(auth, token, response).await?;
+    let text = response.text().await.map_err(|_| ApiError::Network)?;
+    js_sys::JSON::parse(&text).map_err(|_| unreadable())
+}
+
+/// The part of [`decode_response`] before the body: the warnings, the 401
+/// rule and the refusals.
+async fn check_response(
+    auth: Auth,
+    sent_token: Option<String>,
+    response: gloo_net::http::Response,
+) -> Result<gloo_net::http::Response, ApiError> {
     let status = response.status();
     let warnings = response
         .headers()
@@ -354,9 +403,7 @@ async fn decode_response<T: DeserializeOwned>(
     if !(200..300).contains(&status) {
         return Err(error_from_response(status, response).await);
     }
-    response.json::<T>().await.map_err(|e| {
-        ApiError::Unknown(format!("The page cannot read the response of {path}: {e}."))
-    })
+    Ok(response)
 }
 
 /// Map a non-2xx response onto [`ApiError`] via the S-0005 error envelope

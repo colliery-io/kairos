@@ -87,7 +87,7 @@ test('capture the documentation screenshots @docs', async ({ page }) => {
     await test.step('boards overview — the tutorial\'s first browser moment', async () => {
       await page.goto('/boards');
       // Wait for real content rather than a timeout: the tutorial promises the
-      // reader sees five boards, so the shot must show them.
+      // reader sees four boards, so the shot must show them.
       await expect(page.getByText('Platform Delivery').first()).toBeVisible({
         timeout: 30_000,
       });

@@ -82,8 +82,8 @@ test('GUI smoke: login → boards → create → move → live WS → edit/409 �
   await test.step('board list renders seeded boards', async () => {
     const tiles = page.locator('.kairos-board-tile');
     await expect(tiles.filter({ hasText: 'Platform Delivery' })).toBeVisible();
-    // seed-demo provisions 5 boards.
-    await expect(tiles).toHaveCount(5);
+    // seed-demo provisions 4 boards: an ADR has no board (KAIROS-A-0095).
+    await expect(tiles).toHaveCount(4);
     // KAIROS-T-0319: the band of the teams is one grid, so at laptop width
     // the 2 teams are in one row. KAIROS-T-0832: a tile of the band is a
     // team; it has the name of the team and of its board, and it opens the

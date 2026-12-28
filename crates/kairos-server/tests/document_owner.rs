@@ -569,16 +569,13 @@ async fn document_by(
         .unwrap_or_else(|e| panic!("creating document {title:?}: {e}"))
 }
 
-async fn adr_by(client: &KairosClient, board: &str, title: &str) -> Adr {
+async fn adr_by(client: &KairosClient, title: &str) -> Adr {
     client
         .create_adr(&CreateAdrRequest {
-            board_id: Some(board.into()),
-            column_id: None,
+            organization: true,
             title: title.into(),
             content: "original content".into(),
-            decision_maker: None,
-            decision_date: None,
-            parent: None,
+            ..Default::default()
         })
         .await
         .unwrap_or_else(|e| panic!("creating ADR {title:?}: {e}"))
@@ -757,7 +754,6 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
         .expect("pinning search_path");
     let strategy_board = board_of_level(&mut conn, BoardLevel::Strategy);
     let initiative_board = board_of_level(&mut conn, BoardLevel::Initiative);
-    let adr_board = board_of_level(&mut conn, BoardLevel::Adr);
 
     // The repositories. `fidius` is of platform, `hlin` is of web, and
     // `old-lib` gets archived in the test.
@@ -1220,7 +1216,6 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
                 .tasks
                 .iter()
                 .map(|task| task.short_code.clone())
-                .chain(column.adrs.iter().map(|adr| adr.short_code.clone()))
                 .chain(column.initiatives.iter().map(|i| i.short_code.clone()))
                 .chain(column.strategies.iter().map(|s| s.short_code.clone()))
         })
@@ -1523,7 +1518,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
             &*format!(
                 "To change the owner of {}, you must be a member of the owner team now and of \
                  the new owner team. You are not a member of the team \"web\", the new owner. \
-                 The creator of a document gets no right to change its owner. An organization \
+                 The creator of an item gets no right to change its owner. An organization \
                  admin can change it.",
                 moves.short_code
             ),
@@ -1969,7 +1964,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
     );
 
     // An ADR is a subject.
-    let adr = adr_by(&svc, &adr_board, "E: plugins are dynamic libraries").await;
+    let adr = adr_by(&svc, "E: plugins are dynamic libraries").await;
     let linked = checks.allowed(
         "E6 REST: an ADR impacts a repository",
         svc.add_impact(EntityKind::Adr, &adr.short_code, "fidius")
@@ -2235,7 +2230,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
         impacts_between(&mut conn, &put_away.short_code, "hlin"),
         1,
     );
-    let hlin_adr = adr_by(&svc, &adr_board, "F: hlin has no plugin").await;
+    let hlin_adr = adr_by(&svc, "F: hlin has no plugin").await;
     svc.add_impact(EntityKind::Adr, &hlin_adr.short_code, "hlin")
         .await
         .expect("impacts");
@@ -2252,7 +2247,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
                 "entity_type": "document",
                 "document_type": "vision",
                 "lifecycle": "published",
-                "column": null,
+                "state": null,
             },
             {
                 "short_code": hlin_adr.short_code,
@@ -2260,7 +2255,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
                 "entity_type": "adr",
                 "document_type": null,
                 "lifecycle": null,
-                "column": "Draft",
+                "state": "draft",
             },
         ]),
     );
@@ -2300,7 +2295,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
             && reply.1.contains(&format!(
                 "\n## Documents and ADRs that impact this repository\n\
                  - {} — F: the vision of hlin · document (vision) · lifecycle: published\n\
-                 - {} — F: hlin has no plugin · adr · column: Draft\n",
+                 - {} — F: hlin has no plugin · adr · state: draft\n",
                 from_template.short_code, hlin_adr.short_code
             ))
             && !reply.1.contains(&put_away.short_code),
@@ -2638,8 +2633,8 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
             message,
             format!(
                 "The team \"Papers\" owns 1 live document or ADR: [{}]. Archive each one, or \
-                 give a document to a different owner (PATCH /api/documents/{{code}}/owner). \
-                 Then delete the team.",
+                 give it to a different owner (PATCH /api/documents/{{code}}/owner or \
+                 /api/adrs/{{code}}/owner). Then delete the team.",
                 kept.short_code
             ),
         );
@@ -2686,8 +2681,9 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
     // KAIROS-T-0555 added set_lifecycle. KAIROS-T-0556 added list_members.
     // KAIROS-T-0572 added set_parent. KAIROS-T-0558 added the 3 tools of
     // the webhook targets. set_complexity is one more. KAIROS-T-0737 added
-    // send_notice. KAIROS-T-0848 added check_text.
-    checks.same("H1: the number of tools", tools.len(), 85);
+    // send_notice. KAIROS-T-0848 added check_text. KAIROS-T-0894 added
+    // set_adr_state.
+    checks.same("H1: the number of tools", tools.len(), 86);
     let schema_of = |name: &str| -> Value {
         tools
             .iter()
@@ -2737,7 +2733,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
         "H1: the description of board in create_item says that a document has none",
         schema_of("create_item")["properties"]["board"]["description"]
             .as_str()
-            .is_some_and(|text| text.contains("a document has no board")),
+            .is_some_and(|text| text.contains("Not for a document or an ADR")),
         schema_of("create_item")["properties"]["board"].clone(),
     );
     let reply = bob_mcp

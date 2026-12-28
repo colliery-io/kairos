@@ -14,7 +14,7 @@ use rmcp::model::Tool;
 
 /// The tools of the daily work: the default profile. Picked from the calls
 /// of the agents (2026-10-14): these make nearly all of them.
-pub(super) const WORK: [&str; 53] = [
+pub(super) const WORK: [&str; 54] = [
     "whoami",
     "my_boards",
     // KAIROS-T-0489: the work of the person, in three lanes.

@@ -146,7 +146,7 @@ pub struct GetRepositoryParams {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct MyBoardsParams {
-    /// Restrict to one board level: strategy | initiative | delivery | adr.
+    /// Restrict to one board level: strategy | initiative | delivery.
     pub board_level: Option<String>,
 }
 
@@ -4401,7 +4401,7 @@ impl KairosMcp {
     // (`crate::api::adrs::write_state`). One tool for the mark, the way back
     // and the correction: they have the same fields.
     #[tool(
-        description = "Set the state of an ADR: `state: decided` marks it as decided and needs `decision_maker` (who) and `decision_date` (YYYY-MM-DD), unless the ADR has them; also send `accepted_commit`, the commit of the main branch. It is one write. `state: draft` takes the mark back. With no `state`, the call corrects who decided and when. Mark an ADR only when a person decided: name that person, not yourself. An ADR becomes superseded when a decided ADR has a `supersedes` edge to it (`link_items`): nobody sets that state. The edit rule applies: a member of the owner team, the creator, or an organization admin."
+        description = "Set the state of an ADR: `state: decided` marks it as decided and needs `decision_maker` (who) and `decision_date` (YYYY-MM-DD), unless the ADR has them; also send `accepted_commit`, the commit of the main branch. It is one write. `state: draft` takes the mark back. With no `state`, the call corrects who decided and when. Mark an ADR only when a person decided: name that person, not yourself. An ADR becomes superseded when a decided ADR has a `supersedes` edge to it (`link_items`): nobody sets that state. Needs membership of the owner team, or the organization admin role; the creator gets no right to it."
     )]
     pub async fn set_adr_state(
         &self,
@@ -8133,6 +8133,10 @@ pub(crate) const CANCELLABLE: &[ItemType] = &[ItemType::Task, ItemType::Initiati
 fn retire_route(item_type: ItemType) -> &'static str {
     match item_type {
         ItemType::Document => "To retire a document, call set_lifecycle with archived.",
+        ItemType::Adr => {
+            "To retire an ADR, link the ADR that replaces it with the relationship supersedes, \
+             and mark that one as decided with set_adr_state."
+        }
         _ => {
             "To retire it, move it to its done column with transition_item, and write the \
              reason with append_note."
@@ -12172,9 +12176,7 @@ mod t0691_tests {
     //! types that cancel_item cancels (`CANCELLABLE`). The profile lists are
     //! tested in `profiles`.
 
-    use super::{
-        CANCELLABLE, CreateItemParams, KairosMcp, TYPE_ONLY_FIELDS, retire_route, type_plural,
-    };
+    use super::{CANCELLABLE, CreateItemParams, KairosMcp, TYPE_ONLY_FIELDS, retire_route};
     use kairos_core::short_code::ItemType;
     use std::collections::BTreeMap;
 

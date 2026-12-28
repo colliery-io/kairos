@@ -612,7 +612,6 @@ async fn archive_reach_and_proposal_confirm_against_live_stack() {
         .expect("pinning search_path");
     let strategy_board = board_of_level(&mut conn, BoardLevel::Strategy);
     let initiative_board = board_of_level(&mut conn, BoardLevel::Initiative);
-    let adr_board = board_of_level(&mut conn, BoardLevel::Adr);
 
     let (_maker_id, maker, maker_key) =
         service_account(&mut conn, acme, svc_id, "maker", &server.base_url);
@@ -1294,13 +1293,10 @@ async fn archive_reach_and_proposal_confirm_against_live_stack() {
         .expect("document");
     let adr = svc
         .create_adr(&CreateAdrRequest {
-            board_id: Some(adr_board.clone()),
-            column_id: None,
+            organization: true,
             title: "11: the ADR of the organization".into(),
             content: "original content".into(),
-            decision_maker: None,
-            decision_date: None,
-            parent: None,
+            ..Default::default()
         })
         .await
         .expect("adr");

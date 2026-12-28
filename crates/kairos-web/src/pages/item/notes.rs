@@ -10,8 +10,8 @@
 //!   with the live read of `note_appended` (the page takes the notes at
 //!   once: [`takes_notes`]).
 //! - "Promote": `POST /api/{family}/{code}/notes/{id}/promote` with a kind,
-//!   a title and the owner of the new item (KAIROS-A-0094).
-//!   (KAIROS-T-0618). A CONFLICT shows the message of the server.
+//!   a title and the owner of the new item (KAIROS-A-0094). The form
+//!   reads the teams only when it opens (KAIROS-T-0618). A CONFLICT shows the message of the server.
 //!
 //! Both writes need the edit rule of the item: a person who may not edit
 //! sees the reason, and no control.

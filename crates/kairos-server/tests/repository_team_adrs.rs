@@ -4,8 +4,8 @@
 //! The rules:
 //! - An ADR with an `impacts` link to the repository is in the section
 //!   "Documents and ADRs that impact this repository" (COLLIERY-T-0269).
-//! - An ADR on a board of the owner team with no `impacts` link is in the
-//!   section "ADRs of the owner team", with its column.
+//! - An ADR of the owner team with no `impacts` link is in the section
+//!   "ADRs of the owner team", with its state.
 //! - Each ADR shows once. An ADR that impacts another repository is not
 //!   in the list of this repository.
 //! - A superseded ADR and an ADR of another team are not in the list. An
@@ -24,7 +24,6 @@ use std::sync::Arc;
 
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
-use diesel::sql_types::Text;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -32,8 +31,9 @@ use common::{
     AUDIENCE, ISSUER, base_config, drop_scratch_db, recreate_scratch_db, spawn_server, user_token,
     with_database,
 };
-use kairos_client::types::{Adr, CreateAdrRequest};
-use kairos_client::types_org::{CreateBoardRequest, CreateTeamRequest};
+use kairos_client::types::{Adr, CreateAdrRequest, DecideAdrRequest};
+use kairos_client::types_meta::CreateRelationshipRequest;
+use kairos_client::types_org::CreateTeamRequest;
 use kairos_client::types_repositories::CreateRepositoryRequest;
 use kairos_client::{EntityKind, KairosClient};
 use kairos_db::models::{NewOrganizationMember, OrgRole};
@@ -142,7 +142,7 @@ fn section<'a>(reply: &'a str, heading: &str) -> &'a str {
     &rest[..rest.find("\n## ").unwrap_or(rest.len())]
 }
 
-async fn team(svc: &KairosClient, slug: &str, prefix: &str) -> (String, String) {
+async fn team(svc: &KairosClient, slug: &str, prefix: &str) -> String {
     let team = svc
         .create_team(&CreateTeamRequest {
             name: slug.into(),
@@ -152,17 +152,7 @@ async fn team(svc: &KairosClient, slug: &str, prefix: &str) -> (String, String) 
         })
         .await
         .unwrap_or_else(|e| panic!("team {slug}: {e}"));
-    let board = svc
-        .create_board(&CreateBoardRequest {
-            name: format!("{slug} ADRs"),
-            slug: format!("{slug}-adrs"),
-            board_level: "adr".into(),
-            team_id: Some(team.id.clone()),
-            code_prefix: prefix.into(),
-        })
-        .await
-        .unwrap_or_else(|e| panic!("the ADR board of {slug}: {e}"));
-    (team.id, board.board.id)
+    team.id
 }
 
 async fn repository(svc: &KairosClient, slug: &str, team: &str) {
@@ -179,32 +169,29 @@ async fn repository(svc: &KairosClient, slug: &str, team: &str) {
     .unwrap_or_else(|e| panic!("repository {slug}: {e}"));
 }
 
-async fn adr(svc: &KairosClient, board: &str, title: &str) -> Adr {
+async fn adr(svc: &KairosClient, team: &str, title: &str) -> Adr {
     svc.create_adr(&CreateAdrRequest {
-        board_id: Some(board.into()),
-        column_id: None,
+        team: Some(team.into()),
         title: title.into(),
         content: "The decision.".into(),
-        decision_maker: None,
-        decision_date: None,
-        parent: None,
+        ..Default::default()
     })
     .await
     .unwrap_or_else(|e| panic!("ADR {title:?}: {e}"))
 }
 
-/// Put an ADR in a column of its board, in the table (a fixture step).
-fn put_in_column(conn: &mut PgConnection, short_code: &str, column: &str) {
-    let changed = diesel::sql_query(
-        "UPDATE org_acme.adrs a SET column_id = c.id \
-           FROM org_acme.board_columns c \
-          WHERE a.short_code = $1 AND c.board_id = a.board_id AND c.name = $2",
+/// Mark an ADR as decided.
+async fn decide(svc: &KairosClient, short_code: &str) {
+    svc.decide_adr(
+        short_code,
+        &DecideAdrRequest {
+            decision_maker: Some("Robin".into()),
+            decision_date: Some("2026-12-01".into()),
+            accepted_commit: None,
+        },
     )
-    .bind::<Text, _>(short_code)
-    .bind::<Text, _>(column)
-    .execute(conn)
-    .expect("moving the ADR");
-    assert_eq!(changed, 1, "{short_code} to {column}");
+    .await
+    .expect("deciding the ADR");
 }
 
 /// A server on a new scratch database with the tenant `acme`, and its
@@ -319,13 +306,13 @@ fn store_index(
 async fn repository_lists_the_adrs_that_the_code_cites() {
     let scratch = "kairos_repository_cited_adrs_t0703_test";
     let (mut admin_conn, mut conn, server, svc, svc_token) = world(scratch).await;
-    let (platform, platform_adrs) = team(&svc, "platform", "PLAT").await;
+    let platform = team(&svc, "platform", "PLAT").await;
     repository(&svc, "app", &platform).await;
     let detail = svc.get_repository("app").await.expect("the repository");
     let repo: Uuid = detail.repository.id.parse().expect("a UUID");
     assert_eq!(detail.repository.default_branch, "main");
-    let cited = adr(&svc, &platform_adrs, "Retries are safe").await;
-    put_in_column(&mut conn, &cited.short_code, "Decided");
+    let cited = adr(&svc, &platform, "Retries are safe").await;
+    decide(&svc, &cited.short_code).await;
     let mut mcp = McpSession::open(&server.base_url, &svc_token).await;
 
     // No index of the default branch: the citations are not known.
@@ -361,7 +348,7 @@ async fn repository_lists_the_adrs_that_the_code_cites() {
             "The ADR short codes in the comments, the doc strings and the test names of the \
              newest code index of main, at aaaaaaaaaaaa. The tool `references` of kairos-code, \
              with the short code as `symbol`, gives each place.\n\
-             - {code} — Retries are safe · column: Decided · 3 places in 1 file\n\
+             - {code} — Retries are safe · state: decided · 3 places in 1 file\n\
              - PLAT-A-9999 — no ADR of this organization has this code · 1 place in 1 file\n"
         ),
         "{reply}"
@@ -375,7 +362,7 @@ async fn repository_lists_the_adrs_that_the_code_cites() {
         .await;
     assert!(
         section(&reply, CITED_HEADING).ends_with(&format!(
-            "- {code} — Retries are safe · column: Decided · 1 place in 1 file\n"
+            "- {code} — Retries are safe · state: decided · 1 place in 1 file\n"
         )),
         "{reply}"
     );
@@ -413,29 +400,36 @@ async fn repository_lists_the_adrs_that_the_code_cites() {
 
 #[tokio::test]
 async fn repository_lists_the_adrs_of_the_owner_team() {
-    let (mut admin_conn, mut conn, server, svc, svc_token) = world(SCRATCH_DB).await;
+    let (mut admin_conn, _conn, server, svc, svc_token) = world(SCRATCH_DB).await;
 
-    let (platform, platform_adrs) = team(&svc, "platform", "PLAT").await;
-    let (_, web_adrs) = team(&svc, "web", "WEB").await;
+    let platform = team(&svc, "platform", "PLAT").await;
+    let web = team(&svc, "web", "WEB").await;
     repository(&svc, "app", &platform).await;
     repository(&svc, "lib", &platform).await;
 
-    let linked = adr(&svc, &platform_adrs, "Linked to app").await;
+    let linked = adr(&svc, &platform, "Linked to app").await;
     svc.add_impact(EntityKind::Adr, &linked.short_code, "app")
         .await
         .expect("linked impacts app");
-    let of_lib = adr(&svc, &platform_adrs, "Linked to lib").await;
+    let of_lib = adr(&svc, &platform, "Linked to lib").await;
     svc.add_impact(EntityKind::Adr, &of_lib.short_code, "lib")
         .await
         .expect("of_lib impacts lib");
-    let free = adr(&svc, &platform_adrs, "No link").await;
-    let decided = adr(&svc, &platform_adrs, "No link, decided").await;
-    put_in_column(&mut conn, &decided.short_code, "Decided");
-    let superseded = adr(&svc, &platform_adrs, "No link, superseded").await;
-    put_in_column(&mut conn, &superseded.short_code, "Superseded");
-    let archived = adr(&svc, &platform_adrs, "No link, archived").await;
+    let free = adr(&svc, &platform, "No link").await;
+    let decided = adr(&svc, &platform, "No link, decided").await;
+    decide(&svc, &decided.short_code).await;
+    let superseded = adr(&svc, &platform, "No link, superseded").await;
+    decide(&svc, &superseded.short_code).await;
+    svc.create_relationship(&CreateRelationshipRequest {
+        source_short_code: decided.short_code.clone(),
+        target_short_code: superseded.short_code.clone(),
+        relationship: "supersedes".into(),
+    })
+    .await
+    .expect("the ADR that supersedes");
+    let archived = adr(&svc, &platform, "No link, archived").await;
     svc.delete_adr(&archived.short_code).await.expect("archive");
-    let of_web = adr(&svc, &web_adrs, "Of web").await;
+    let of_web = adr(&svc, &web, "Of web").await;
 
     let mut mcp = McpSession::open(&server.base_url, &svc_token).await;
 
@@ -447,7 +441,7 @@ async fn repository_lists_the_adrs_of_the_owner_team() {
     assert_eq!(
         section(&reply, IMPACT_HEADING),
         format!(
-            "- {} — Linked to app · adr · column: Draft\n",
+            "- {} — Linked to app · adr · state: draft\n",
             linked.short_code
         ),
         "{reply}"
@@ -455,10 +449,10 @@ async fn repository_lists_the_adrs_of_the_owner_team() {
     assert_eq!(
         section(&reply, TEAM_HEADING),
         format!(
-            "The ADRs on the boards of the team platform that no `impacts` link names, \
+            "The ADRs of the team platform that no `impacts` link names, \
              newest first. A superseded ADR is not listed.\n\
-             - {} — No link, decided · adr · column: Decided\n\
-             - {} — No link · adr · column: Draft\n",
+             - {} — No link, decided · adr · state: decided\n\
+             - {} — No link · adr · state: draft\n",
             decided.short_code, free.short_code
         ),
         "{reply}"
@@ -497,7 +491,7 @@ async fn repository_lists_the_adrs_of_the_owner_team() {
         .await;
     assert!(
         section(&with_archived, TEAM_HEADING).contains(&format!(
-            "- {} — No link, archived · adr · column: Draft [archived]\n",
+            "- {} — No link, archived · adr · state: draft [archived]\n",
             archived.short_code
         )),
         "{with_archived}"
@@ -508,18 +502,18 @@ async fn repository_lists_the_adrs_of_the_owner_team() {
     let codes = |items: &[kairos_client::types_repositories::ImpactingItem]| {
         items
             .iter()
-            .map(|item| (item.short_code.clone(), item.column.clone()))
+            .map(|item| (item.short_code.clone(), item.state.clone()))
             .collect::<Vec<_>>()
     };
     assert_eq!(
         codes(&detail.impacted_by),
-        vec![(linked.short_code.clone(), Some("Draft".to_string()))]
+        vec![(linked.short_code.clone(), Some("draft".to_string()))]
     );
     assert_eq!(
         codes(&detail.owner_team_adrs),
         vec![
-            (decided.short_code.clone(), Some("Decided".to_string())),
-            (free.short_code.clone(), Some("Draft".to_string())),
+            (decided.short_code.clone(), Some("decided".to_string())),
+            (free.short_code.clone(), Some("draft".to_string())),
         ]
     );
     assert_eq!(detail.owner_team_adrs_total, 2);
@@ -538,9 +532,7 @@ async fn repository_lists_the_adrs_of_the_owner_team() {
     // ---- the cap: 50, newest first, and a line for the rest ---------------
     let mut newest = String::new();
     for n in 0..49 {
-        newest = adr(&svc, &platform_adrs, &format!("Bulk {n}"))
-            .await
-            .short_code;
+        newest = adr(&svc, &platform, &format!("Bulk {n}")).await.short_code;
     }
     let detail = svc.get_repository("app").await.expect("the repository");
     assert_eq!(detail.owner_team_adrs.len(), 50);

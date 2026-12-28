@@ -326,20 +326,20 @@ async fn boards_share_a_prefix_only_for_different_types_against_live_stack() {
     assert_eq!(count(&mut stack.conn, "boards"), boards_before, "no board");
 
     // The same over POST /api/boards, for a board of the organization: the
-    // board "adrs" has ACME for ADRs.
+    // board "strategy" has ACME for strategies.
     let (status, answer) = stack
         .send(
             Method::POST,
             "/api/boards",
             Some(json!({
-                "name": "More decisions", "slug": "more-adrs", "board_level": "adr",
+                "name": "More strategy", "slug": "more-strategy", "board_level": "strategy",
                 "code_prefix": "ACME",
             })),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{answer}");
     assert_eq!(
-        answer["error"]["details"]["board"]["slug"], "adrs",
+        answer["error"]["details"]["board"]["slug"], "strategy",
         "{answer}"
     );
 
@@ -349,13 +349,13 @@ async fn boards_share_a_prefix_only_for_different_types_against_live_stack() {
             Method::POST,
             "/api/boards",
             Some(json!({
-                "name": "More decisions", "slug": "more-adrs", "board_level": "adr",
-                "code_prefix": "MOREADR",
+                "name": "More strategy", "slug": "more-strategy", "board_level": "strategy",
+                "code_prefix": "MORESTR",
             })),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{board}");
-    assert_eq!(board["code_prefix"], "MOREADR", "{board}");
+    assert_eq!(board["code_prefix"], "MORESTR", "{board}");
 
     stack.shutdown();
 }

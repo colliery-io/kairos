@@ -1056,7 +1056,6 @@ async fn org_and_admin_endpoints_against_live_stack() {
     assert_eq!(draft_group.strategies.len(), 2, "{items:?}");
     assert_eq!(draft_group.tasks.len(), 0);
     assert_eq!(draft_group.initiatives.len(), 0);
-    assert_eq!(draft_group.adrs.len(), 0);
     for group in items.columns.iter().filter(|g| g.column.name != "Draft") {
         assert_eq!(group.strategies.len(), 0);
     }

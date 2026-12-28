@@ -177,7 +177,10 @@ const NAMES: &[Name] = &[
     one("replace", "the text that replaces it"),
     one("q", "the full-text query"),
     one("code_prefix", "the short-code prefix of a board or a team"),
-    one("accepted_commit", "the commit of the main branch at a decision"),
+    one(
+        "accepted_commit",
+        "the commit of the main branch at a decision",
+    ),
     one("decision_date", "the date of a decision"),
     one("decision_maker", "who makes a decision"),
     one("state", "the state of an ADR"),

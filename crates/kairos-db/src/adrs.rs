@@ -93,6 +93,12 @@ fn locked(conn: &mut PgConnection, id: Uuid) -> Result<Adr, AdrError> {
         .ok_or(AdrError::NotFound(id))
 }
 
+/// Lock the live ADR `id` and read its owner: `None` is the organization. A
+/// caller checks the right on it, and the owner stays until the commit.
+pub fn lock_owner(conn: &mut PgConnection, id: Uuid) -> Result<Option<Uuid>, AdrError> {
+    Ok(locked(conn, id)?.team_id)
+}
+
 /// The codes of the ADRs that count as a source of a `supersedes` edge to
 /// `target` (module docs), by code.
 pub fn superseded_by(conn: &mut PgConnection, target: Uuid) -> Result<Vec<String>, DieselError> {

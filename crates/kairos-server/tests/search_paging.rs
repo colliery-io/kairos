@@ -338,7 +338,6 @@ async fn search_pages_in_sql_over_a_thousand_items() {
             .unwrap_or_else(|e| panic!("board {slug:?}: {e}"))
     };
     let initiative_board = board_by_slug(&mut conn, "initiatives");
-    let adr_board = board_by_slug(&mut conn, "adrs");
     let team = common::seed_team(&mut conn, "Paging Team", "paging-team");
     let delivery_board = create_board(
         &mut conn,
@@ -462,8 +461,7 @@ async fn search_pages_in_sql_over_a_thousand_items() {
         items::create_adr(
             &mut conn,
             CreateAdr {
-                board_id: Some(adr_board),
-                column_id: None,
+                team_id: None,
                 title: &title("adr", n),
                 content: &content,
                 decision_maker: None,

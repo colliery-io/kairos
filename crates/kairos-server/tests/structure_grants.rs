@@ -8,8 +8,8 @@
 //!    second grant at the same scope is a 409. A member cannot grant it, and
 //!    a holder of it cannot grant it.
 //! 2. `whoami` (REST and MCP) of each key shows the grant and its scope.
-//! 3. With the organization grant, `create_team` makes the team, its
-//!    delivery board and its ADR board; `create_board` makes a board;
+//! 3. With the organization grant, `create_team` makes the team and
+//!    its delivery board; `create_board` makes a board;
 //!    `add_team_member` and `grant_capability` work. The activity log names
 //!    the service account. An unknown argument is refused and named.
 //! 4. With the board grant, the tools work on that board (a grant, a new
@@ -477,9 +477,6 @@ async fn an_admin_agent_sets_up_a_team_with_manage_structure() {
         .await;
     assert!(text.contains("Created team home-ops"), "{text}");
     assert!(text.contains("home-ops-delivery"), "{text}");
-    // KAIROS-T-0448: as REST and the CLI, the default is the delivery board
-    // only. No ADR board.
-    assert!(!text.contains("ADR board"), "{text}");
     assert_eq!(
         boards_of_team(&mut conn, "home-ops"),
         [(
@@ -488,25 +485,23 @@ async fn an_admin_agent_sets_up_a_team_with_manage_structure() {
             "OPS".to_string()
         )]
     );
-    // `adr_board: true` makes the ADR board of the team in the same call.
+    // KAIROS-A-0095: an ADR has no board, so the argument is gone.
     let text = org_mcp
-        .ok(
+        .err(
             "create_team",
             json!({"name": "Lab", "slug": "lab", "code_prefix": "LAB", "adr_board": true}),
         )
         .await;
-    assert!(text.contains("ADR board: lab-adrs"), "{text}");
-    assert_eq!(
-        boards_of_team(&mut conn, "lab"),
-        [
-            ("lab-adrs".to_string(), "adr".to_string(), "LAB".to_string()),
-            (
-                "lab-delivery".to_string(),
-                "delivery".to_string(),
-                "LAB".to_string()
-            ),
-        ]
+    assert!(
+        text.starts_with("VALIDATION: The call has the argument \"adr_board\""),
+        "{text}"
     );
+    org_mcp
+        .ok(
+            "create_team",
+            json!({"name": "Lab", "slug": "lab", "code_prefix": "LAB"}),
+        )
+        .await;
     let text = org_mcp
         .ok(
             "create_board",
@@ -815,7 +810,7 @@ async fn an_admin_agent_sets_up_a_team_with_manage_structure() {
         ),
         (
             "create_board",
-            json!({"name": "Notes", "slug": "notes", "board_level": "adr", "code_prefix": "NOTE"}),
+            json!({"name": "Notes", "slug": "notes", "board_level": "strategy", "code_prefix": "NOTE"}),
         ),
         (
             "add_team_member",
@@ -880,7 +875,7 @@ async fn an_admin_agent_sets_up_a_team_with_manage_structure() {
         ),
         (
             "create_board",
-            json!({"name": "Notes", "slug": "notes", "board_level": "adr", "code_prefix": "NOTE"}),
+            json!({"name": "Notes", "slug": "notes", "board_level": "strategy", "code_prefix": "NOTE"}),
         ),
         (
             "add_team_member",

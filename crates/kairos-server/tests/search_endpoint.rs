@@ -285,7 +285,6 @@ async fn search_endpoint_against_live_stack() {
 
     let strategy_board = board_id_by_slug(&mut conn, "strategy");
     let initiative_board = board_id_by_slug(&mut conn, "initiatives");
-    let adr_board = board_id_by_slug(&mut conn, "adrs");
     // COLLIERY-T-0230: a delivery board always has a team.
     let delivery_team = common::seed_team(&mut conn, "Delivery Team", "delivery-team");
     let delivery_board = create_board(
@@ -389,8 +388,7 @@ async fn search_endpoint_against_live_stack() {
     let a1 = items::create_adr(
         &mut conn,
         CreateAdr {
-            board_id: Some(adr_board),
-            column_id: None,
+            team_id: None,
             title: "Unified search endpoint",
             content: "One endpoint, composable query capabilities",
             decision_maker: None,

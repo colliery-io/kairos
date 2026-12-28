@@ -366,8 +366,12 @@ pub(crate) struct AdrWrite {
 
 /// Write the state or the decision of the live ADR `id` as `user`: the ONE
 /// implementation of `decide`, `reopen` and `decision` and of the MCP tool
-/// `set_adr_state`. The edit rule applies. The state, the decision and
-/// `accepted_commit` are one transaction.
+/// `set_adr_state`. The state, the decision and `accepted_commit` are one
+/// transaction.
+///
+/// The right is that of the owner team (KAIROS-A-0095, point 3), not the edit
+/// rule: a person who created the ADR and is not in the team edits its text,
+/// and decides nothing.
 pub(crate) fn write_state(
     conn: &mut PgConnection,
     role: kairos_db::models::OrgRole,
@@ -376,7 +380,11 @@ pub(crate) fn write_state(
     write: AdrWrite,
 ) -> Result<kairos_db::adrs::AdrChange, ApiError> {
     atomically(conn, |conn| {
-        require_item_edit(conn, role, user, id, ItemType::Adr)?;
+        // The row is locked: the owner of the check is the owner of the write.
+        let owner = kairos_db::adrs::lock_owner(conn, id).map_err(map_adr_error)?;
+        let scope_board =
+            kairos_db::abac::scope_board_of_owner(conn, owner).map_err(super::map_abac_error)?;
+        require_docs_write(conn, role, user, owner, scope_board)?;
         let change = match write.state {
             Some(AdrState::Decided) => kairos_db::adrs::decide(conn, id, &write.decision, user),
             Some(AdrState::Draft) => {
@@ -453,8 +461,8 @@ pub(crate) fn map_adr_error(e: kairos_db::adrs::AdrError) -> ApiError {
         AdrError::Superseded { short_code, by } => ApiError::unprocessable(
             "ADR_SUPERSEDED",
             format!(
-                "{by} supersedes {short_code}, so {short_code} is superseded. Its state changes \
-                 only with that edge: remove the supersedes edge from {by}, or put {by} back to \
+                "{by} supersedes {short_code}. The state of {short_code} changes only with that \
+                 edge: remove the supersedes edge from {by}, or put {by} back to \
                  draft. To correct who decided {short_code} and when, send the two fields with \
                  no state."
             ),
@@ -492,9 +500,9 @@ async fn state_route(
 /// `VALIDATION`, and `details.missing` names each missing field. The state, the
 /// two fields and `accepted_commit` are one write.
 ///
-/// The edit rule applies: the caller is a member of the owner team, created
-/// the ADR, or is an organization admin. On a decided ADR, this corrects the
-/// fields. Each ADR that this one supersedes becomes superseded.
+/// The caller must be a member of the owner team, or an organization admin.
+/// The creator of the ADR gets no right to it. On a decided ADR, this corrects
+/// the fields. Each ADR that this one supersedes becomes superseded.
 #[utoipa::path(
     post,
     path = "/api/adrs/{short_code}/decide",
@@ -503,7 +511,7 @@ async fn state_route(
     request_body = dto::DecideAdrRequest,
     responses(
         (status = 200, description = "The decided ADR", body = dto::Adr),
-        (status = 403, description = "Refused by the edit rule", body = dto::ErrorEnvelope),
+        (status = 403, description = "The caller is not a member of the owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
         (status = 422, description = "VALIDATION: no decision_maker, no decision_date, or a bad date. ADR_SUPERSEDED: a different ADR supersedes this one (details.superseded_by)", body = dto::ErrorEnvelope),
     ),
@@ -528,7 +536,7 @@ pub(crate) async fn decide_adr(
 
 /// Take the mark back: a decided ADR is a draft again (KAIROS-A-0095).
 ///
-/// For a mark that was a mistake. The edit rule applies. The ADR keeps who
+/// For a mark that was a mistake. The right is that of the mark. The ADR keeps who
 /// decided and when. An ADR that this one supersedes gets its state from
 /// before. A draft changes nothing.
 #[utoipa::path(
@@ -538,7 +546,7 @@ pub(crate) async fn decide_adr(
     params(("short_code" = String, Path, description = "ADR short code")),
     responses(
         (status = 200, description = "The draft", body = dto::Adr),
-        (status = 403, description = "Refused by the edit rule", body = dto::ErrorEnvelope),
+        (status = 403, description = "The caller is not a member of the owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
         (status = 422, description = "ADR_SUPERSEDED: a different ADR supersedes this one (details.superseded_by)", body = dto::ErrorEnvelope),
     ),
@@ -560,7 +568,7 @@ pub(crate) async fn reopen_adr(
 ///
 /// The state does not change. A field that the body leaves out stays, and
 /// `null` clears it. A decided or a superseded ADR keeps the two fields: a
-/// `null` there is 422 `VALIDATION`. The edit rule applies.
+/// `null` there is 422 `VALIDATION`. The right is that of the mark.
 #[utoipa::path(
     patch,
     path = "/api/adrs/{short_code}/decision",
@@ -569,7 +577,7 @@ pub(crate) async fn reopen_adr(
     request_body = dto::SetAdrDecisionRequest,
     responses(
         (status = 200, description = "The ADR", body = dto::Adr),
-        (status = 403, description = "Refused by the edit rule", body = dto::ErrorEnvelope),
+        (status = 403, description = "The caller is not a member of the owner team", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code", body = dto::ErrorEnvelope),
         (status = 422, description = "A bad date, or a decided ADR would lose a field", body = dto::ErrorEnvelope),
     ),

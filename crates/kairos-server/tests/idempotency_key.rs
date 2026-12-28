@@ -44,7 +44,7 @@ const SCRATCH_DB: &str = "kairos_idempotency_key_t0686_test";
 
 /// The keyed REST routes (the writes of decision 7 of KAIROS-A-0065 that
 /// have a REST route).
-const KEYED_ROUTES: [(&str, &str); 19] = [
+const KEYED_ROUTES: [(&str, &str); 18] = [
     ("post", "/api/tasks"),
     ("post", "/api/documents"),
     ("post", "/api/adrs"),
@@ -57,7 +57,6 @@ const KEYED_ROUTES: [(&str, &str); 19] = [
     ),
     ("post", "/api/relationships"),
     ("post", "/api/tasks/{short_code}/transition"),
-    ("post", "/api/adrs/{short_code}/transition"),
     ("post", "/api/initiatives/{short_code}/transition"),
     ("post", "/api/strategies/{short_code}/transition"),
     ("post", "/api/tasks/{short_code}/move"),

@@ -263,7 +263,7 @@ async fn the_current_content_of_an_item_puts_an_image_in_use_against_live_stack(
         .json(
             Method::POST,
             "/api/adrs",
-            Some(json!({ "board_id": "adrs", "title": "An ADR with a chart" })),
+            Some(json!({ "organization": true, "title": "An ADR with a chart" })),
             StatusCode::CREATED,
         )
         .await;

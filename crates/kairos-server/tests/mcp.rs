@@ -1015,24 +1015,22 @@ async fn mcp_endpoint_against_live_stack() {
     assert!(text.contains("platform-delivery"), "{text}");
     assert!(text.contains("columns:"), "{text}");
     assert!(text.contains(&format!("{first_column} (0)")), "{text}");
-    // COLLIERY-T-3102: each ADR board names its team, or the organization.
+    // KAIROS-A-0095: an ADR has no board, and no level names one.
     assert!(
-        text.contains("- adrs — Architecture Decisions (ADR board of the organization)"),
+        !text.contains("ADR board") && !text.contains("## adr"),
         "{text}"
     );
     // KAIROS-T-0178: needed to create an ADR over MCP and prove
-    // `decision_date` persists: the team of the ADR board (KAIROS-A-0094).
+    // `decision_date` persists: the team that owns the ADR (KAIROS-A-0094).
     // alice stays a plain member with no admin bypass, which is what makes
     // the ABAC assertions further down mean anything.
     sql_query("SET search_path TO org_acme, public")
         .execute(&mut conn)
         .expect("the tenant");
-    common::adr_team(&mut conn, "deciders", &[alice]);
+    common::docs_team(&mut conn, "deciders", &[alice]);
     sql_query("SET search_path TO public")
         .execute(&mut conn)
         .expect("resetting search_path");
-    let text = session.call_ok("my_boards", json!({})).await;
-    assert!(text.contains("(ADR board of the team deciders)"), "{text}");
 
     // --- create_item: initiative (board defaulted), then a child task -------
     let text = session
@@ -1171,6 +1169,7 @@ async fn mcp_endpoint_against_live_stack() {
             json!({
                 "item_type": "adr",
                 "title": "Use a DeLorean",
+                "team": "deciders",
                 "decision_maker": "alice",
                 "decision_date": "1985-10-26",
             }),
@@ -1206,6 +1205,7 @@ async fn mcp_endpoint_against_live_stack() {
             json!({
                 "item_type": "adr",
                 "title": "badly dated",
+                "team": "deciders",
                 "decision_date": "26-10-1985",
             }),
         )
@@ -2424,8 +2424,8 @@ async fn mcp_endpoint_against_live_stack() {
         "{text}"
     );
     // KAIROS-T-0505: a note becomes a draft ADR or document. alice holds
-    // manage_tasks on the delivery board, and is in the team of the ADR board
-    // and in the team platform.
+    // manage_tasks on the delivery board, and is in the team deciders and in
+    // the team platform.
     let text = session
         .call_ok(
             "promote_note",
@@ -2433,7 +2433,7 @@ async fn mcp_endpoint_against_live_stack() {
                 "short_code": filed,
                 "note_id": "n-1",
                 "kind": "adr",
-                "board": "adrs",
+                "team": "deciders",
                 "title": "Keep the filer's idea"
             }),
         )
@@ -2591,7 +2591,7 @@ async fn mcp_endpoint_against_live_stack() {
     let text = session
         .call_err(
             "promote_note",
-            json!({"short_code": filed, "note_id": "n-7", "kind": "adr", "board": "adrs"}),
+            json!({"short_code": filed, "note_id": "n-7", "kind": "adr", "team": "deciders"}),
         )
         .await;
     assert!(
@@ -2601,7 +2601,7 @@ async fn mcp_endpoint_against_live_stack() {
     let text = session
         .call_err(
             "promote_note",
-            json!({"short_code": filed, "note_id": "n-1", "kind": "spec", "board": "adrs"}),
+            json!({"short_code": filed, "note_id": "n-1", "kind": "spec", "team": "deciders"}),
         )
         .await;
     assert!(
@@ -2617,7 +2617,7 @@ async fn mcp_endpoint_against_live_stack() {
     let text = bob_session
         .call_err(
             "promote_note",
-            json!({"short_code": filed, "note_id": "n-3", "kind": "adr", "board": "adrs"}),
+            json!({"short_code": filed, "note_id": "n-3", "kind": "adr", "team": "deciders"}),
         )
         .await;
     assert!(

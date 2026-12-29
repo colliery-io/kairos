@@ -11,10 +11,19 @@
 // link between them visible from either end, because an architecture decision
 // nobody can trace backwards is just a wiki page.
 import { expect, type Locator, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { named } from '../run/context';
 import { journey, step } from '../run/narrate';
 import { openItem, panel } from '../surfaces/gui';
 import { shortCodes } from '../surfaces/mcp';
+
+/** A PNG of 1 pixel: the diagram of the rollout note. */
+const DIAGRAM_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 /** The Relationships-panel group with a given label ("supersedes", "parent"). */
 function relationshipGroup(page: Page, label: string): Locator {
@@ -143,6 +152,59 @@ journey(
       return { document: note, supports: initiative, lifecycle: doc.lifecycle ?? 'draft' };
     });
 
+    await step(alice, 'has the words of the note checked before the team reads it', async () => {
+      // KAIROS-T-0915: her agent checks the text with the tool, she checks
+      // the file with the CLI, and the two find the same word.
+      const mcp = await alice.mcp();
+      const cli = await alice.cli();
+      const first = 'Utilize the queue for the sign-up mail.\n';
+      const better = 'Move the sign-up mail to the queue.\n';
+      const found = await mcp.call('check_text', { text: first });
+      expect(found).toContain('STE-V1');
+      expect(found).toContain('Utilize');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kairos-uat-note-'));
+      try {
+        const file = path.join(dir, 'rollout.md');
+        fs.writeFileSync(file, first);
+        const refused = await cli.run(['plain', 'check', file]);
+        expect(refused.code).toBe(1);
+        expect(refused.stdout).toContain('Utilize');
+        fs.writeFileSync(file, better);
+        expect(await cli.ok(['plain', 'check', file])).toContain('No finding.');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      expect(await mcp.call('check_text', { text: better })).toContain('No finding.');
+      return { found: 'Utilize', by: ['check_text', 'kairos plain check'], after_the_change: 'no finding' };
+    });
+
+    await step(alice, 'puts the diagram of the queue in the note, and bob sees it', async () => {
+      const cli = await alice.cli();
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kairos-uat-image-'));
+      let markdown = '';
+      try {
+        const file = path.join(dir, 'queue.png');
+        fs.writeFileSync(file, DIAGRAM_PNG);
+        markdown = (await cli.ok(['images', 'upload', file, '--name', 'The outbound queue'])).trim();
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      expect(markdown).toMatch(/^!\[The outbound queue\]\(\/images\/[^)]+\)$/);
+      await cli.ok([
+        'documents', 'edit', note,
+        '--content', `# Rollout\n\nMove the sign-up mail to the queue.\n\n${markdown}\n`,
+      ]);
+      const page = await bob.gui();
+      await openItem(page, note);
+      const image = page.locator('.kairos-markdown img[src^="/images/"]');
+      await expect(image).toHaveCount(1, { timeout: 15_000 });
+      // The browser gets the image with bob's session, and can draw it.
+      await expect
+        .poll(() => image.evaluate((img) => (img as HTMLImageElement).naturalWidth), { timeout: 15_000 })
+        .toBeGreaterThan(0);
+      return { document: note, image: markdown, seen_by: 'bob' };
+    });
+
     await step(alice, 'publishes the note — and finds the decision itself has no such switch', async () => {
       const page = await alice.gui();
       await openItem(page, note);
@@ -204,6 +266,22 @@ journey(
       const cli = await alice.cli();
       await cli.ok(['adrs', 'decide', replacement, '--on', '2026-12-20']);
       return { adr: replacement, state: 'decided', replaces: decision };
+    });
+
+    await step(alice, 'sees that the record names the wrong person, and her agent corrects it', async () => {
+      // KAIROS-T-0915: with no state, the tool corrects who decided and when;
+      // the ADR stays decided.
+      const mcp = await alice.mcp();
+      const said = await mcp.call('set_adr_state', {
+        short_code: replacement,
+        decision_maker: 'The mail team',
+      });
+      expect(said).toContain(`Changed the decision of ${replacement}. Its state is decided.`);
+      expect(said).toContain('The mail team decided it on 2026-12-20.');
+      const adr = await api.get(`/api/adrs/${replacement}`);
+      expect(adr.state).toBe('decided');
+      expect(adr.decision_maker).toBe('The mail team');
+      return { adr: replacement, decided_by: adr.decision_maker, on: adr.decision_date };
     });
 
     await step(alice, 'records that the new decision supersedes the old one, and the old one is superseded', async () => {

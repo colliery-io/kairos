@@ -1154,6 +1154,9 @@ pub fn size_pill(
 pub struct MovedTask {
     pub from: String,
     pub short_code: String,
+    /// The part of the state that "Keep the state" did not keep.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// mirror of: `kairos_client::types::RefusedMove` (KAIROS-T-0776).
@@ -1174,16 +1177,24 @@ pub struct MoveTasksResult {
 }
 
 /// `POST /api/tasks/move` — many tasks to one delivery board
-/// (KAIROS-T-0776). Each task takes the next code of the new board.
+/// (KAIROS-T-0776). Each task takes the next code of the new board. With
+/// `keep_state` it keeps its column, its claim and its dates
+/// (KAIROS-T-0912).
 pub async fn move_tasks(
     auth: Auth,
     short_codes: &[String],
     board: &str,
+    keep_state: bool,
 ) -> Result<MoveTasksResult, ApiError> {
     crate::api::post_json(
         auth,
         "/api/tasks/move",
-        &serde_json::json!({ "short_codes": short_codes, "board": board, "rename": true }),
+        &serde_json::json!({
+            "short_codes": short_codes,
+            "board": board,
+            "rename": true,
+            "keep_state": keep_state,
+        }),
     )
     .await
 }

@@ -206,6 +206,23 @@ pub enum BoardsCommand {
         #[command(flatten)]
         common: Common,
     },
+    /// Move each live task of a delivery board to a different delivery
+    /// board. Each task keeps its column, its claim and its dates, and gets
+    /// the next code of the new board. Without --confirm, the command moves
+    /// nothing and shows the number of tasks
+    MoveTasks {
+        /// The board that has the tasks now (slug or UUID)
+        #[arg(value_name = "BOARD")]
+        board: String,
+        /// The board that gets the tasks (slug or UUID)
+        #[arg(long = "to-board", value_name = "BOARD")]
+        to_board: String,
+        /// Move the tasks
+        #[arg(long)]
+        confirm: bool,
+        #[command(flatten)]
+        common: Common,
+    },
 }
 
 impl BoardsCommand {
@@ -502,6 +519,12 @@ impl BoardsCommand {
                 println!("{}", archived_completed_text(&board, &response));
                 Ok(())
             }
+            Self::MoveTasks {
+                board,
+                to_board,
+                confirm,
+                common,
+            } => super::move_board::run(&board, &to_board, confirm, &common).await,
         }
     }
 }

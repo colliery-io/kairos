@@ -710,6 +710,16 @@ impl KairosClient {
             .await
     }
 
+    /// `POST /api/tasks/move` — move 1 to 200 tasks to another delivery
+    /// board in one call (KAIROS-T-0776). Each task moves or is refused by
+    /// itself.
+    pub async fn move_tasks(
+        &self,
+        request: &crate::types::MoveTasksRequest,
+    ) -> Result<crate::types::MoveTasksResult, Error> {
+        self.post_ok("/api/tasks/move", request).await
+    }
+
     /// `POST /api/{family}/{short_code}/notes/{note_id}/promote` — turn a
     /// note into a draft ADR or document (KAIROS-T-0505).
     pub async fn promote_note(

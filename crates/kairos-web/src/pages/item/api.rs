@@ -1390,6 +1390,9 @@ struct MoveTaskBody<'a> {
     /// COLLIERY-T-3101: the task also gets the next code of the board.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     rename: bool,
+    /// KAIROS-T-0912: the task keeps its column, its claim and its dates.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    keep_state: bool,
 }
 
 /// `POST /api/tasks/{short_code}/move` — re-home a task onto another
@@ -1407,11 +1410,16 @@ pub async fn move_task(
     code: &str,
     board: &str,
     rename: bool,
+    keep_state: bool,
 ) -> Result<ItemDetail, ApiError> {
     crate::api::post_json(
         auth,
         &format!("/api/tasks/{code}/move"),
-        &MoveTaskBody { board, rename },
+        &MoveTaskBody {
+            board,
+            rename,
+            keep_state,
+        },
     )
     .await
 }
@@ -2140,6 +2148,7 @@ mod tests {
         let body = serde_json::to_value(MoveTaskBody {
             board: "web-delivery",
             rename: false,
+            keep_state: false,
         })
         .expect("serializes");
         assert_eq!(body, serde_json::json!({"board": "web-delivery"}));
@@ -2147,11 +2156,12 @@ mod tests {
         let body = serde_json::to_value(MoveTaskBody {
             board: "web-delivery",
             rename: true,
+            keep_state: true,
         })
         .expect("serializes");
         assert_eq!(
             body,
-            serde_json::json!({"board": "web-delivery", "rename": true})
+            serde_json::json!({"board": "web-delivery", "rename": true, "keep_state": true})
         );
 
         let moved = serde_json::json!({

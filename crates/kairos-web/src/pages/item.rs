@@ -2122,6 +2122,8 @@ fn MoveBoardControl(
     // COLLIERY-T-3101: a move can also give the task a code of the new
     // board. Off by default: a move keeps the code.
     let rename = RwSignal::new(false);
+    // KAIROS-T-0912: off by default, as in each other surface.
+    let keep_state = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let error: RwSignal<Option<ApiError>> = RwSignal::new(None);
     let toaster = use_toaster();
@@ -2174,10 +2176,11 @@ fn MoveBoardControl(
         busy.set(true);
         error.set(None);
         let rename = rename.get_untracked();
+        let keep_state = keep_state.get_untracked();
         let navigate = navigate.clone();
         leptos::task::spawn_local(async move {
             let old = code.get_value();
-            match api::move_task(auth, &old, &chosen, rename).await {
+            match api::move_task(auth, &old, &chosen, rename, keep_state).await {
                 // A rename: the page of the old code is not the page of
                 // the item now. Go to the page of the new code (a new
                 // page, so no reload here).
@@ -2231,6 +2234,7 @@ fn MoveBoardControl(
                                 value=value
                             />
                             <Switch checked=rename label="Give it a code of the new board"/>
+                            <Switch checked=keep_state label="Keep the state"/>
                             <Button
                                 size="xs"
                                 disabled=move || value.get() == THIS_BOARD

@@ -454,7 +454,8 @@
 }
 
 /* KAIROS-T-0416: an owner lane (group-by-owner view). */
-.kairos-board__lane--owner {
+.kairos-board__lane--owner,
+.kairos-board__lane--team {
   border-left: 3px solid var(--ok);
 }
 

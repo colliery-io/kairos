@@ -126,8 +126,32 @@ On a delivery, initiative or strategy board, select **Group by owner**, or add
 
 Your lane is first, then the lanes of the other people by name, then
 **No owner**. The board shows one grouping at a time. **Group by owner** turns
-off **Group by repository** (`?by_repo=1`), and the reverse. You cannot change the owner when you move a card
+off **Group by repository** (`?by_repo=1`) and **Group by team**
+(`?by_team=1`), and the reverse. You cannot change the owner when you move a card
 to a different lane. You can move a card to a different column in its lane.
+
+## Show the work of a delivery stream
+
+An initiative board and a strategy board have a **Stream** filter. Select a
+delivery stream, or add `?stream=<slug>` to the URL. The board shows each item
+that has one or more teams of the stream. The URL opens the same view for a
+different person. If the organization does not have the stream, the page shows
+an error.
+
+The board uses one of the filters **Team** and **Stream** at a time.
+
+## Group the cards by team
+
+On an initiative or strategy board, select **Group by team**, or add
+`?by_team=1` to the URL. The board shows one lane for each team that has a card.
+The last lane, **No team**, has the items with no team.
+
+An item with 3 teams has a card in 3 lanes. The number on a lane is the number
+of its cards. With a **Stream** filter, the board shows only the lanes of the
+teams of that stream.
+
+You can move a card to a different column in its lane. If you drop a card in a
+different lane, nothing changes. To change the teams of an item, open the item.
 
 ## Collapse a lane
 

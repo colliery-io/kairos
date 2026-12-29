@@ -103,6 +103,9 @@ struct DragData {
     /// The user id of the owner of the card (KAIROS-T-0416): an owner
     /// lane accepts only the drops of its own cards.
     owner: Option<String>,
+    /// The lane the card is dragged FROM (KAIROS-T-0910): one card is in
+    /// the lane of each of its teams, so the card alone does not say it.
+    from_lane: GroupLane,
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +165,8 @@ fn drop_effect(drag: &DragData, column_id: &str, lane: Option<&str>) -> Option<D
 /// [`drop_effect`] in a lane of a grouped board. The owner grouping is
 /// read-only (KAIROS-T-0416): a drop into the lane of a different owner
 /// does nothing. In the lane of the card, a drop in a different column
-/// transitions as before. The repository grouping keeps its rule
+/// transitions as before. The team grouping has the same rule
+/// (KAIROS-T-0910). The repository grouping keeps its rule
 /// (KAIROS-T-0109). Pure, host-tested.
 fn grouped_drop_effect(
     drag: &DragData,
@@ -173,6 +177,9 @@ fn grouped_drop_effect(
     if let GroupLane::Owner(owner) = group
         && drag.owner != *owner
     {
+        return None;
+    }
+    if matches!(group, GroupLane::Team(_)) && drag.from_lane != *group {
         return None;
     }
     drop_effect(drag, column_id, lane)
@@ -2005,24 +2012,41 @@ fn BoardBody(
             set_repo_query.set((!selected.is_empty()).then(|| selected.join(",")));
         }
     });
-    // KAIROS-T-0416: `?by_owner=1` groups the cards by owner. One
-    // grouping at a time: the toggle of one turns the other off.
+    // KAIROS-T-0416: `?by_owner=1` groups the cards by owner, and
+    // `?by_team=1` by team (KAIROS-T-0910). One grouping at a time: the
+    // toggle of one turns the others off.
     let (by_owner_query, set_by_owner_query) =
         query_signal_with_options::<String>("by_owner", lens_nav());
+    let (by_team_query, set_by_team_query) =
+        query_signal_with_options::<String>("by_team", lens_nav());
     let board_level = StoredValue::new(board.board_level.clone());
     let grouping = Memo::new(move |_| {
         let by_repo = by_repo_query.get();
         let by_owner = by_owner_query.get();
-        board_level.with_value(|level| grouping_of(by_repo.as_deref(), by_owner.as_deref(), level))
+        let by_team = by_team_query.get();
+        board_level.with_value(|level| {
+            grouping_of(
+                by_repo.as_deref(),
+                by_owner.as_deref(),
+                by_team.as_deref(),
+                level,
+            )
+        })
     });
-    // A URL with both: the owner grouping wins, and `by_repo` goes.
+    // A URL with more than one: the owner grouping wins, and the others go.
     Effect::new(move |_| {
-        if grouping.get() == Grouping::Owner && by_repo_query.get().is_some() {
-            set_by_repo_query.set(None);
+        if grouping.get() == Grouping::Owner {
+            if by_repo_query.get().is_some() {
+                set_by_repo_query.set(None);
+            }
+            if by_team_query.get().is_some() {
+                set_by_team_query.set(None);
+            }
         }
     });
     let group_by_repo = Memo::new(move |_| grouping.get() == Grouping::Repository);
     let group_by_owner = Memo::new(move |_| grouping.get() == Grouping::Owner);
+    let group_by_team = Memo::new(move |_| grouping.get() == Grouping::Team);
     // KAIROS-T-0491: the collapsed lanes, kept in this browser for each
     // board and grouping.
     let collapse_storage_key =
@@ -2064,9 +2088,68 @@ fn BoardBody(
     let (team_query, set_team_query) = query_signal_with_options::<String>("team", lens_nav());
     let (no_team_query, set_no_team_query) =
         query_signal_with_options::<String>("no_team", lens_nav());
+    let (stream_query, set_stream_query) =
+        query_signal_with_options::<String>("stream", lens_nav());
     let board_teams = Memo::new(move |_| summary.with(|s| s.teams.clone()));
     let team_selection = Memo::new(move |_| {
-        team_selection_of(team_query.get().as_deref(), no_team_query.get().as_deref())
+        team_selection_of(
+            team_query.get().as_deref(),
+            no_team_query.get().as_deref(),
+            stream_query.get().as_deref(),
+        )
+    });
+    // KAIROS-T-0910: the streams of the organization, and the teams of the
+    // selected one. The cards carry their teams, so the filter runs here
+    // and the live patches of the board keep working.
+    let streams = LocalResource::new(move || {
+        auth.track_session();
+        async move {
+            if team_filter_offered {
+                crate::pages::teams::api::list_streams(auth).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+    let stream_list = Memo::new(move |_| {
+        streams
+            .get()
+            .and_then(|result| result.ok())
+            .unwrap_or_default()
+    });
+    // The answer carries the filter it is for: the resource keeps its old
+    // value while a different stream loads.
+    let stream_read = LocalResource::new(move || {
+        let wanted = match team_selection.get() {
+            TeamSelection::Stream(reference) if team_filter_offered => Some(reference),
+            _ => None,
+        };
+        let list = streams.get();
+        async move {
+            let reference = wanted?;
+            let teams = match list? {
+                Err(error) => StreamTeams::Failed(error),
+                Ok(list) => match find_stream(&list, &reference) {
+                    Err(error) => StreamTeams::Failed(error),
+                    Ok(stream) => {
+                        match crate::pages::teams::api::stream_teams(auth, &stream.id).await {
+                            Ok(teams) => StreamTeams::Known(
+                                teams.into_iter().map(|team| team.slug).collect(),
+                            ),
+                            Err(error) => StreamTeams::Failed(error),
+                        }
+                    }
+                },
+            };
+            Some((reference, teams))
+        }
+    });
+    let stream_teams = Memo::new(move |_| match team_selection.get() {
+        TeamSelection::Stream(reference) if team_filter_offered => match stream_read.get() {
+            Some(Some((of, teams))) if of == reference => teams,
+            _ => StreamTeams::Loading,
+        },
+        _ => StreamTeams::Off,
     });
     let select_team = move |choice: TeamSelection| {
         let next = if team_selection.get_untracked() == choice {
@@ -2074,20 +2157,15 @@ fn BoardBody(
         } else {
             choice
         };
-        match next {
-            TeamSelection::All => {
-                set_team_query.set(None);
-                set_no_team_query.set(None);
-            }
-            TeamSelection::NoTeam => {
-                set_team_query.set(None);
-                set_no_team_query.set(Some("1".to_string()));
-            }
-            TeamSelection::Team(slug) => {
-                set_no_team_query.set(None);
-                set_team_query.set(Some(slug));
-            }
-        }
+        let (team, no_team, stream) = match next {
+            TeamSelection::All => (None, None, None),
+            TeamSelection::NoTeam => (None, Some("1".to_string()), None),
+            TeamSelection::Team(slug) => (Some(slug), None, None),
+            TeamSelection::Stream(slug) => (None, None, Some(slug)),
+        };
+        set_team_query.set(team);
+        set_no_team_query.set(no_team);
+        set_stream_query.set(stream);
     };
     // KAIROS-T-0582: the card filters "Mine" (`?mine=1`) and "Hide done"
     // (`?hide_done=1`), in the URL as the other filters.
@@ -2102,6 +2180,7 @@ fn BoardBody(
     let columns = Memo::new(move |_| {
         let selected = selected_repos.get();
         let team = team_selection.get();
+        let stream = stream_teams.get();
         let mine = mine_on.get().then(|| me.get()).flatten();
         let hide_done = hide_done_on.get();
         summary.with(|s| {
@@ -2113,7 +2192,7 @@ fn BoardBody(
                 for column in columns.iter_mut() {
                     column.cards.retain(|card| {
                         lens_admits(card, &selected)
-                            && team_admits(card, &team)
+                            && team_admits(card, &team, stream.slugs())
                             && mine_admits(card, mine.as_deref())
                     });
                 }
@@ -2129,6 +2208,12 @@ fn BoardBody(
         columns.with(|columns| owner_lanes(columns, me.as_deref()))
     });
 
+    let team_lane_list = Memo::new(move |_| {
+        let selection = team_selection.get();
+        let stream = stream_teams.get();
+        columns.with(|columns| team_lanes(columns, &selection, stream.slugs()))
+    });
+
     // KAIROS-T-0491: the ids of the lanes on screen, for "Collapse all"
     // and "Expand all".
     let shown_lanes = Memo::new(move |_| -> Vec<String> {
@@ -2140,13 +2225,12 @@ fn BoardBody(
             }),
             Grouping::Repository if is_delivery => lanes.with(|keys| {
                 keys.iter()
-                    .map(|key| {
-                        let group = match key {
-                            Some(slug) => GroupLane::Slug(slug.clone()),
-                            None => GroupLane::Unbound,
-                        };
-                        lane_id(None, &group)
-                    })
+                    .map(|key| lane_id(None, &SlugAxis::Repository.lane(key)))
+                    .collect()
+            }),
+            Grouping::Team => team_lane_list.with(|keys| {
+                keys.iter()
+                    .map(|key| lane_id(None, &SlugAxis::Team.lane(key)))
                     .collect()
             }),
             _ if is_delivery => [LANE_SUPPORT, LANE_PLANNED]
@@ -2422,15 +2506,33 @@ fn BoardBody(
                             let on = !group_by_owner.get_untracked();
                             if on {
                                 set_by_repo_query.set(None);
+                                set_by_team_query.set(None);
                             }
                             set_by_owner_query.set(on.then(|| "1".to_string()))
                         })
                         attr:data-testid="group-by-owner"
                     />
+                    // KAIROS-T-0910: a task has one team, the team of its
+                    // board, so a delivery board does not offer this.
+                    {team_filter_offered.then(|| view! {
+                        <Chip
+                            label="Group by team"
+                            active=group_by_team
+                            on_click=Callback::new(move |_| {
+                                let on = !group_by_team.get_untracked();
+                                if on {
+                                    set_by_owner_query.set(None);
+                                }
+                                set_by_team_query.set(on.then(|| "1".to_string()))
+                            })
+                            attr:data-testid="group-by-team"
+                        />
+                    })}
                 </Group>
             </div>
             {move || (team_filter_offered && (!board_teams.with(Vec::is_empty)
-                || team_selection.get() != TeamSelection::All)).then(|| view! {
+                || matches!(team_selection.get(), TeamSelection::Team(_) | TeamSelection::NoTeam)))
+                .then(|| view! {
                 <div class="kairos-board__lens" data-testid="team-filter">
                     <Group gap="xs" wrap=true>
                         <Text dimmed=true size="xs">"Team"</Text>
@@ -2465,12 +2567,63 @@ fn BoardBody(
                                 />
                             }
                         }
-                        {move || (team_selection.get() != TeamSelection::All).then(|| view! {
+                        {move || matches!(
+                            team_selection.get(),
+                            TeamSelection::Team(_) | TeamSelection::NoTeam
+                        ).then(|| view! {
                             <Button
                                 variant="subtle"
                                 size="xs"
                                 on_click=Callback::new(move |_| select_team(TeamSelection::All))
                                 attr:data-testid="clear-team-filter"
+                            >
+                                "Clear"
+                            </Button>
+                        })}
+                    </Group>
+                </div>
+            })}
+            // KAIROS-T-0910: the stream filter.
+            {move || (team_filter_offered && (!stream_list.with(Vec::is_empty)
+                || stream_teams.with(|s| *s != StreamTeams::Off))).then(|| view! {
+                <div class="kairos-board__lens" data-testid="stream-filter">
+                    <Group gap="xs" wrap=true>
+                        <Text dimmed=true size="xs">"Stream"</Text>
+                        <For
+                            each=move || stream_list.get()
+                            key=|stream| (stream.id.clone(), stream.slug.clone())
+                            children=move |stream: crate::pages::teams::api::DeliveryStream| {
+                                let (id, slug) = (stream.id, stream.slug);
+                                let choice = slug.clone();
+                                let attr = slug.clone();
+                                // A link can name the stream by its id.
+                                let is_on = Memo::new(move |_| {
+                                    team_selection.with(|t| matches!(
+                                        t, TeamSelection::Stream(of) if *of == slug || *of == id
+                                    ))
+                                });
+                                view! {
+                                    <Chip
+                                        label=attr.clone()
+                                        active=is_on
+                                        on_click=Callback::new(move |_| {
+                                            select_team(if is_on.get_untracked() {
+                                                TeamSelection::All
+                                            } else {
+                                                TeamSelection::Stream(choice.clone())
+                                            })
+                                        })
+                                        attr:data-stream=attr
+                                    />
+                                }
+                            }
+                        />
+                        {move || stream_teams.with(|s| *s != StreamTeams::Off).then(|| view! {
+                            <Button
+                                variant="subtle"
+                                size="xs"
+                                on_click=Callback::new(move |_| select_team(TeamSelection::All))
+                                attr:data-testid="clear-stream-filter"
                             >
                                 "Clear"
                             </Button>
@@ -2526,8 +2679,16 @@ fn BoardBody(
             // sideways together, so the columns of the lanes stay in line.
             // It knows the number of columns, so a lane is as wide as its
             // columns at their readable floor (app.css).
-            let lanes_style =
-                move || lanes_vars(columns.with(Vec::len).max(1), narrow.with(Vec::len));
+            // KAIROS-T-0910: no lanes while the stream filter has no
+            // teams, so an unknown stream is not an empty board.
+            let board_shown = Memo::new(move |_| stream_teams.with(StreamTeams::board_shown));
+            let lanes_style = move || {
+                if board_shown.get() {
+                    lanes_vars(columns.with(Vec::len).max(1), narrow.with(Vec::len))
+                } else {
+                    "display: none".to_string()
+                }
+            };
             let owner_view = move || view! {
                 <For
                     each=move || owner_lane_list.get()
@@ -2552,7 +2713,7 @@ fn BoardBody(
                                 key=|lane: &LaneKey| lane.clone()
                                 children=move |lane: LaneKey| {
                                     view! {
-                                        <RepoLaneSection repo=lane columns drag powers on_drop/>
+                                        <SlugLaneSection axis=SlugAxis::Repository slug=lane columns drag powers on_drop/>
                                     }
                                 }
                             />
@@ -2572,6 +2733,19 @@ fn BoardBody(
                 view! {
                     {move || if group_by_owner.get() {
                         owner_view().into_any()
+                    } else if group_by_team.get() {
+                        view! {
+                            <For
+                                each=move || team_lane_list.get()
+                                key=|lane: &LaneKey| lane.clone()
+                                children=move |lane: LaneKey| {
+                                    view! {
+                                        <SlugLaneSection axis=SlugAxis::Team slug=lane columns drag powers on_drop/>
+                                    }
+                                }
+                            />
+                        }
+                        .into_any()
                     } else {
                         view! { <LaneColumns lane=None group=GroupLane::Any columns drag powers on_drop/> }
                             .into_any()
@@ -2580,7 +2754,7 @@ fn BoardBody(
                 .into_any()
             };
             let shown_lane_ids = move || shown_lanes.get();
-            let lane_actions = move || (!shown_lane_ids().is_empty()).then(|| view! {
+            let lane_actions = move || (board_shown.get() && !shown_lane_ids().is_empty()).then(|| view! {
                 <div class="kairos-board__lane-actions">
                     <Group gap="xs">
                         <Button
@@ -2603,6 +2777,17 @@ fn BoardBody(
                 </div>
             });
             view! {
+                {move || match stream_teams.get() {
+                    StreamTeams::Failed(error) => Some(view! {
+                        <div data-testid="stream-error">
+                            <ErrorState error on_retry=Callback::new(move |_| streams.refetch())/>
+                        </div>
+                    }.into_any()),
+                    StreamTeams::Loading => Some(view! {
+                        <Loading label="Loading the stream…"/>
+                    }.into_any()),
+                    StreamTeams::Off | StreamTeams::Known(_) => None,
+                }}
                 {lane_actions}
                 <div class="kairos-board__lanes" style=lanes_style>{lanes_view}</div>
             }
@@ -2794,8 +2979,8 @@ fn LaneSection(
     }
 }
 
-/// Which cards a lane shows: by repository (KAIROS-T-0109) or by owner
-/// (KAIROS-T-0416).
+/// Which cards a lane shows: by repository (KAIROS-T-0109), by owner
+/// (KAIROS-T-0416) or by team (KAIROS-T-0910).
 #[derive(Clone, Debug, PartialEq)]
 enum GroupLane {
     /// Every card.
@@ -2806,6 +2991,9 @@ enum GroupLane {
     Unbound,
     /// The cards of this owner (a user id), or with no owner (`None`).
     Owner(Option<String>),
+    /// The cards that have this team (a slug), or no team (`None`). A card
+    /// with 3 teams is in 3 lanes.
+    Team(Option<String>),
 }
 
 impl GroupLane {
@@ -2815,6 +3003,8 @@ impl GroupLane {
             GroupLane::Slug(slug) => card.repository.as_deref() == Some(slug.as_str()),
             GroupLane::Unbound => card.repository.is_none(),
             GroupLane::Owner(owner) => owner_key(card) == owner.as_deref(),
+            GroupLane::Team(Some(slug)) => card.teams.contains(slug),
+            GroupLane::Team(None) => card.teams.is_empty(),
         }
     }
 }
@@ -2837,13 +3027,14 @@ fn lane_admits(card: &CardModel, lane: Option<&str>, group: &GroupLane) -> bool 
 
 /// The id of a lane in the collapsed set: `support` or `planned`,
 /// `repo:<slug>` (`repo:` with no repository), `owner:<user id>`
-/// (`owner:` with no owner).
+/// (`owner:` with no owner), `team:<slug>` (`team:` with no team).
 fn lane_id(lane: Option<&str>, group: &GroupLane) -> String {
     match group {
         GroupLane::Any => lane.unwrap_or("all").to_string(),
         GroupLane::Slug(slug) => format!("repo:{slug}"),
         GroupLane::Unbound => "repo:".to_string(),
         GroupLane::Owner(owner) => format!("owner:{}", owner.as_deref().unwrap_or_default()),
+        GroupLane::Team(team) => format!("team:{}", team.as_deref().unwrap_or_default()),
     }
 }
 
@@ -2853,6 +3044,7 @@ fn grouping_name(grouping: Grouping) -> &'static str {
         Grouping::Level => "level",
         Grouping::Repository => "repository",
         Grouping::Owner => "owner",
+        Grouping::Team => "team",
     }
 }
 
@@ -3160,21 +3352,76 @@ enum TeamSelection {
     All,
     Team(String),
     NoTeam,
+    /// The teams of a delivery stream (KAIROS-T-0910), by its slug or id.
+    Stream(String),
 }
 
-/// The selection from the two query values. `no_team=1` wins over a team:
-/// the server refuses the two together, and the GUI never writes both.
-fn team_selection_of(team: Option<&str>, no_team: Option<&str>) -> TeamSelection {
-    match (team, no_team) {
-        (_, Some("1")) => TeamSelection::NoTeam,
-        (Some(slug), _) if !slug.is_empty() => TeamSelection::Team(slug.to_string()),
+/// The selection from the query values. `no_team=1` wins over a team, and
+/// a team over a stream: the server refuses two together, and the GUI
+/// never writes two.
+fn team_selection_of(
+    team: Option<&str>,
+    no_team: Option<&str>,
+    stream: Option<&str>,
+) -> TeamSelection {
+    match (team, no_team, stream) {
+        (_, Some("1"), _) => TeamSelection::NoTeam,
+        (Some(slug), _, _) if !slug.is_empty() => TeamSelection::Team(slug.to_string()),
+        (_, _, Some(slug)) if !slug.is_empty() => TeamSelection::Stream(slug.to_string()),
         _ => TeamSelection::All,
     }
 }
 
+/// The teams of the stream of the filter (KAIROS-T-0910).
+#[derive(Clone, PartialEq)]
+enum StreamTeams {
+    /// The view has no stream filter.
+    Off,
+    Loading,
+    /// The slugs of the teams of the stream.
+    Known(Vec<String>),
+    /// The stream is not in the organization, or a read failed.
+    Failed(ApiError),
+}
+
+impl StreamTeams {
+    fn slugs(&self) -> &[String] {
+        match self {
+            StreamTeams::Known(slugs) => slugs,
+            _ => &[],
+        }
+    }
+
+    /// The board can show its cards: a filter that did not resolve must
+    /// not look like an empty board.
+    fn board_shown(&self) -> bool {
+        matches!(self, StreamTeams::Off | StreamTeams::Known(_))
+    }
+}
+
+/// The stream that a link names, by slug or id, or the refusal that the
+/// page shows. Pure, host-tested.
+fn find_stream<'a>(
+    streams: &'a [crate::pages::teams::api::DeliveryStream],
+    reference: &str,
+) -> Result<&'a crate::pages::teams::api::DeliveryStream, ApiError> {
+    streams
+        .iter()
+        .find(|stream| stream.slug == reference || stream.id == reference)
+        .ok_or_else(|| ApiError::Http {
+            status: 422,
+            message: format!(
+                "The delivery stream {reference:?} is not in the organization. Select a \
+                 stream of the list, or clear the filter."
+            ),
+            code: None,
+        })
+}
+
 /// Does the team filter admit this card? It narrows the STRATEGIES and
-/// the INITIATIVES only — tasks always stay.
-fn team_admits(card: &CardModel, selection: &TeamSelection) -> bool {
+/// the INITIATIVES only — tasks always stay. `stream_teams` are the teams
+/// of the selected stream.
+fn team_admits(card: &CardModel, selection: &TeamSelection, stream_teams: &[String]) -> bool {
     if !matches!(card.kind, EntityKind::Strategy | EntityKind::Initiative) {
         return true;
     }
@@ -3182,7 +3429,35 @@ fn team_admits(card: &CardModel, selection: &TeamSelection) -> bool {
         TeamSelection::All => true,
         TeamSelection::NoTeam => card.teams.is_empty(),
         TeamSelection::Team(slug) => card.teams.contains(slug),
+        TeamSelection::Stream(_) => card.teams.iter().any(|team| stream_teams.contains(team)),
     }
+}
+
+/// The team lanes of the cards (KAIROS-T-0910): one for each team that has
+/// a card, by slug, then the cards with no team (`None`). The team filter
+/// narrows the lanes too: a stream gives the lanes of its teams only, and
+/// a team its one lane.
+fn team_lanes(
+    columns: &[ColumnModel],
+    selection: &TeamSelection,
+    stream_teams: &[String],
+) -> Vec<LaneKey> {
+    let mut slugs = std::collections::BTreeSet::new();
+    let mut no_team = false;
+    for card in columns.iter().flat_map(|column| column.cards.iter()) {
+        no_team |= card.teams.is_empty();
+        slugs.extend(card.teams.iter().filter(|slug| match selection {
+            TeamSelection::Team(only) => *slug == only,
+            TeamSelection::Stream(_) => stream_teams.contains(slug),
+            TeamSelection::All | TeamSelection::NoTeam => true,
+        }));
+    }
+    slugs
+        .into_iter()
+        .cloned()
+        .map(Some)
+        .chain(no_team.then_some(None))
+        .collect()
 }
 
 /// Does the lens admit this card? The filter narrows TASKS only — other
@@ -3196,8 +3471,8 @@ fn lens_admits(card: &CardModel, selected: &[String]) -> bool {
             .is_some_and(|slug| selected.contains(slug))
 }
 
-/// A group-by-repository lane's identity: `Some(slug)` or the unbound
-/// remainder (`None`). The keyed `<For>` diffs lanes on it.
+/// The identity of a repository lane or a team lane: `Some(slug)`, or the
+/// cards with none (`None`). The keyed `<For>` diffs lanes on it.
 type LaneKey = Option<String>;
 
 /// The group-by-repository lanes: one per EFFECTIVE selection (every
@@ -3227,14 +3502,24 @@ enum Grouping {
     Repository,
     /// One lane for each owner (`?by_owner=1`).
     Owner,
+    /// One lane for each team (`?by_team=1`, the boards of initiatives and
+    /// of strategies).
+    Team,
 }
 
-/// The grouping from the two query values and the board level. When the
-/// URL has both, the owner grouping wins (the GUI then removes
-/// `by_repo`).
-fn grouping_of(by_repo: Option<&str>, by_owner: Option<&str>, board_level: &str) -> Grouping {
+/// The grouping from the query values and the board level. When the URL
+/// has more than one, the owner grouping wins (the GUI then removes the
+/// others).
+fn grouping_of(
+    by_repo: Option<&str>,
+    by_owner: Option<&str>,
+    by_team: Option<&str>,
+    board_level: &str,
+) -> Grouping {
     if by_owner == Some("1") {
         Grouping::Owner
+    } else if by_team == Some("1") && board_level != "delivery" {
+        Grouping::Team
     } else if by_repo == Some("1") && board_level == "delivery" {
         Grouping::Repository
     } else {
@@ -3363,21 +3648,37 @@ fn OwnerLaneSection(
     }
 }
 
-/// One repository lane on a delivery board (KAIROS-T-0109): the columns
-/// narrowed to tasks bound to `repo` (`None` = the unbound remainder).
+/// What a [`SlugLaneSection`] groups by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SlugAxis {
+    Repository,
+    Team,
+}
+
+impl SlugAxis {
+    fn lane(self, slug: &LaneKey) -> GroupLane {
+        match (self, slug) {
+            (SlugAxis::Repository, Some(slug)) => GroupLane::Slug(slug.clone()),
+            (SlugAxis::Repository, None) => GroupLane::Unbound,
+            (SlugAxis::Team, slug) => GroupLane::Team(slug.clone()),
+        }
+    }
+}
+
+/// One repository lane on a delivery board (KAIROS-T-0109), or one team
+/// lane on a board of initiatives or strategies (KAIROS-T-0910): the
+/// columns narrowed to the cards of `slug` (`None` = the cards with none).
 /// Drops here transition only — no lane axis to re-lane into.
 #[component]
-fn RepoLaneSection(
-    repo: Option<String>,
+fn SlugLaneSection(
+    axis: SlugAxis,
+    slug: LaneKey,
     columns: Memo<Vec<ColumnModel>>,
     drag: RwSignal<Option<DragData>>,
     powers: Signal<BoardPowers>,
     on_drop: Callback<CardDrop>,
 ) -> impl IntoView {
-    let lane = match &repo {
-        Some(slug) => GroupLane::Slug(slug.clone()),
-        None => GroupLane::Unbound,
-    };
+    let lane = axis.lane(&slug);
     let count_lane = lane.clone();
     let count = Memo::new(move |_| {
         columns.with(|columns| {
@@ -3388,19 +3689,32 @@ fn RepoLaneSection(
                 .count()
         })
     });
-    let label = repo.clone().unwrap_or_else(|| "No repository".to_string());
-    let attr = repo.clone().unwrap_or_default();
+    let label = slug.clone().unwrap_or_else(|| {
+        match axis {
+            SlugAxis::Repository => "No repository",
+            SlugAxis::Team => "No team",
+        }
+        .to_string()
+    });
+    let attr = slug.unwrap_or_default();
+    let (repo_attr, team_attr) = match axis {
+        SlugAxis::Repository => (Some(attr), None),
+        SlugAxis::Team => (None, Some(attr)),
+    };
     let id = lane_id(None, &lane);
     let collapsed = lane_collapsed(id.clone());
     let id_attr = id.clone();
     let lane = StoredValue::new(lane);
     view! {
         <section
-            class="kairos-board__lane kairos-board__lane--repo"
+            class="kairos-board__lane"
+            class:kairos-board__lane--repo=axis == SlugAxis::Repository
+            class:kairos-board__lane--team=axis == SlugAxis::Team
             class:kairos-board__lane--empty=move || count.get() == 0
             class:kairos-board__lane--collapsed=collapsed
             data-lane-id=id_attr
-            data-repo-lane=attr
+            data-repo-lane=repo_attr
+            data-team-lane=team_attr
         >
             <header class="kairos-board__lane-head">
                 <Group gap="xs">
@@ -3493,7 +3807,8 @@ fn LaneSummary(
 fn LaneColumns(
     lane: Option<&'static str>,
     /// Repository narrowing for the group-by-repo view (KAIROS-T-0109),
-    /// or owner narrowing for the group-by-owner view (KAIROS-T-0416).
+    /// owner narrowing for the group-by-owner view (KAIROS-T-0416), or team
+    /// narrowing for the group-by-team view (KAIROS-T-0910).
     group: GroupLane,
     columns: Memo<Vec<ColumnModel>>,
     drag: RwSignal<Option<DragData>>,
@@ -3732,6 +4047,7 @@ fn LaneColumns(
                                                 claim state owner owner_name days teams progress blocks
                                                 targets=targets_for_cards.get_value()
                                                 source_column=column_for_cards.get_value()
+                                                from_lane=group.get_value()
                                                 drag powers
                                             />
                                         }
@@ -3977,6 +4293,8 @@ fn ItemCard(
     targets: Vec<(String, String)>,
     /// The column this card currently sits in (the drag's source).
     source_column: String,
+    /// The lane this card is in (KAIROS-T-0910).
+    from_lane: GroupLane,
     /// The board's in-flight drag; this card writes itself here on
     /// dragstart so legal drop zones light up and accept the drop.
     drag: RwSignal<Option<DragData>>,
@@ -4037,6 +4355,7 @@ fn ItemCard(
                     source_column: source_column.clone(),
                     work_class: drag_work_class.clone(),
                     owner: owner.clone(),
+                    from_lane: from_lane.clone(),
                 }));
             }
             on:dragend=move |_| drag.set(None)
@@ -5571,6 +5890,7 @@ mod tests {
             source_column: "c-src".into(),
             work_class: work_class.map(str::to_string),
             owner: None,
+            from_lane: GroupLane::Any,
         };
         // Same column, same lane: no-op.
         assert_eq!(
@@ -5876,20 +6196,35 @@ mod tests {
     /// each level, the repository grouping on delivery only.
     #[test]
     fn the_grouping_comes_from_the_query_and_the_level() {
-        assert_eq!(grouping_of(None, None, "delivery"), Grouping::Level);
+        assert_eq!(grouping_of(None, None, None, "delivery"), Grouping::Level);
         assert_eq!(
-            grouping_of(Some("1"), None, "delivery"),
+            grouping_of(Some("1"), None, None, "delivery"),
             Grouping::Repository
         );
-        assert_eq!(grouping_of(None, Some("1"), "delivery"), Grouping::Owner);
         assert_eq!(
-            grouping_of(Some("1"), Some("1"), "delivery"),
+            grouping_of(None, Some("1"), None, "delivery"),
             Grouping::Owner
         );
-        assert_eq!(grouping_of(None, Some("1"), "initiative"), Grouping::Owner);
-        assert_eq!(grouping_of(None, Some("1"), "strategy"), Grouping::Owner);
-        assert_eq!(grouping_of(Some("1"), None, "strategy"), Grouping::Level);
-        assert_eq!(grouping_of(None, Some("0"), "delivery"), Grouping::Level);
+        assert_eq!(
+            grouping_of(Some("1"), Some("1"), None, "delivery"),
+            Grouping::Owner
+        );
+        assert_eq!(
+            grouping_of(None, Some("1"), None, "initiative"),
+            Grouping::Owner
+        );
+        assert_eq!(
+            grouping_of(None, Some("1"), None, "strategy"),
+            Grouping::Owner
+        );
+        assert_eq!(
+            grouping_of(Some("1"), None, None, "strategy"),
+            Grouping::Level
+        );
+        assert_eq!(
+            grouping_of(None, Some("0"), None, "delivery"),
+            Grouping::Level
+        );
     }
 
     /// KAIROS-T-0416: a drop into the lane of a different owner does
@@ -5904,6 +6239,7 @@ mod tests {
             source_column: "c-src".into(),
             work_class: Some("planned".into()),
             owner: owner.map(str::to_string),
+            from_lane: GroupLane::Any,
         };
         let sam = GroupLane::Owner(Some("u-sam".into()));
         let nobody = GroupLane::Owner(None);
@@ -5948,47 +6284,179 @@ mod tests {
         let skadi = TeamSelection::Team("skadi".into());
         assert!(team_admits(
             &with_teams(EntityKind::Initiative, &["skadi", "weir"]),
-            &skadi
+            &skadi,
+            &[]
         ));
         assert!(!team_admits(
             &with_teams(EntityKind::Initiative, &["weir"]),
-            &skadi
+            &skadi,
+            &[]
         ));
-        assert!(!team_admits(&with_teams(EntityKind::Strategy, &[]), &skadi));
+        assert!(!team_admits(
+            &with_teams(EntityKind::Strategy, &[]),
+            &skadi,
+            &[]
+        ));
         assert!(team_admits(
             &with_teams(EntityKind::Strategy, &[]),
-            &TeamSelection::NoTeam
+            &TeamSelection::NoTeam,
+            &[]
         ));
         assert!(!team_admits(
             &with_teams(EntityKind::Initiative, &["weir"]),
-            &TeamSelection::NoTeam
+            &TeamSelection::NoTeam,
+            &[]
         ));
         // A task always stays.
-        assert!(team_admits(&card(EntityKind::Task, None), &skadi));
+        assert!(team_admits(&card(EntityKind::Task, None), &skadi, &[]));
         assert!(team_admits(
             &card(EntityKind::Task, None),
-            &TeamSelection::NoTeam
+            &TeamSelection::NoTeam,
+            &[]
         ));
         assert!(team_admits(
             &with_teams(EntityKind::Initiative, &[]),
-            &TeamSelection::All
+            &TeamSelection::All,
+            &[]
         ));
     }
 
     #[test]
     fn the_team_selection_comes_from_the_query() {
-        assert_eq!(team_selection_of(None, None), TeamSelection::All);
-        assert_eq!(team_selection_of(Some(""), None), TeamSelection::All);
+        assert_eq!(team_selection_of(None, None, None), TeamSelection::All);
+        assert_eq!(team_selection_of(Some(""), None, None), TeamSelection::All);
         assert_eq!(
-            team_selection_of(Some("skadi"), None),
+            team_selection_of(Some("skadi"), None, None),
             TeamSelection::Team("skadi".into())
         );
-        assert_eq!(team_selection_of(None, Some("1")), TeamSelection::NoTeam);
         assert_eq!(
-            team_selection_of(Some("skadi"), Some("1")),
+            team_selection_of(None, Some("1"), None),
             TeamSelection::NoTeam
         );
-        assert_eq!(team_selection_of(None, Some("0")), TeamSelection::All);
+        assert_eq!(
+            team_selection_of(Some("skadi"), Some("1"), None),
+            TeamSelection::NoTeam
+        );
+        assert_eq!(team_selection_of(None, Some("0"), None), TeamSelection::All);
+    }
+
+    /// KAIROS-T-0910: a stream keeps the cards with one or more of its
+    /// teams; `team` and `no_team` win over `stream`.
+    #[test]
+    fn the_stream_filter_keeps_the_cards_of_its_teams() {
+        let portal = team_selection_of(None, None, Some("portal"));
+        assert_eq!(portal, TeamSelection::Stream("portal".into()));
+        assert_eq!(team_selection_of(None, None, Some("")), TeamSelection::All);
+        assert_eq!(
+            team_selection_of(Some("web"), None, Some("portal")),
+            TeamSelection::Team("web".into())
+        );
+        assert_eq!(
+            team_selection_of(None, Some("1"), Some("portal")),
+            TeamSelection::NoTeam
+        );
+        let teams = slugs(&["web", "platform"]);
+        let admits =
+            |of: &[&str]| team_admits(&with_teams(EntityKind::Initiative, of), &portal, &teams);
+        assert!(admits(&["data", "web"]));
+        assert!(!admits(&["data"]));
+        assert!(!admits(&[]));
+    }
+
+    /// KAIROS-T-0910: a stream that is not in the organization is an
+    /// error, and the board does not show in its place.
+    #[test]
+    fn an_unknown_stream_is_an_error() {
+        let list = vec![crate::pages::teams::api::DeliveryStream {
+            id: "s-1".into(),
+            name: "Portal".into(),
+            slug: "portal".into(),
+            description: None,
+        }];
+        assert!(find_stream(&list, "portal").is_ok_and(|s| s.id == "s-1"));
+        assert!(find_stream(&list, "s-1").is_ok_and(|s| s.slug == "portal"));
+        let Err(error) = find_stream(&list, "gone") else {
+            panic!("the stream is not there");
+        };
+        assert!(describe(&error).contains("\"gone\" is not in the organization"));
+        assert!(!StreamTeams::Failed(error).board_shown());
+        assert!(!StreamTeams::Loading.board_shown());
+        assert!(StreamTeams::Known(Vec::new()).board_shown());
+        assert!(StreamTeams::Off.board_shown());
+    }
+
+    /// KAIROS-T-0910: a card is in the lane of each of its teams, and the
+    /// team filter narrows the lanes.
+    #[test]
+    fn team_lanes_have_one_lane_for_each_team_then_no_team() {
+        let three = with_teams(EntityKind::Initiative, &["data", "platform", "web"]);
+        let free = with_teams(EntityKind::Initiative, &[]);
+        let columns = vec![
+            column_of(vec![free.clone()]),
+            column_of(vec![three.clone()]),
+        ];
+        let lanes = |columns: &[ColumnModel], selection: &TeamSelection, teams: &[&str]| {
+            team_lanes(columns, selection, &slugs(teams))
+                .into_iter()
+                .map(|lane| lane.unwrap_or_else(|| "-".into()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            lanes(&columns, &TeamSelection::All, &[]),
+            slugs(&["data", "platform", "web", "-"])
+        );
+        let of_three = [column_of(vec![three.clone()])];
+        assert_eq!(
+            lanes(
+                &of_three,
+                &TeamSelection::Stream("portal".into()),
+                &["web", "platform"]
+            ),
+            slugs(&["platform", "web"])
+        );
+        assert_eq!(
+            lanes(&of_three, &TeamSelection::Team("web".into()), &[]),
+            slugs(&["web"])
+        );
+        for team in ["data", "platform", "web"] {
+            let lane = GroupLane::Team(Some(team.into()));
+            assert!(lane.admits(&three));
+            assert!(!lane.admits(&free));
+            assert_eq!(lane_id(None, &lane), format!("team:{team}"));
+        }
+        assert!(GroupLane::Team(None).admits(&free));
+        assert!(!GroupLane::Team(None).admits(&three));
+    }
+
+    /// KAIROS-T-0910: a drop in the lane of a different team does nothing,
+    /// in each column; in the lane of the drag it transitions.
+    #[test]
+    fn a_team_lane_refuses_a_card_from_another_lane() {
+        let web = GroupLane::Team(Some("web".into()));
+        let drag = DragData {
+            kind: EntityKind::Initiative,
+            short_code: "I-1".into(),
+            targets: vec!["c-2".into()],
+            source_column: "c-src".into(),
+            work_class: None,
+            owner: None,
+            from_lane: web.clone(),
+        };
+        let effect = grouped_drop_effect(&drag, "c-2", None, &web).expect("legal");
+        assert_eq!(effect.transition_to.as_deref(), Some("c-2"));
+        for other in [GroupLane::Team(Some("data".into())), GroupLane::Team(None)] {
+            assert_eq!(grouped_drop_effect(&drag, "c-2", None, &other), None);
+            assert_eq!(grouped_drop_effect(&drag, "c-src", None, &other), None);
+        }
+    }
+
+    #[test]
+    fn the_team_grouping_is_not_for_a_delivery_board() {
+        let of = |by_owner, level| grouping_of(None, by_owner, Some("1"), level);
+        assert_eq!(of(None, "initiative"), Grouping::Team);
+        assert_eq!(of(None, "strategy"), Grouping::Team);
+        assert_eq!(of(None, "delivery"), Grouping::Level);
+        assert_eq!(of(Some("1"), "initiative"), Grouping::Owner);
     }
 
     fn slugs(list: &[&str]) -> Vec<String> {
@@ -6321,6 +6789,7 @@ mod tests {
             source_column: "c-todo".into(),
             work_class: Some(LANE_PLANNED.into()),
             owner: None,
+            from_lane: GroupLane::Any,
         };
         assert_eq!(
             refusal_note(&drag, "c-done", "Todo").as_deref(),

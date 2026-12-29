@@ -45,6 +45,9 @@
 //! round: the members of the team, and each person who is not a member but
 //! claims a task of the team or owns an initiative of the team.
 //!
+//! [`stream`] gives the stand-up of a delivery stream: a round of
+//! initiatives (KAIROS-A-0098).
+//!
 //! # The state of an item
 //!
 //! Each item has a state: Todo, Active or Blocked ([`WorkState`]).
@@ -58,6 +61,8 @@
 //! - **Todo**: each other item.
 //!
 //! Each public function operates in the CURRENT `search_path` tenant schema.
+
+pub mod stream;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -148,7 +153,8 @@ pub struct WorkItem {
     pub column_id: Uuid,
     pub column_name: String,
     pub state: WorkState,
-    /// Why the item is in the work; at least one reason.
+    /// Why the item is in the work; at least one reason. Empty in the
+    /// stand-up of a stream, which is not the work of a person.
     pub reasons: BTreeSet<WorkReason>,
     /// The claim of a task, or `None`.
     pub claim: Option<TaskClaim>,

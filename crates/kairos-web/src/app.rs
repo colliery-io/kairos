@@ -18,6 +18,7 @@
 //! | `/teams/:slug/board` | goes to the board of the team: its Board tab | KAIROS-T-0833 |
 //! | `/teams/:slug/docs` | the Docs tab of a team | KAIROS-T-0833 |
 //! | `/teams/:slug/standup` | the stand-up of the team | KAIROS-T-0723 |
+//! | `/streams/:slug/standup` | the stand-up of a delivery stream | KAIROS-T-0914 |
 //! | `/standup-groups/:id` | an AdHoc stand-up: a saved group of people | KAIROS-T-0764 |
 //! | `/standups` | the stand-ups of the person: teams and groups | KAIROS-T-0839 |
 //! | `/teams/:slug/pages/*path` | one page of the team | T-0086 |
@@ -93,6 +94,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("teams/:slug/board") view=pages::TeamBoardRedirect/>
                     <Route path=path!("teams/:slug/docs") view=pages::TeamPage/>
                     <Route path=path!("teams/:slug/standup") view=pages::StandupPage/>
+                    <Route path=path!("streams/:slug/standup") view=pages::StreamStandupPage/>
                     <Route path=path!("standup-groups/:id") view=pages::StandupGroupPage/>
                     <Route path=path!("standups") view=pages::StandupsPage/>
                     <Route path=path!("teams/:slug/pages/*path") view=pages::TeamDocPage/>

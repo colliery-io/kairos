@@ -1605,6 +1605,16 @@ impl KairosClient {
             .await
     }
 
+    /// `GET /api/delivery-streams/{id}/standup` (KAIROS-T-0914): the
+    /// stand-up of a delivery stream, by its slug or its id.
+    pub async fn stream_standup(
+        &self,
+        stream: &str,
+    ) -> Result<crate::types_work::StreamStandup, Error> {
+        self.get(&format!("/api/delivery-streams/{stream}/standup"))
+            .await
+    }
+
     /// `GET /api/standup-groups` (KAIROS-T-0764): each group of an AdHoc
     /// stand-up.
     pub async fn standup_groups(&self) -> Result<crate::types_work::StandupGroupList, Error> {

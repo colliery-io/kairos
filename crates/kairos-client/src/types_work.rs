@@ -4,7 +4,8 @@
 //!
 //! The stand-up of a team (KAIROS-T-0722, COLLIERY-I-0663): `GET
 //! /api/teams/{id}/standup`, `GET /api/teams/{id}/standup/people/{user_id}`
-//! and `GET /api/teams/{id}/standup/unclaimed`.
+//! and `GET /api/teams/{id}/standup/unclaimed`. The stand-up of a delivery
+//! stream (KAIROS-T-0914): `GET /api/delivery-streams/{id}/standup`.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -45,7 +46,8 @@ pub struct WorkItem {
     pub state: String,
     /// Why the item is in the work: `owned`, `claimed`,
     /// `under_my_initiative`, `blocked_by_my_work`, `created`, and
-    /// `unclaimed` (the last stop of a stand-up).
+    /// `unclaimed` (the last stop of a stand-up). Empty in the stand-up of
+    /// a delivery stream.
     pub reasons: Vec<String>,
     /// The board of the item.
     pub board: WorkBoard,
@@ -119,6 +121,67 @@ pub struct UnclaimedWork {
     /// The tasks on the boards of the team that no one claims, in the
     /// state `todo` or `blocked`, by short code.
     pub tasks: Vec<WorkItem>,
+}
+
+/// `GET /api/delivery-streams/{id}/standup` response (KAIROS-T-0914): the
+/// stand-up of a delivery stream. It goes around the Active initiatives of
+/// the stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct StreamStandup {
+    pub stream: StandupStream,
+    /// One stop for each Active initiative with one or more teams in the
+    /// stream. The stops with a Blocked task come first. Then the
+    /// initiative with the oldest change comes first.
+    pub stops: Vec<StreamStandupStop>,
+    /// The initiatives of the stream in a column before Active: Discovery,
+    /// Design, Ready and Decompose on the default board. In the order of
+    /// the columns.
+    pub preparing: Vec<StreamStandupInitiative>,
+}
+
+/// The delivery stream of a stand-up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct StandupStream {
+    /// Delivery stream id (UUID).
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+}
+
+/// One stop of the stand-up of a delivery stream: an initiative and its
+/// tasks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct StreamStandupStop {
+    pub initiative: WorkItem,
+    /// Each team of the initiative, by slug. A team can be outside the
+    /// stream.
+    pub teams: Vec<StandupTeam>,
+    /// The completed tasks of the initiative. A cancelled task does not
+    /// count.
+    pub tasks_completed: i64,
+    /// All the tasks of the initiative, cancelled tasks too.
+    pub tasks_total: i64,
+    /// The Active and the Blocked tasks of the initiative, by short code. A
+    /// task can be of a team outside the stream.
+    pub tasks: Vec<StreamStandupTask>,
+}
+
+/// A task of a stop of the stand-up of a delivery stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct StreamStandupTask {
+    pub task: WorkItem,
+    /// The team of the board of the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<StandupTeam>,
+}
+
+/// An initiative that is not Active yet, in the stand-up of a delivery
+/// stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct StreamStandupInitiative {
+    pub initiative: WorkItem,
+    /// Each team of the initiative, by slug.
+    pub teams: Vec<StandupTeam>,
 }
 
 /// A person of the group of an AdHoc stand-up (KAIROS-T-0764).

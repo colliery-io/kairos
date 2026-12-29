@@ -194,7 +194,7 @@ fn filtered_sql() -> String {
 /// The teams of the delivery stream `stream_id` (KAIROS-T-0909). An
 /// archived team can be in the set: no item has it
 /// ([`crate::item_teams`]).
-fn stream_team_ids(
+pub(crate) fn stream_team_ids(
     conn: &mut PgConnection,
     stream_id: Uuid,
 ) -> Result<std::collections::HashSet<Uuid>, DieselError> {

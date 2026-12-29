@@ -145,13 +145,17 @@ fn family_of(entity_type: &str) -> Family {
 /// mixes boards), who has it when that is not the person of the page, and
 /// the board and the column. Then the open blockers.
 #[component]
-fn WorkCard(
+pub(super) fn WorkCard(
     item: WorkItem,
     #[prop(optional_no_strip)] about: Option<String>,
     /// Mark a card in the state Blocked: a list with no columns needs it
     /// (KAIROS-T-0838).
     #[prop(optional)]
     mark_blocked: bool,
+    /// The slugs of the teams to name (KAIROS-T-0914): the stand-up of a
+    /// stream mixes teams.
+    #[prop(optional)]
+    teams: Vec<String>,
 ) -> impl IntoView {
     let holder = who(&item, about.as_deref());
     let WorkItem {
@@ -181,6 +185,12 @@ fn WorkCard(
                     </span>
                 })}
                 <span data-testid="work-board" data-board=board.slug>{place}</span>
+                {teams.into_iter().map(|slug| {
+                    let attr = slug.clone();
+                    view! {
+                        <span class="kairos-card__team" data-team=attr title="team">{slug}</span>
+                    }
+                }).collect_view()}
                 {blocked.then(|| view! {
                     <span data-testid="work-blocked"><Pill color=token::GOLD>"Blocked"</Pill></span>
                 })}

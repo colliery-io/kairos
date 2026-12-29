@@ -10,6 +10,9 @@
 //!   counts for alice.
 //! - `GET /api/teams/{id}/standup/unclaimed` gives the Todo and Blocked
 //!   tasks of the team that no one claims.
+//! - `GET /api/delivery-streams/{id}/standup` gives the Active initiatives
+//!   of the stream with their tasks, and the initiatives in preparation
+//!   (KAIROS-T-0914).
 //! - An unknown team and an unknown person give 404. An unknown query
 //!   parameter gives 400.
 //!
@@ -31,7 +34,10 @@ use common::{
 use kairos_client::KairosClient;
 use kairos_client::types::{CreateInitiativeRequest, CreateTaskRequest};
 use kairos_client::types_meta::CreateRelationshipRequest;
-use kairos_client::types_org::{AddBoardMemberRequest, AddTeamMemberRequest, CreateTeamRequest};
+use kairos_client::types_org::{
+    AddBoardMemberRequest, AddStreamTeamRequest, AddTeamMemberRequest, CreateStreamRequest,
+    CreateTeamRequest,
+};
 use kairos_client::types_service_accounts::CreateApiKeyRequest;
 use kairos_client::types_work::WorkItem;
 use kairos_db::models::{NewOrganizationMember, OrgRole};
@@ -277,6 +283,57 @@ async fn the_stand_up_routes_give_the_round_the_lanes_and_the_unclaimed_stop() {
     assert_eq!(unclaimed.tasks[0].reasons, vec!["unclaimed"]);
 
     let status = |e: kairos_client::Error| e.status();
+    // --- KAIROS-T-0914: the stand-up of a delivery stream. bob, a member
+    // with no capability, reads it by slug and by id.
+    let stream = svc
+        .create_stream(&CreateStreamRequest {
+            name: "Portal".into(),
+            slug: "portal".into(),
+            description: None,
+        })
+        .await
+        .expect("stream");
+    let web_team = svc.standup("web").await.expect("web").team.id;
+    svc.add_stream_team(
+        &stream.id,
+        &AddStreamTeamRequest {
+            team_id: web_team.clone(),
+        },
+    )
+    .await
+    .expect("stream team");
+    let before = bob.stream_standup("portal").await.expect("by slug");
+    assert_eq!(before.stream.name, "Portal");
+    assert!(before.stops.is_empty(), "the initiative is in Discovery");
+    assert_eq!(before.preparing[0].initiative.title, "web initiative");
+    assert_eq!(before.preparing[0].initiative.column_name, "Discovery");
+    let steps: HashMap<String, String> = columns(&svc, "initiatives").await;
+    for name in ["Design", "Decompose", "Ready", "Active"] {
+        svc.transition_initiative(&initiative, &steps[name])
+            .await
+            .unwrap_or_else(|e| panic!("{initiative} to {name}: {e}"));
+    }
+    let after = bob.stream_standup(&stream.id).await.expect("by id");
+    assert!(after.preparing.is_empty());
+    let [stop] = after.stops.as_slice() else {
+        panic!("one stop: {:?}", after.stops);
+    };
+    assert_eq!(stop.initiative.short_code, initiative);
+    assert_eq!(
+        stop.initiative.owner.as_ref().map(|o| o.user_id.clone()),
+        Some(alice_id.to_string())
+    );
+    assert_eq!((stop.tasks_completed, stop.tasks_total), (0, 1));
+    assert_eq!(stop.teams[0].id, web_team);
+    assert_eq!(stop.tasks[0].task.title, "web claim");
+    let claim = stop.tasks[0].task.claim.as_ref().expect("the claim");
+    assert_eq!(claim.user_id, alice_id.to_string());
+    assert_eq!(stop.tasks[0].team.as_ref().expect("a team").slug, "web");
+    assert_eq!(
+        bob.stream_standup("nope").await.map_err(status).err(),
+        Some(Some(404))
+    );
+
     // --- svc is not a member of web, and claims a web task: svc gets a
     // turn, marked (Dylan, 2026-10-29).
     let svc_claim = task(&svc, &web_board, "svc claim").await;

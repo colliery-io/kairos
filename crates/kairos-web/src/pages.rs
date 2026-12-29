@@ -373,6 +373,13 @@ pub use standup::StandupPage;
 mod standup_groups;
 pub use standup_groups::{StandupGroupPage, StandupsPage};
 
+// ---------------------------------------------------------------------------
+// /streams/:slug/standup — the stand-up of a delivery stream: a round of
+// its Active initiatives (KAIROS-T-0914).
+// ---------------------------------------------------------------------------
+mod stream_standup;
+pub use stream_standup::StreamStandupPage;
+
 /// Router fallback.
 #[component]
 pub fn NotFoundPage() -> impl IntoView {

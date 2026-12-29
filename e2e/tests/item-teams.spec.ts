@@ -9,16 +9,20 @@
 //   4. a new initiative has no team; on its page the picker sets "web" by
 //      hand, and a second session on the board sees the pill arrive
 //      without a reload; Remove clears it again
+//   5. KAIROS-T-0910: "Group by team" gives a card in the lane of each of
+//      its teams, a drag between two lanes changes nothing, and the stream
+//      filter is a link; an unknown stream is an error
 //
 // The new initiative is the only write, and it is the spec's own.
 
 import { test, expect, type Page } from '@playwright/test';
+import { dragTo } from '../helpers/drag';
 
-async function login(page: Page): Promise<void> {
+async function login(page: Page, person = 'alice'): Promise<void> {
   await page.goto('/');
   await page.waitForSelector('#login', { timeout: 30_000 });
-  await page.fill('#login', 'alice@kairos.test');
-  await page.fill('#password', 'alice-password');
+  await page.fill('#login', `${person}@kairos.test`);
+  await page.fill('#password', `${person}-password`);
   await page.click('#submit-login');
   await page.waitForURL((url) => url.pathname === '/' || url.pathname.startsWith('/boards'), {
     timeout: 30_000,
@@ -81,6 +85,88 @@ test('item teams: pills, the team filter, and the picker', async ({ page, browse
     await expect(card(page, 'Portal sign-up flow')).toBeVisible();
   });
 
+  const lane = (p: Page, team: string) =>
+    p.locator(`.kairos-board__lane--team[data-team-lane="${team}"]`);
+  const inLane = (p: Page, team: string, text: string) =>
+    lane(p, team).locator('article.kairos-card', { hasText: text });
+
+  await test.step('the team lanes: one card in the lane of each team', async () => {
+    await page.getByTestId('group-by-owner').click();
+    await page.getByTestId('group-by-team').click();
+    await expect(page).toHaveURL(/by_team=1/);
+    await expect(page).not.toHaveURL(/by_owner/);
+    await expect(inLane(page, 'web', 'Portal sign-up flow')).toHaveCount(1);
+    await expect(inLane(page, 'platform', 'Portal sign-up flow')).toHaveCount(1);
+    await expect(inLane(page, '', title)).toHaveCount(1);
+    await expect(inLane(page, 'web', title)).toHaveCount(0);
+    // The lane head counts the cards of the lane.
+    const web = lane(page, 'web');
+    const cards = await web.locator('article.kairos-card').count();
+    await expect(web.locator('.kairos-board__lane-head')).toContainText(String(cards));
+  });
+
+  await test.step('a drag between two team lanes changes nothing', async () => {
+    let writes = 0;
+    page.on('request', (request) => {
+      if (request.method() !== 'GET' && request.url().includes('/api/')) writes += 1;
+    });
+    const next = (team: string) =>
+      lane(page, team).locator('.kairos-board__column', { hasText: 'Design' });
+    // The start of a drag moves no lane: a lane that moves takes the card
+    // from under the pointer, and the browser then ends the drag.
+    const held = inLane(page, '', title);
+    await held.scrollIntoViewIfNeeded();
+    const before = await held.boundingBox();
+    await held.dispatchEvent('dragstart', {
+      dataTransfer: await page.evaluateHandle(() => new DataTransfer()),
+    });
+    await expect(page.getByTestId('no-transition').first()).toBeVisible();
+    expect(await held.boundingBox()).toEqual(before);
+    await held.dispatchEvent('dragend');
+    await expect(page.getByTestId('no-transition')).toHaveCount(0);
+
+    await dragTo(page, inLane(page, '', title), next('web'));
+    await expect(inLane(page, '', title)).toHaveCount(1);
+    await expect(inLane(page, 'web', title)).toHaveCount(0);
+    await expect(next('').locator('article.kairos-card', { hasText: title })).toHaveCount(0);
+    expect(writes).toBe(0);
+    // The same drag in the lane of the card moves the item.
+    await dragTo(page, inLane(page, '', title), next(''));
+    await expect(next('').locator('article.kairos-card', { hasText: title })).toHaveCount(1);
+    await expect.poll(() => writes).toBe(1);
+  });
+
+  await test.step('the stream filter is a link, with the lanes of its teams only', async () => {
+    await page.getByTestId('stream-filter').locator('[data-stream="customer-portal"]').click();
+    await expect(page).toHaveURL(/stream=customer-portal/);
+    await expect(inLane(page, 'web', 'Portal sign-up flow')).toHaveCount(1);
+    await expect(inLane(page, 'platform', 'Portal sign-up flow')).toHaveCount(1);
+    await expect(lane(page, '')).toHaveCount(0);
+
+    const link = page.url();
+    const other = await browser.newPage();
+    await login(other, 'bob');
+    await other.goto(link);
+    await expect(inLane(other, 'web', 'Portal sign-up flow')).toHaveCount(1, { timeout: 30_000 });
+    await expect(lane(other, '')).toHaveCount(0);
+
+    await other.goto('/boards/initiatives?stream=no-such-stream');
+    await expect(other.getByTestId('stream-error')).toContainText('no-such-stream', {
+      timeout: 30_000,
+    });
+    await expect(other.locator('.kairos-board__lanes')).toBeHidden();
+
+    await other.goto('/boards/platform-delivery');
+    await expect(other.getByTestId('group-by-owner')).toBeVisible({ timeout: 30_000 });
+    await expect(other.getByTestId('group-by-team')).toHaveCount(0);
+    await expect(other.getByTestId('stream-filter')).toHaveCount(0);
+    await other.close();
+
+    await page.getByTestId('clear-stream-filter').click();
+    await page.getByTestId('group-by-team').click();
+    await expect(page).not.toHaveURL(/stream=|by_team/);
+  });
+
   // A second session on the board: the pill arrives live.
   const watcher = await browser.newPage();
   await login(watcher);
@@ -101,6 +187,10 @@ test('item teams: pills, the team filter, and the picker', async ({ page, browse
     await expect(
       card(watcher, title).locator('.kairos-card__team[data-team="web"]'),
     ).toBeVisible({ timeout: 15_000 });
+    // KAIROS-T-0910: a team set by hand gives a card in its lane.
+    await watcher.getByTestId('group-by-team').click();
+    await expect(inLane(watcher, 'web', title)).toHaveCount(1);
+    await expect(inLane(watcher, '', title)).toHaveCount(0);
   });
 
   await test.step('Remove clears the team set by hand', async () => {

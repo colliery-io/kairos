@@ -454,7 +454,8 @@
 }
 
 /* KAIROS-T-0416: an owner lane (group-by-owner view). */
-.kairos-board__lane--owner {
+.kairos-board__lane--owner,
+.kairos-board__lane--team {
   border-left: 3px solid var(--ok);
 }
 
@@ -1105,6 +1106,7 @@ a.kairos-row__toggle {
 }
 
 .kairos-board__column-head {
+  position: relative;
   margin-bottom: var(--space-sm);
 }
 
@@ -1991,16 +1993,23 @@ a.kairos-row__toggle {
 }
 
 /* KAIROS-T-0582: during a drag, a column that refuses the card says why,
-   under its head. */
+   under its head. KAIROS-T-0910: the note lies over the top of the cards and takes no
+   room. A note in the flow makes each lane taller at the start of a drag:
+   the lanes below move from under the pointer, and the browser ends the
+   drag. */
 .kairos-board__refusal {
-  display: block;
-  margin-top: var(--space-xs);
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  padding: var(--space-xs) 0;
+  background: var(--inset);
+  pointer-events: none;
 }
 
-/* KAIROS-T-0845: in a narrow column the note stays on one line. A note
-   of two lines makes an empty lane taller at the start of a drag: the
-   lanes below move from under the pointer, and the browser ends the
-   drag. The full text is the title of the note. */
+/* KAIROS-T-0845: in a narrow column the note stays on one line. The full
+   text is the title of the note. */
 .kairos-board__column--narrow .kairos-board__refusal,
 .kairos-board__column--narrow .kairos-board__refusal > * {
   overflow: hidden;

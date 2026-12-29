@@ -2,7 +2,7 @@
 title: "Install Kairos on Kubernetes with Helm"
 ---
 
-Get a Kairos 0.27.0 deployment serving on a cluster you already run.
+Get a Kairos 0.27.1 deployment serving on a cluster you already run.
 
 **Before you start**, have all four:
 
@@ -123,7 +123,7 @@ mounts the Swagger UI at `/api/docs`.
 
 ```sh
 helm install kairos oci://ghcr.io/colliery-io/charts/kairos \
-  --version 0.27.0 -f my-values.yaml
+  --version 0.27.1 -f my-values.yaml
 ```
 
 `--version` is not optional in practice: the chart publishes no floating tag.
@@ -595,7 +595,7 @@ Changes that people and agents see:
   and its `.sha256` from the server. An upgrade of the CLI needs no access
   to github.com.
 - A CLI of 0.18 cannot read a link that is a path. When `KAIROS_PUBLIC_URL`
-  is not set, run `kairos self-update --version 0.27.0` once. That command
+  is not set, run `kairos self-update --version 0.27.1` once. That command
   downloads from GitHub. The next upgrades use the server.
 
 ### From 0.19.0 to 0.19.1
@@ -800,6 +800,21 @@ An item can show images now (KAIROS-A-0091). These changes show too:
   [Configuration](../../reference/configuration/) gives the variables.
 - 2 migrations change one sentence of the template `support`: one for each tenant,
   and one for new tenants. A template that you changed keeps its text.
+
+### From 0.27.0 to 0.27.1
+
+0.27.1 has no migration, no new setting and no breaking change. These changes
+show after the upgrade. They apply to Compose too.
+
+- No migration locks a large table, and no scan runs.
+- Upgrade the server before the CLI. A 0.27.0 server refuses `--keep-state` and
+  `--stream`, because it does not know the two fields.
+- The Stand-ups page shows one more section: the stand-up of each delivery stream
+  that has a team of the person. Kairos computes it from the teams, so there is
+  nothing to set.
+- The boards of initiatives and strategies have a stream filter and lanes by team.
+- A move to a different board does the same as before. With `keep_state`, the task
+  keeps its column, its claim and its dates.
 
 ## Trying it out without a database
 

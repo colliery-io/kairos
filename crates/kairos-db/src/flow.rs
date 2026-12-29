@@ -9,7 +9,12 @@
 //! - `cancel`, details `column:<from name>-><to name> reason:<text>` (the
 //!   cancel moves a task to the done column, KAIROS-T-0362);
 //! - `board_move`, details `board:<from id>-><to id> column:<from
-//!   id>-><to id>` (a task that comes to the board, or leaves it).
+//!   id>-><to id>` (a task that comes to the board, or leaves it);
+//! - the same with ` kept_since:<time>` ([`crate::boards::KEPT_SINCE`]): the
+//!   move kept the state of the task (KAIROS-A-0097). The task counts in its
+//!   column from that time, not from the time of the move, so its done time
+//!   and its cycle time stay. The row does not take the task off the board
+//!   that it leaves: an item that comes back keeps its time there.
 //!
 //! A `transition` row names the columns by their name at the time of the
 //! move. A column that has a different name now keeps its old name in the
@@ -70,6 +75,8 @@ use diesel::prelude::*;
 use diesel::result::Error as DieselError;
 use diesel::sql_query;
 use uuid::Uuid;
+
+use crate::boards::{KEPT_SINCE, split_kept};
 
 /// The most days that one range can have.
 pub const MAX_RANGE_DAYS: i64 = 366;
@@ -458,7 +465,8 @@ fn parse_column_move(details: &str) -> Option<(String, String)> {
     Some((from.to_string(), to.to_string()))
 }
 
-/// `board:<a>-><b> column:<x>-><y>` → the four ids.
+/// `board:<a>-><b> column:<x>-><y>` → the four ids. The caller takes the
+/// mark of a kept state off first ([`split_kept`]).
 fn parse_board_move(details: &str) -> Option<(Uuid, Uuid, Uuid, Uuid)> {
     let rest = details.strip_prefix("board:")?;
     let (boards, columns) = rest.split_once(" column:")?;
@@ -636,7 +644,9 @@ fn before_range_sql() -> String {
         "a.entity_id = e.id AND a.occurred_at < $2 \
          AND ((a.action IN ('transition', 'cancel') AND a.details LIKE 'column:%' \
                AND strpos({BODY}, '->') > 0) \
-              OR (a.action = 'board_move' AND (a.details LIKE $5 OR a.details LIKE $6)))"
+              OR (a.action = 'board_move' \
+                  AND ((a.details LIKE $5 AND strpos(a.details, '{KEPT_SINCE}') = 0) \
+                       OR a.details LIKE $6)))"
     );
     let into = |names: &str, patterns: &str| {
         format!(
@@ -679,13 +689,14 @@ pub fn load_moves(
         return Ok(Vec::new());
     }
     let (start_names, done_names) = start_and_done_names(&board.columns);
-    // A `board_move` onto a column with a start (or done) name.
+    // A `board_move` onto a column with a start (or done) name. The mark of
+    // a kept state can follow the id.
     let onto = |names: &HashSet<String>| -> Vec<String> {
         board
             .column_names
             .iter()
             .filter(|(_, name)| names.contains(*name))
-            .map(|(id, _)| format!("board:%->{board_id} column:%->{id}"))
+            .map(|(id, _)| format!("board:%->{board_id} column:%->{id}%"))
             .collect()
     };
     let mut rows: Vec<MoveRow> = sql_query(before_range_sql())
@@ -729,18 +740,19 @@ pub fn load_moves(
     } in rows
     {
         if action == "board_move" {
-            let Some((from_board, to_board, from_column, to_column)) = parse_board_move(&details)
+            let (details, kept_since) = split_kept(&details);
+            let Some((from_board, to_board, from_column, to_column)) = parse_board_move(details)
             else {
                 continue;
             };
             if to_board == board_id {
                 moves.push(FlowMove {
                     item_id,
-                    at,
+                    at: kept_since.unwrap_or(at),
                     from: None,
                     to: board.column_names.get(&to_column).cloned(),
                 });
-            } else if from_board == board_id {
+            } else if from_board == board_id && kept_since.is_none() {
                 moves.push(FlowMove {
                     item_id,
                     at,

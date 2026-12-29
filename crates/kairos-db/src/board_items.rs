@@ -23,7 +23,9 @@
 //! The page query also gives the time that each card of the page entered
 //! its column, and the number of its notes. The time is that of the last
 //! move of the card in `activity_log` (a `transition`, a `cancel` or a
-//! `board_move`), or the time of its creation. With
+//! `board_move`), or the time of its creation. A `board_move` that kept the
+//! state of the task ([`crate::boards::KEPT_SINCE`], KAIROS-A-0097) is no
+//! entry into a column, so it does not count. With
 //! [`BoardItemFilter::done_limit`], a done column keeps only its last
 //! cards by that time.
 
@@ -160,9 +162,31 @@ fn entered_sql(alias: &str) -> String {
     format!(
         "COALESCE((SELECT max(a.occurred_at) FROM activity_log a \
           WHERE a.entity_id = {alias}.id \
-            AND a.action IN ('transition', 'cancel', 'board_move')), \
-         {alias}.created_at)"
+            AND a.action IN ('transition', 'cancel', 'board_move') \
+            AND NOT (a.action = 'board_move' AND strpos(a.details, '{kept}') > 0)), \
+         {alias}.created_at)",
+        kept = crate::boards::KEPT_SINCE,
     )
+}
+
+#[derive(QueryableByName)]
+struct EnteredRow {
+    #[diesel(sql_type = Timestamptz)]
+    entered_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The time that the task entered its column ([`entered_sql`]).
+pub(crate) fn task_entered_column_at(
+    conn: &mut PgConnection,
+    task_id: Uuid,
+) -> Result<chrono::DateTime<chrono::Utc>, DieselError> {
+    Ok(sql_query(format!(
+        "SELECT {entered} AS entered_at FROM tasks t WHERE t.id = $1",
+        entered = entered_sql("t"),
+    ))
+    .bind::<SqlUuid, _>(task_id)
+    .get_result::<EnteredRow>(conn)?
+    .entered_at)
 }
 
 /// The cards of [`CARDS_SQL`] after the done limit (`$8`) and the code

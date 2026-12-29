@@ -562,6 +562,21 @@ pub fn note_task_move(
     note_blockers(conn, task_id, column_id, short_code)
 }
 
+/// [`note_task_move`] for a move to a different board. A task that kept its
+/// state made no transition (KAIROS-A-0097), so its open blockers give no
+/// warning. The WIP limit does: the column has one more task.
+pub fn note_board_move(
+    conn: &mut PgConnection,
+    task_id: Uuid,
+    moved: &kairos_db::boards::TaskMove,
+    short_code: &str,
+) -> Result<(), ApiError> {
+    if moved.kept_state {
+        return note_wip(conn, moved.column_id, short_code);
+    }
+    note_task_move(conn, task_id, moved.column_id, short_code)
+}
+
 /// `text` with each character that is not ASCII, and each control
 /// character, as its escape (`\u{e9}`). Pure, host-tested.
 fn header_safe(text: &str) -> String {

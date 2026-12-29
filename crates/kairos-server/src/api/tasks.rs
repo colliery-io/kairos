@@ -891,6 +891,13 @@ pub(crate) async fn set_state(
 /// A task in a done column (completed or cancelled) does not move: 422
 /// `TASK_DONE` (KAIROS-T-0564). Reopen it first
 /// (`POST /api/tasks/{short_code}/reopen`), then move it.
+///
+/// `keep_state: true` (KAIROS-A-0097) keeps the state of the task. The task
+/// goes to the column of the same name. It keeps its claim, its start date
+/// and its completion date. A done task moves too: to the done column of the
+/// same name, or to the first done column. An open task with no column of
+/// the same name goes to the entry column. The board policies and the
+/// dispatch rules do not apply to a move that keeps the column.
 #[utoipa::path(
     post,
     path = "/api/tasks/{short_code}/move",
@@ -898,11 +905,11 @@ pub(crate) async fn set_state(
     params(("short_code" = String, Path, description = "Task short code"), ("Idempotency-Key" = Option<String>, Header, description = crate::api::idempotency::HEADER_DOC)),
     request_body = dto::MoveTaskRequest,
     responses(
-        (status = 200, description = "Moved (new board, entry column)", body = dto::Task),
+        (status = 200, description = "Moved (new board; the entry column, or the same column with keep_state)", body = dto::Task),
         (status = 403, description = "Missing manage_tasks on either board", body = dto::ErrorEnvelope),
         (status = 404, description = "Unknown short code or board", body = dto::ErrorEnvelope),
         (status = 409, description = "REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request", body = dto::ErrorEnvelope),
-        (status = 422, description = "SAME_BOARD | NOT_DELIVERY_BOARD | NO_ENTRY_COLUMN | RENAME_NOT_NEEDED (the code has the prefix of the target board) | TASK_DONE (the task is in a done column: reopen it first) | PARENT_NOT_ACTIVE", body = dto::ErrorEnvelope),
+        (status = 422, description = "SAME_BOARD | NOT_DELIVERY_BOARD | NO_ENTRY_COLUMN | RENAME_NOT_NEEDED (the code has the prefix of the target board) | TASK_DONE (the task is in a done column: reopen it first, or send keep_state) | NO_DONE_COLUMN (keep_state: the task is done and the target board has no done column) | PARENT_NOT_ACTIVE", body = dto::ErrorEnvelope),
     ),
 )]
 pub(crate) async fn move_task(
@@ -920,7 +927,11 @@ pub(crate) async fn move_task(
         .run(&tenant.slug, move |conn| {
             crate::api::idempotency::run(conn, keyed, StatusCode::OK, |conn| {
                 let target = board_id_by_ref(conn, &body.board)?;
-                let code = move_one(conn, &auth, &slug, &short_code, target, body.rename)?;
+                let options = boards::MoveOptions {
+                    rename: body.rename,
+                    keep_state: body.keep_state,
+                };
+                let (code, _) = move_one(conn, &auth, &slug, &short_code, target, options)?;
                 let moved = load(conn, &code, Liveness::LiveOnly)?.into_dto();
                 embed(conn, moved)
             })
@@ -931,15 +942,16 @@ pub(crate) async fn move_task(
 
 /// Move one task to the delivery board `target`: the rule and the move of
 /// `POST /api/tasks/{short_code}/move`, for one task or for each task of a
-/// bulk move (KAIROS-T-0776). The code of the task after the move.
+/// bulk move (KAIROS-T-0776). The code of the task after the move, and
+/// [`kept_state_note`].
 fn move_one(
     conn: &mut PgConnection,
     auth: &AuthContext,
     slug: &str,
     short_code: &str,
     target: Uuid,
-    rename: bool,
-) -> Result<String, ApiError> {
+    options: boards::MoveOptions,
+) -> Result<(String, Option<&'static str>), ApiError> {
     let user = auth.user_id;
     let task = load(conn, short_code, Liveness::LiveOnly)?;
     // Two-sided: the work leaves one team's board and lands on
@@ -959,15 +971,36 @@ fn move_one(
     )?;
     crate::claims::note(conn, task.id, user)?;
     let moved =
-        boards::move_task_with(conn, task.id, target, user, rename).map_err(map_board_error)?;
+        boards::move_task_with(conn, task.id, target, user, options).map_err(map_board_error)?;
     crate::agent_triage::record(conn, auth, task.id, triaged)?;
     let code = moved
         .rename
-        .map_or_else(|| task.short_code.clone(), |rename| rename.new_code);
+        .as_ref()
+        .map_or_else(|| task.short_code.clone(), |rename| rename.new_code.clone());
     // KAIROS-T-0371, KAIROS-T-0565: the WIP limit and the open
     // blockers of the entry column.
-    crate::claims::note_task_move(conn, task.id, moved.column_id, &code)?;
-    Ok(code)
+    crate::claims::note_board_move(conn, task.id, &moved, &code)?;
+    let note = kept_state_note(options, &moved);
+    Ok((code, note))
+}
+
+/// The part of the state that a move with `keep_state` did not keep
+/// (KAIROS-A-0097): the caller asked for it, so each surface says so.
+/// `None`: the move kept the state, or did not have the option.
+pub(crate) fn kept_state_note(
+    options: boards::MoveOptions,
+    moved: &boards::TaskMove,
+) -> Option<&'static str> {
+    if options.keep_state && !moved.kept_state {
+        Some(
+            "The board has no column with the name of the old column, so the task is in the \
+             entry column.",
+        )
+    } else if moved.claim_ended {
+        Some("The column holds no claims on this board, so the claim of the task ended.")
+    } else {
+        None
+    }
 }
 
 /// The most tasks of one bulk move (KAIROS-T-0776).
@@ -994,7 +1027,7 @@ pub(crate) fn move_many(
     slug: &str,
     short_codes: &[String],
     board: &str,
-    rename: bool,
+    options: boards::MoveOptions,
 ) -> Result<dto::MoveTasksResult, ApiError> {
     let mut codes: Vec<String> = Vec::new();
     for code in short_codes {
@@ -1016,13 +1049,14 @@ pub(crate) fn move_many(
         refused: Vec::new(),
     };
     for code in codes {
-        let one = conn.transaction::<String, OneMove, _>(|conn| {
-            move_one(conn, auth, slug, &code, target, rename).map_err(OneMove::Api)
+        let one = conn.transaction::<_, OneMove, _>(|conn| {
+            move_one(conn, auth, slug, &code, target, options).map_err(OneMove::Api)
         });
         match one {
-            Ok(new_code) => result.moved.push(dto::MovedTask {
+            Ok((new_code, note)) => result.moved.push(dto::MovedTask {
                 from: code,
                 short_code: new_code,
+                note: note.map(str::to_string),
             }),
             Err(OneMove::Api(e)) => result.refused.push(dto::RefusedMove {
                 short_code: code,
@@ -1042,6 +1076,9 @@ pub(crate) fn move_many(
 /// `POST /api/tasks/{short_code}/move`. Each task moves in its own
 /// transaction. A refused task is in `refused` with its reason, and the
 /// others move. 1 to 200 codes.
+///
+/// `keep_state` keeps the state of each task, as for one task
+/// (KAIROS-A-0097).
 #[utoipa::path(
     post,
     path = "/api/tasks/move",
@@ -1069,7 +1106,10 @@ pub(crate) async fn move_tasks(
                 &slug,
                 &body.short_codes,
                 &body.board,
-                body.rename,
+                boards::MoveOptions {
+                    rename: body.rename,
+                    keep_state: body.keep_state,
+                },
             )
         })
         .await?;

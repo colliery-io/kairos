@@ -687,14 +687,27 @@ impl KairosClient {
         board: &str,
         rename: bool,
     ) -> Result<Task, Error> {
-        self.post_ok(
-            &format!("/api/tasks/{short_code}/move"),
+        self.move_task_request(
+            short_code,
             &crate::types::MoveTaskRequest {
                 board: board.to_string(),
                 rename,
+                ..Default::default()
             },
         )
         .await
+    }
+
+    /// [`Self::move_task`] with each option of the request. With
+    /// `keep_state` the task keeps its column, its claim and its dates
+    /// (KAIROS-A-0097).
+    pub async fn move_task_request(
+        &self,
+        short_code: &str,
+        request: &crate::types::MoveTaskRequest,
+    ) -> Result<Task, Error> {
+        self.post_ok(&format!("/api/tasks/{short_code}/move"), request)
+            .await
     }
 
     /// `POST /api/{family}/{short_code}/notes/{note_id}/promote` — turn a

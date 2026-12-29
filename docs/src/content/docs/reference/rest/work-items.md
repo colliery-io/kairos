@@ -380,6 +380,9 @@ the board. By default each task takes the next code of the new board
 transaction. A refused task is in `refused` with its reason, and the
 others move. 1 to 200 codes.
 
+`keep_state` keeps the state of each task, as for one task
+(KAIROS-A-0097).
+
 Request body (required): `application/json`, [`MoveTasksRequest`](../schemas/#movetasksrequest)
 
 | Response | Body | Meaning |
@@ -582,6 +585,13 @@ A task in a done column (completed or cancelled) does not move: 422
 `TASK_DONE` (KAIROS-T-0564). Reopen it first
 (`POST /api/tasks/{short_code}/reopen`), then move it.
 
+`keep_state: true` (KAIROS-A-0097) keeps the state of the task. The task
+goes to the column of the same name. It keeps its claim, its start date
+and its completion date. A done task moves too: to the done column of the
+same name, or to the first done column. An open task with no column of
+the same name goes to the entry column. The board policies and the
+dispatch rules do not apply to a move that keeps the column.
+
 | Parameter | In | Required | Type | Description |
 |---|---|---|---|---|
 | `short_code` | path | yes | `string` | Task short code |
@@ -591,11 +601,11 @@ Request body (required): `application/json`, [`MoveTaskRequest`](../schemas/#mov
 
 | Response | Body | Meaning |
 |---|---|---|
-| `200` | [`Task`](../schemas/#task) | Moved (new board, entry column) |
+| `200` | [`Task`](../schemas/#task) | Moved (new board; the entry column, or the same column with keep_state) |
 | `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing manage_tasks on either board |
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown short code or board |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REQUEST_KEY_REUSED: the Idempotency-Key was used for a different request |
-| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | SAME_BOARD | NOT_DELIVERY_BOARD | NO_ENTRY_COLUMN | RENAME_NOT_NEEDED (the code has the prefix of the target board) | TASK_DONE (the task is in a done column: reopen it first) | PARENT_NOT_ACTIVE |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | SAME_BOARD | NOT_DELIVERY_BOARD | NO_ENTRY_COLUMN | RENAME_NOT_NEEDED (the code has the prefix of the target board) | TASK_DONE (the task is in a done column: reopen it first, or send keep_state) | NO_DONE_COLUMN (keep_state: the task is done and the target board has no done column) | PARENT_NOT_ACTIVE |
 
 ### `POST /api/tasks/{short_code}/purge`
 

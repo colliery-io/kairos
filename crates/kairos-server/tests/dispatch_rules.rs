@@ -45,7 +45,7 @@ use uuid::Uuid;
 use common::{
     AUDIENCE, ISSUER, base_config, recreate_scratch_db, spawn_server, user_token, with_database,
 };
-use kairos_client::types::CreateTaskRequest;
+use kairos_client::types::{CreateTaskRequest, MoveTaskRequest};
 use kairos_client::types_dispatch::{
     CreateDispatchRuleRequest, CreateWebhookTargetRequest, RedeliverQuery, WebhookDeliveriesQuery,
 };
@@ -462,6 +462,7 @@ async fn a_task_that_enters_the_column_of_a_rule_fires_one_signed_delivery() {
     let plain = new_task(&alice, &board, "Write the guide", "task").await;
     let urgent = new_task(&alice, &board, "Ship the fix", "task").await;
     let moved = new_task(&alice, &board, "Move me", "task").await;
+    let kept = new_task(&alice, &board, "Keeps its state", "task").await;
     let dropped = new_task(&alice, &board, "Drop me", "task").await;
     alice
         .update_metadata(
@@ -500,6 +501,20 @@ async fn a_task_that_enters_the_column_of_a_rule_fires_one_signed_delivery() {
         .expect("urgent to Todo");
     // A move to the api board: its rule matches (3).
     admin.move_task(&moved, &api_board).await.expect("move");
+    // A move with keep_state to the same column enters no column
+    // (KAIROS-A-0097): no rule matches.
+    let kept_move = admin
+        .move_task_request(
+            &kept,
+            &MoveTaskRequest {
+                board: api_board.clone(),
+                rename: false,
+                keep_state: true,
+            },
+        )
+        .await
+        .expect("move with keep_state");
+    assert_ne!(kept_move.board_id, board);
     // A cancel: R3 matches (4).
     alice
         .cancel_task(&dropped, "Not needed")

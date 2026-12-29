@@ -171,11 +171,11 @@ Codes an agent can receive, and what each means.
 | `CLAIMED` | A `claim_item` of a task that a different person holds. The text names the holder. |
 | `NO_OWNER` | A `release_item` of a strategy or an initiative that has no owner. |
 | `NOT_BOARD_MEMBER` | A `hand_off_item` of a strategy or an initiative to a person who is not a member of the board of the item. |
-| `TASK_DONE` | A `cancel_item` or a `move_item` of a task that is in a done column. Reopen the task first: `reopen_item`. |
+| `TASK_DONE` | A `cancel_item` or a `move_item` of a task that is in a done column. Reopen the task first: `reopen_item`. A `move_item` with `keep_state` moves it as a done task. |
 | `TASK_LIVE` | A `purge_task` of a task that is not archived. Archive the task first: `delete_item`. |
 | `TASK_NOT_DONE` | A `reopen_item` of a task that is not in a done column. |
 | `NO_OPEN_COLUMN` | A `reopen_item` of a task whose board has only done columns. |
-| `NO_DONE_COLUMN` | A `cancel_item` of a task whose board has no done column. |
+| `NO_DONE_COLUMN` | A `cancel_item` of a task whose board has no done column, or a `move_item` with `keep_state` of a done task to such a board. |
 | `AGENT_TRIAGE_OFF` | An agent's triage of intake on a board that lets a person decide. Intake is a support-lane task in the entry column. Its triage is `set_work_class`, `transition_item`, `move_item` or `cancel_item`. Write the proposal with `append_note`. |
 
 **Each tool refuses an argument that it does not know.** Each tool has the
@@ -2089,6 +2089,7 @@ organization.
 | `to_team` | string | for a document or an ADR: `to_team` or `to_organization` | — | The new owner team. Slug or UUID. Refused for a task. |
 | `to_organization` | boolean | for a document or an ADR: `to_team` or `to_organization` | `false` | `true` gives the item to the organization. Only an organization admin can. |
 | `rename` | boolean | no | `false`; `true` with `short_codes` | Give the item the next code of the target. See [A rename](#a-rename). |
+| `keep_state` | boolean | no | `false` | Keep the state of the task. Refused for a document and an ADR. See [Keep the state](#keep-the-state). |
 
 Requires `manage_tasks` on both the task's current board and the target. A
 move is not an edit. The creator of the task gets no right to move it.
@@ -2099,12 +2100,29 @@ The entry column of the target board can hold claims. Then the policies
 `parent_gate` and `blockers_gate` of the target board apply, as for
 `transition_item`. The warning of open blockers applies too.
 
-A task in a done column does not move: the refusal is `TASK_DONE`. A move
+Without `keep_state`, a task in a done column does not move: the refusal is
+`TASK_DONE`. A move
 would put a completed or cancelled task live on the other board. Reopen the
-task first with [`reopen_item`](#reopen_item). Then move it.
+task first with [`reopen_item`](#reopen_item). Then move it. Or send
+`keep_state: true` to move it as a done task.
 
 Column-to-column moves on an item's own board are `transition_item`, not this
 tool.
+
+#### Keep the state
+
+With `keep_state: true`, the task goes to the column with the same name and
+the same done flag (KAIROS-A-0097). The claim, the start
+date, the completion date, the time in the column and the cancel mark stay.
+
+- If no column matches, an open task goes to the entry column. The answer
+  says so.
+- If no column matches, a done task goes to the first done column. If the
+  board has no done column, the refusal is `NO_DONE_COLUMN`.
+- If the column of the target board holds no claims, the claim ends. The answer
+  says so.
+- The policies `parent_gate` and `blockers_gate` do not refuse the move, and
+  no dispatch rule starts.
 
 #### Many tasks
 

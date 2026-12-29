@@ -1650,11 +1650,17 @@ pub fn map_board_error(e: BoardError) -> ApiError {
         })),
         // KAIROS-T-0564: a done task moves to another board only after a
         // reopen; a reopen takes a done task only.
-        BoardError::TaskDone { ref task, .. } => {
+        BoardError::TaskDone { ref task, .. } | BoardError::TaskDoneOnMove { ref task, .. } => {
             ApiError::unprocessable("TASK_DONE", e.to_string()).with_details(json!({
                 "short_code": task,
                 "fix": format!("reopen_item {task}"),
             }))
+        }
+        // KAIROS-A-0097: a done task stays done, so the target needs a done
+        // column.
+        BoardError::NoDoneColumn { ref task, .. } => {
+            ApiError::unprocessable("NO_DONE_COLUMN", e.to_string())
+                .with_details(json!({ "short_code": task }))
         }
         BoardError::TaskNotDone { .. } => ApiError::unprocessable("TASK_NOT_DONE", e.to_string()),
         // KAIROS-T-0774: the entry column has no column before it.

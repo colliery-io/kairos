@@ -10,7 +10,9 @@
 //      initiatives in preparation, and is not a stop;
 //   4. a link opens the same stop for bob, and an unknown initiative shows
 //      a notice;
-//   5. an unknown stream is an error.
+//   5. an unknown stream is an error;
+//   6. a stop with no task, no owner, and a stream with no initiative each
+//      say so (the answer of the read is changed on its way to the page).
 //
 // The spec reads only. It takes what the page must show from the REST
 // answer, because other specs change the seeded tasks.
@@ -73,7 +75,7 @@ test('the stand-up of a stream: its Active initiatives, and those in preparation
       `Completed tasks: ${portal.tasks_completed} of ${portal.tasks_total}`,
     );
     for (const team of ['platform', 'web']) {
-      await expect(stop.locator(`[data-code="${code}"] [data-team="${team}"]`)).toBeVisible();
+      await expect(stop.locator(`article[data-code="${code}"] [data-team="${team}"]`)).toBeVisible();
     }
     const tasks = page.locator('[data-testid="stream-stop-tasks"] [data-testid="work-card"]');
     await expect(tasks).toHaveCount(portal.tasks.length);
@@ -114,5 +116,40 @@ test('the stand-up of a stream: its Active initiatives, and those in preparation
     await expect(other.getByText('no-such-stream').first()).toBeVisible({ timeout: 30_000 });
     await expect(other.locator('[data-testid="stream-standup"]')).toHaveCount(0);
     await other.close();
+  });
+
+  await test.step('a blocked task shows each of its open blockers', async () => {
+    // The seed has one: "Provision tenant on first login". An earlier spec
+    // can finish its blocker, so the step takes what the read gives.
+    for (const { task } of portal.tasks) {
+      const card = page.locator(`article[data-code="${task.short_code}"]`);
+      await expect(card.locator('[data-testid="work-blocker"]')).toHaveCount(task.blockers.length);
+      for (const blocker of task.blockers) {
+        await expect(card).toContainText(`blocked by ${blocker.short_code}`);
+      }
+    }
+  });
+
+  await test.step('no task, no owner, no initiative: the page says so', async () => {
+    let answer: any = {
+      ...standup,
+      stops: [{ ...portal, tasks: [], initiative: { ...portal.initiative, owner: null } }],
+    };
+    await page.route(`**/api/delivery-streams/${STREAM}/standup`, (route) =>
+      route.fulfill({ json: answer }),
+    );
+    await page.reload();
+    await expect(page.locator('[data-testid="stream-stop-no-tasks"]')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.locator('[data-testid="stream-stop-owner"]')).toHaveText(
+      'This initiative has no owner.',
+    );
+    answer = { ...standup, stops: [], preparing: [] };
+    await page.reload();
+    await expect(page.locator('[data-testid="stream-standup-empty"]')).toHaveText(
+      'This stream has no initiative in preparation or Active.',
+      { timeout: 30_000 },
+    );
   });
 });

@@ -226,20 +226,24 @@ pub fn StreamStandupPage() -> impl IntoView {
             )
             .await
             .map(|mut read| {
-                let kept = order.with_value(|(of, codes)| {
-                    if *of == read.stream.slug {
-                        codes.clone()
-                    } else {
-                        Vec::new()
-                    }
-                });
+                // The person can leave the page during the read: the order
+                // is then gone, and a plain `with_value` panics.
+                let kept = order
+                    .try_with_value(|(of, codes)| {
+                        if *of == read.stream.slug {
+                            codes.clone()
+                        } else {
+                            Vec::new()
+                        }
+                    })
+                    .unwrap_or_default();
                 read.stops = keep_order(&kept, read.stops);
                 let codes = read
                     .stops
                     .iter()
                     .map(|stop| stop.initiative.short_code.clone())
                     .collect();
-                order.set_value((read.stream.slug.clone(), codes));
+                order.try_set_value((read.stream.slug.clone(), codes));
                 read
             })
         }

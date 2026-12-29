@@ -147,25 +147,41 @@ pub(crate) fn map_item_team_error(e: ItemTeamError) -> ApiError {
     }
 }
 
-/// The team filter of a board read, from the two query values. `team` and
-/// `no_team` together are refused: they ask for two different sets.
+/// The team filter of a board read, from the three query values. They ask
+/// for different sets, so two of them together are refused. `stream`
+/// (KAIROS-T-0909) gives the items with one or more teams in the stream.
 pub(crate) fn team_filter(
     conn: &mut PgConnection,
     team: Option<&str>,
     no_team: bool,
+    stream: Option<&str>,
 ) -> Result<Option<TeamFilter>, ApiError> {
-    match (team, no_team) {
-        (Some(_), true) => Err(ApiError::validation(
+    match (team, no_team, stream) {
+        (Some(_), true, _) => Err(ApiError::validation(
             "Send team or no_team, not the two. The value team gives the items of one team. \
              The value no_team gives the items with no team.",
         )
         .with_details(json!({ "field": "team", "fields": ["team", "no_team"] }))),
-        (Some(reference), false) => {
+        (Some(_), false, Some(_)) => Err(ApiError::validation(
+            "Send team or stream, not the two. The value team gives the items of one team. \
+             The value stream gives the items of each team of a delivery stream.",
+        )
+        .with_details(json!({ "field": "stream", "fields": ["team", "stream"] }))),
+        (None, true, Some(_)) => Err(ApiError::validation(
+            "Send no_team or stream, not the two. The value no_team gives the items with no \
+             team. The value stream gives the items of each team of a delivery stream.",
+        )
+        .with_details(json!({ "field": "stream", "fields": ["no_team", "stream"] }))),
+        (Some(reference), false, None) => {
             let team = crate::api::org::repositories::resolve_team(conn, reference)?;
             Ok(Some(TeamFilter::Team(team.id)))
         }
-        (None, true) => Ok(Some(TeamFilter::NoTeam)),
-        (None, false) => Ok(None),
+        (None, false, Some(reference)) => {
+            let stream = crate::api::org::streams::resolve_stream(conn, reference)?;
+            Ok(Some(TeamFilter::Stream(stream.id)))
+        }
+        (None, true, None) => Ok(Some(TeamFilter::NoTeam)),
+        (None, false, None) => Ok(None),
     }
 }
 

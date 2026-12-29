@@ -292,13 +292,21 @@ pub struct BoardItemsQuery {
     pub offset: Option<i64>,
     /// Narrow the STRATEGIES and the INITIATIVES to those of this team
     /// (slug or UUID), from tasks or set by hand (KAIROS-T-0321). Tasks
-    /// and ADRs are unaffected. Unknown team → 422. Not with `no_team`.
+    /// and ADRs are unaffected. Unknown team → 422. Not with `no_team`
+    /// or `stream`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
     /// Narrow the STRATEGIES and the INITIATIVES to those with no team
-    /// (KAIROS-T-0321). Tasks and ADRs are unaffected. Not with `team`.
+    /// (KAIROS-T-0321). Tasks and ADRs are unaffected. Not with `team`
+    /// or `stream`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_team: bool,
+    /// Narrow the STRATEGIES and the INITIATIVES to those with one or more
+    /// teams in this delivery stream (slug or UUID), from tasks or set by
+    /// hand (KAIROS-T-0909). Tasks and ADRs are unaffected. Unknown stream → 422.
+    /// Not with `team` or `no_team`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// Add `item_metadata` to the response: the metadata values of each
     /// item of the page (KAIROS-T-0368). Default false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

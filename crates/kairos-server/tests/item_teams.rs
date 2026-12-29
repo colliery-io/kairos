@@ -10,6 +10,9 @@
 //! - `GET /api/boards/{id}/items`: `item_teams` for each strategy and
 //!   initiative with a team; `team` and `no_team` filter the strategies and
 //!   the initiatives before the page; the two together are refused.
+//!   `stream` (KAIROS-T-0909) keeps the items with one or more teams in the
+//!   delivery stream, a strategy two levels down; an unknown stream is
+//!   refused by name.
 //! - MCP: `get_item` has the `- teams:` line; `board_items` has the
 //!   `[teams: …]` marker and the `team`/`no_team` filter; `set_team` and
 //!   `clear_team` set and clear, and refuse a task.
@@ -419,6 +422,110 @@ async fn the_teams_of_an_initiative_on_rest_and_mcp_against_live_stack() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
 
+    // --- KAIROS-T-0909: the filter by delivery stream. The stream `trading`
+    // has skadi (a team from tasks) and weir (set by hand); `idle` has no
+    // team.
+    let stream_id = async |name: &str, slug: &str| -> String {
+        let (status, body) = as_user(
+            &svc,
+            Method::POST,
+            "/api/delivery-streams",
+            Some(json!({ "name": name, "slug": slug })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["id"].as_str().expect("stream id").to_string()
+    };
+    let add_team = async |stream: &str, team: &str| {
+        let team_id: Uuid = {
+            let mut conn = PgConnection::establish(&scratch_url).expect("connection");
+            diesel::sql_query("SET search_path TO org_acme, public")
+                .execute(&mut conn)
+                .expect("search_path");
+            kairos_db::schema::teams::table
+                .filter(kairos_db::schema::teams::slug.eq(team))
+                .select(kairos_db::schema::teams::id)
+                .first(&mut conn)
+                .expect("team id")
+        };
+        let (status, body) = as_user(
+            &svc,
+            Method::POST,
+            &format!("/api/delivery-streams/{stream}/teams"),
+            Some(json!({ "team_id": team_id })),
+        )
+        .await;
+        assert!(status.is_success(), "{status} {body}");
+    };
+    let trading = stream_id("Trading", "trading").await;
+    let sea = stream_id("Sea", "sea").await;
+    stream_id("Idle", "idle").await;
+    add_team(&trading, "skadi").await;
+    add_team(&trading, "weir").await;
+    add_team(&sea, "weir").await;
+    let strategy = create(
+        "/api/strategies",
+        json!({ "board_id": "strategy", "title": "Two levels up" }),
+    )
+    .await;
+    let other_strategy = create(
+        "/api/strategies",
+        json!({ "board_id": "strategy", "title": "No team below" }),
+    )
+    .await;
+    let (status, body) = as_user(
+        &svc,
+        Method::POST,
+        "/api/relationships",
+        Some(json!({
+            "source_short_code": strategy, "target_short_code": i1, "relationship": "parent"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let items = async |board: &str, query: &str| -> (StatusCode, Value) {
+        as_user(
+            &bob,
+            Method::GET,
+            &format!("/api/boards/{board}/items?{query}"),
+            None,
+        )
+        .await
+    };
+    let (_, body) = items("initiatives", "stream=trading").await;
+    assert_eq!(codes(&body), vec![i1.clone(), i2.clone()], "{body}");
+    assert_eq!(body["total"], 2, "the filter applies before the page");
+    let (_, body) = items("initiatives", &format!("stream={trading}")).await;
+    assert_eq!(codes(&body), vec![i1.clone(), i2.clone()], "by id: {body}");
+    let (_, body) = items("initiatives", "stream=sea").await;
+    assert_eq!(codes(&body), vec![i2.clone()], "{body}");
+    let (status, body) = items("initiatives", "stream=idle").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["total"], 0, "a stream with no team: {body}");
+    let (_, body) = items("initiatives", "").await;
+    assert_eq!(codes(&body).len(), 3, "no filter gives each item: {body}");
+    // A strategy has the teams two levels down.
+    let (_, body) = items("strategy", "stream=trading").await;
+    assert_eq!(body["total"], 1, "{body}");
+    assert!(body.to_string().contains(&strategy), "{body}");
+    assert!(!body.to_string().contains(&other_strategy), "{body}");
+    let (_, body) = items("strategy", "stream=sea").await;
+    assert_eq!(body["total"], 0, "{body}");
+    // The refusals.
+    let (status, body) = items("initiatives", "stream=nope").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["details"]["field"], "stream", "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "The delivery stream \"nope\" is not in the organization. Send the id or the slug of a \
+         delivery stream of the organization. The slugs are: idle, sea, trading."
+    );
+    for query in ["stream=sea&team=weir", "stream=sea&no_team=true"] {
+        let (status, body) = items("initiatives", query).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}: {body}");
+        assert_eq!(body["error"]["details"]["field"], "stream", "{body}");
+    }
+
     // --- REST clear: a team from tasks is not a hand-set link.
     let (status, body) = as_user(
         &svc,
@@ -512,6 +619,33 @@ async fn the_teams_of_an_initiative_on_rest_and_mcp_against_live_stack() {
     .await;
     assert!(text.contains(&i2), "{text}");
     assert!(!text.contains(&i3), "{text}");
+    // KAIROS-T-0909: the stream filter. i3 has weir by hand now.
+    let (is_error, text) = call(
+        &router,
+        &svc,
+        session.as_deref(),
+        "board_items",
+        json!({ "board": "initiatives", "stream": "sea" }),
+    )
+    .await;
+    assert!(!is_error, "{text}");
+    assert!(text.contains(&i3), "{text}");
+    assert!(!text.contains(&i1), "{text}");
+    for (arguments, expected) in [
+        (
+            json!({ "board": "initiatives", "stream": "nope" }),
+            "The delivery stream \"nope\" is not in the organization.",
+        ),
+        (
+            json!({ "board": "skadi-delivery", "stream": "sea" }),
+            "is a delivery board",
+        ),
+    ] {
+        let (is_error, text) =
+            call(&router, &svc, session.as_deref(), "board_items", arguments).await;
+        assert!(is_error, "{text}");
+        assert!(text.contains(expected), "{text}");
+    }
 
     let (is_error, text) = call(
         &router,

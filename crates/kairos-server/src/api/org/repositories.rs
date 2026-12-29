@@ -289,36 +289,41 @@ pub(crate) fn resolve_team(conn: &mut PgConnection, reference: &str) -> Result<T
         .filter(dsl::deleted_at.is_null())
         .order(dsl::slug.asc())
         .select(dsl::slug)
-        .limit(TEAM_SLUGS_IN_REFUSAL + 1)
+        .limit(SLUGS_IN_REFUSAL + 1)
         .load(conn)
         .map_err(ApiError::internal)?;
     Err(ApiError::validation(unknown_team_text(reference, &slugs))
         .with_details(json!({ "field": "team" })))
 }
 
-/// How many team slugs the refusal of an unknown team lists at most.
-pub(crate) const TEAM_SLUGS_IN_REFUSAL: i64 = 50;
+/// How many slugs the refusal of an unknown team or stream lists at most.
+pub(crate) const SLUGS_IN_REFUSAL: i64 = 50;
 
 /// The refusal of a team reference that names no team (KAIROS-T-0685).
-/// `slugs` has at most [`TEAM_SLUGS_IN_REFUSAL`] + 1 entries; one more
-/// than the limit means that there are more.
+/// `slugs` has at most [`SLUGS_IN_REFUSAL`] + 1 entries; one more than the
+/// limit means that there are more.
 pub(crate) fn unknown_team_text(reference: &str, slugs: &[String]) -> String {
-    let mut text = format!(
+    format!(
         "The team {reference:?} is not in the organization. Send the id or the slug of a \
-         team of the organization."
-    );
-    let limit = TEAM_SLUGS_IN_REFUSAL as usize;
+         team of the organization.{}",
+        slugs_text("team", "GET /api/teams gives each team.", slugs)
+    )
+}
+
+/// The slugs that a refusal lists, with a space before the first sentence.
+/// `all` is the sentence that names the route for the rest.
+pub(crate) fn slugs_text(noun: &str, all: &str, slugs: &[String]) -> String {
+    let limit = SLUGS_IN_REFUSAL as usize;
     if slugs.is_empty() {
-        text.push_str(" The organization has no team.");
+        format!(" The organization has no {noun}.")
     } else if slugs.len() > limit {
-        text.push_str(&format!(
-            " The first {limit} slugs are: {}. GET /api/teams gives each team.",
+        format!(
+            " The first {limit} slugs are: {}. {all}",
             slugs[..limit].join(", ")
-        ));
+        )
     } else {
-        text.push_str(&format!(" The slugs are: {}.", slugs.join(", ")));
+        format!(" The slugs are: {}.", slugs.join(", "))
     }
-    text
 }
 
 /// The team's ONE live delivery board, or `None` when it has none or

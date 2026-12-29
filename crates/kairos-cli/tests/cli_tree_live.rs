@@ -1267,6 +1267,24 @@ async fn cli_command_tree_golden_path_live() {
     .await;
     assert_ne!(code, 0, "--team with --no-team must be refused");
     assert!(stderr.contains("cannot be used with"), "{stderr}");
+    // KAIROS-T-0909: the CLI sends --stream; an unknown stream is refused
+    // by name.
+    let (code, _, stderr) = run_cli(
+        config_dir.path(),
+        &[
+            "boards",
+            "show",
+            "initiatives",
+            "--stream",
+            "no-such-stream",
+        ],
+    )
+    .await;
+    assert_ne!(code, 0, "an unknown stream must be refused");
+    assert!(
+        stderr.contains("The delivery stream \"no-such-stream\""),
+        "{stderr}"
+    );
 
     let (code, stdout, stderr) = run_cli(
         config_dir.path(),

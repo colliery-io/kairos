@@ -66,6 +66,11 @@ pub enum BoardsCommand {
         /// Show only the strategies and the initiatives that have no team
         #[arg(long)]
         no_team: bool,
+        /// Show only the strategies and the initiatives with one or more
+        /// teams in this delivery stream (slug or UUID). Tasks are not
+        /// changed
+        #[arg(long, value_name = "STREAM", conflicts_with_all = ["team", "no_team"])]
+        stream: Option<String>,
         /// Show more on each item: the date of the last change, the claim
         /// of a task and the metadata values, e.g. {updated 2026-10-08;
         /// priority: high}
@@ -281,6 +286,7 @@ impl BoardsCommand {
                 all,
                 team,
                 no_team,
+                stream,
                 details,
                 common,
             } => {
@@ -292,6 +298,7 @@ impl BoardsCommand {
                     offset,
                     team,
                     no_team,
+                    stream,
                     with_metadata: details,
                     ..BoardItemsQuery::default()
                 };

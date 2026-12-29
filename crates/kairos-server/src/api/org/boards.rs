@@ -1174,6 +1174,7 @@ pub(crate) async fn board_items(
                 conn,
                 query.team.as_deref(),
                 query.no_team,
+                query.stream.as_deref(),
             )?;
 
             // COLLIERY-T-0261: the ids of the page, in the order of the

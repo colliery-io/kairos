@@ -1649,8 +1649,9 @@ kairos boards show <BOARD> [OPTIONS]
 | `--limit <LIMIT>` | integer | server default 200, maximum 1000 | Page size. |
 | `--offset <OFFSET>` | integer | 0 | Items to skip. |
 | `--all` | flag | off | Read each page. The CLI asks for one page after the other and shows each item. Not with `--limit` or `--offset`. |
-| `--team <TEAM>` | slug or UUID | all | Show only the strategies and the initiatives of this team, from tasks or set by hand. Tasks do not change. Do not use with `--no-team`. |
-| `--no-team` | flag | off | Show only the strategies and the initiatives that have no team. |
+| `--team <TEAM>` | slug or UUID | all | Show only the strategies and the initiatives of this team, from tasks or set by hand. Tasks do not change. Do not use with `--no-team` or `--stream`. |
+| `--no-team` | flag | off | Show only the strategies and the initiatives that have no team. Do not use with `--team` or `--stream`. |
+| `--stream <STREAM>` | slug or UUID | all | Show only the strategies and the initiatives with one or more teams in this delivery stream. Tasks do not change. Do not use with `--team` or `--no-team`. |
 | `--details` | flag | off | Show more on each item: the date of its last change, the claim of a task, and the metadata values, for example `{updated 2026-10-08; claimed by Alice; priority: high}`. |
 
 Shows one page of the board's live items grouped by column. A strategy or an

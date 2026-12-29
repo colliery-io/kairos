@@ -685,12 +685,13 @@ The items on a board, grouped by column: short code, type and title.
 | `include_deleted` | boolean | no | `false` | Add archived cards back, each marked `[archived]`, in the column they were put away in. Columns that have since been removed appear only when this is true, and only carrying archived cards. |
 | `limit` | integer | no | `200` | The number of items in the result. The maximum is 1000. Kairos changes a larger value to 1000. |
 | `offset` | integer | no | `0` | The number of items to skip. |
-| `team` | string | no | all | Narrow the strategies and the initiatives to those of this team, from tasks or set by hand. Slug or UUID. Tasks do not change. Do not send with `no_team`. |
-| `no_team` | boolean | no | `false` | Narrow the strategies and the initiatives to those with no team. Do not send with `team`. |
+| `team` | string | no | all | Narrow the strategies and the initiatives to those of this team, from tasks or set by hand. Slug or UUID. Tasks do not change. Do not send with `no_team` or `stream`. |
+| `no_team` | boolean | no | `false` | Narrow the strategies and the initiatives to those with no team. Do not send with `team` or `stream`. |
+| `stream` | string | no | all | Narrow the strategies and the initiatives to those with one or more teams in this delivery stream. Slug or UUID. Tasks do not change. Do not send with `team` or `no_team`. |
 | `details` | boolean | no | `false` | Add to each card the date of its last change and its metadata values. See below. |
 
 The result has 200 items at most by default. The filters (`column`,
-`repository`, `team`, `no_team`, `include_deleted`) apply before `limit` and
+`repository`, `team`, `no_team`, `stream`, `include_deleted`) apply before `limit` and
 `offset`. The order of
 the items is: the position of the column, then the type, then the short code.
 The order of the types is: strategy, initiative, task.
@@ -749,8 +750,9 @@ mark. A card in a done column carries neither tag.
 
 Refuses: `NOT_FOUND` for an unknown or archived board; `VALIDATION` for a
 `column` that is not on that board, and the refusal lists the board's columns,
-for an unknown `repository`, for an unknown `team`, and for `team` with
-`no_team`.
+for an unknown `repository`, for an unknown `team`, and for an unknown `stream`.
+Two of `team`, `no_team` and `stream` in one call are a `VALIDATION`. One of
+them on a delivery board is a `VALIDATION` too.
 
 ### `board_flow`
 

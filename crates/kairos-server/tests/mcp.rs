@@ -2729,9 +2729,9 @@ async fn mcp_endpoint_against_live_stack() {
         text,
         "VALIDATION: The call has the argument \"no_such_argument\". This tool does not \
          accept that argument. The arguments of this tool are: board, column, repository, \
-         include_deleted, limit, offset, team, no_team, details.\n\
+         include_deleted, limit, offset, team, no_team, stream, details.\n\
          details: {\"allowed\":[\"board\",\"column\",\"repository\",\"include_deleted\",\
-         \"limit\",\"offset\",\"team\",\"no_team\",\"details\"],\"field\":\"no_such_argument\"}"
+         \"limit\",\"offset\",\"team\",\"no_team\",\"stream\",\"details\"],\"field\":\"no_such_argument\"}"
     );
     let full = session
         .call_ok(

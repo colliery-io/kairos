@@ -2749,9 +2749,9 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
             true,
             "VALIDATION: The call has the argument \"column\". This tool does not accept \
              that argument. The arguments of this tool are: short_code, short_codes, to_board, \
-             to_team, to_organization, rename, request_key.\n\
+             to_team, to_organization, rename, keep_state, request_key.\n\
              details: {\"allowed\":[\"short_code\",\"short_codes\",\"to_board\",\"to_team\",\
-             \"to_organization\",\"rename\",\"request_key\"],\
+             \"to_organization\",\"rename\",\"keep_state\",\"request_key\"],\
              \"field\":\"column\"}"
                 .to_string(),
         ),

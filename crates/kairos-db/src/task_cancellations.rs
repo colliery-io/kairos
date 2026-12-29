@@ -21,7 +21,8 @@
 //! A move of the task to a column that is not done removes the mark
 //! ([`after_column_change`]): a reopen ([`crate::boards::reopen_task`],
 //! KAIROS-T-0564), or a transition on a board with an edge out of done. A
-//! done task does not move to a different board.
+//! done task moves to a different board only with its state (KAIROS-A-0097),
+//! to a done column, so the mark stays.
 //! The `cancel` row of `activity_log` stays, so the history keeps the
 //! reason. An archive does not remove the mark: a restored task is
 //! cancelled still.

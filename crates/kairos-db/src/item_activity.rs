@@ -304,9 +304,13 @@ fn release_parts(details: &str) -> Option<(&str, &str)> {
     })
 }
 
-/// `board:<a>-><b> column:<c>-><d>` as the boards and the columns.
+/// `board:<a>-><b> column:<c>-><d>` as the boards and the columns, without
+/// the mark of a kept state (KAIROS-A-0097).
 fn board_move_parts(details: &str) -> Option<(&str, &str)> {
-    details.strip_prefix("board:")?.split_once(" column:")
+    crate::boards::split_kept(details)
+        .0
+        .strip_prefix("board:")?
+        .split_once(" column:")
 }
 
 /// `<from>-><to>` as the two sides, or `None`.
@@ -367,9 +371,14 @@ pub fn describe(action: ActivityAction, details: &str, names: &Names) -> String 
         }),
         ActivityAction::BoardMove => board_move_parts(details).map(|(boards, columns)| {
             format!(
-                "moved to another board: {}, column {}",
+                "moved to another board: {}, column {}{}",
                 named_change(&names.boards, boards),
-                named_change(&names.columns, columns)
+                named_change(&names.columns, columns),
+                if details.contains(crate::boards::KEPT_SINCE) {
+                    " (the state is kept)"
+                } else {
+                    ""
+                }
             )
         }),
         ActivityAction::Claim => details

@@ -233,8 +233,17 @@ fn a_move_with_rename_gives_a_new_code_and_updates_the_references() {
         .expect("archiving a task");
     let (untouched, _) = f.task("No reference", "COLLIERY-T-01000 is a different code.");
 
-    let result =
-        boards::move_task_with(&mut f.conn, moved, f.skadi, f.user, true).expect("the move");
+    let result = boards::move_task_with(
+        &mut f.conn,
+        moved,
+        f.skadi,
+        f.user,
+        boards::MoveOptions {
+            rename: true,
+            ..Default::default()
+        },
+    )
+    .expect("the move");
     let rename = result.rename.expect("a rename");
     assert_eq!(result.board_id, f.skadi);
 
@@ -340,8 +349,14 @@ fn a_move_with_no_rename_keeps_the_code() {
     let (moved, code) = f.task("Find the downloads", "");
     let (other, _) = f.task("After", "Blocked by COLLIERY-T-0100.");
 
-    let result =
-        boards::move_task_with(&mut f.conn, moved, f.skadi, f.user, false).expect("the move");
+    let result = boards::move_task_with(
+        &mut f.conn,
+        moved,
+        f.skadi,
+        f.user,
+        boards::MoveOptions::default(),
+    )
+    .expect("the move");
     assert_eq!(result.rename, None);
     assert_eq!(result.board_id, f.skadi);
     let (now, _, _, version) = task_row(&mut f.conn, moved);
@@ -393,16 +408,34 @@ fn a_rename_to_the_same_prefix_is_refused_and_changes_nothing() {
 
     // A move with rename of a task that is not there: the move refuses,
     // and the rename does not start.
-    let err = boards::move_task_with(&mut f.conn, Uuid::new_v4(), f.skadi, f.user, true)
-        .expect_err("no such task");
+    let err = boards::move_task_with(
+        &mut f.conn,
+        Uuid::new_v4(),
+        f.skadi,
+        f.user,
+        boards::MoveOptions {
+            rename: true,
+            ..Default::default()
+        },
+    )
+    .expect_err("no such task");
     assert!(matches!(err, BoardError::ItemNotFound { .. }), "{err:?}");
 
     // A direct write of a retired code is refused by the trigger, so the
     // rename cannot give an item a code that is retired.
     retired_codes::retire_code(&mut f.conn, "SKADI-T-0001", Uuid::new_v4(), "test")
         .expect("retiring SKADI-T-0001 first");
-    let result =
-        boards::move_task_with(&mut f.conn, task, f.skadi, f.user, true).expect("the move");
+    let result = boards::move_task_with(
+        &mut f.conn,
+        task,
+        f.skadi,
+        f.user,
+        boards::MoveOptions {
+            rename: true,
+            ..Default::default()
+        },
+    )
+    .expect("the move");
     assert_eq!(
         result.rename.expect("a rename").new_code,
         "SKADI-T-0002",

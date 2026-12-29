@@ -501,6 +501,8 @@ pub fn map_config_error(e: BoardError) -> ApiError {
         | BoardError::OwnerRequired { .. }
         | BoardError::Blocked { .. }
         | BoardError::TaskDone { .. }
+        | BoardError::TaskDoneOnMove { .. }
+        | BoardError::NoDoneColumn { .. }
         | BoardError::TaskNotDone { .. }
         | BoardError::NoOpenColumn { .. }
         | BoardError::NoColumnBack { .. }

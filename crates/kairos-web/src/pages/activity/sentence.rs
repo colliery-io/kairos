@@ -242,10 +242,16 @@ fn known(entry: &ActivityEntry, details: &str, names: &Names) -> Option<String> 
             })
         }
         "board_move" => {
-            let (boards, _) = details.strip_prefix("board:")?.split_once(" column:")?;
+            let (boards, columns) = details.strip_prefix("board:")?.split_once(" column:")?;
             let (from, to) = arrow(boards)?;
+            // KAIROS-A-0097: the move kept the column and the dates.
+            let kept = if columns.contains(" kept_since:") {
+                " and kept its state"
+            } else {
+                ""
+            };
             Some(format!(
-                "moved it from {} to {}",
+                "moved it from {} to {}{kept}",
                 names.board(from),
                 names.board(to)
             ))
@@ -796,6 +802,7 @@ mod tests {
             ("transition", "column:Todo->Active".into(), "moved it from Todo to Active"),
             ("cancel", "column:Active->Completed reason:Not needed: a copy".into(), "cancelled it. The reason: Not needed: a copy"),
             ("board_move", format!("board:{BOARD}->{OTHER} column:{BOARD}->{OTHER}"), "moved it from the board web to the board platform"),
+            ("board_move", format!("board:{BOARD}->{OTHER} column:{BOARD}->{OTHER} kept_since:2026-12-01T09:00:00.000000Z"), "moved it from the board web to the board platform and kept its state"),
             ("board_move", format!("board:{BOARD}->{GONE} column:{BOARD}->{OTHER}"), "moved it from the board web to a board (11111111…)"),
             ("update", "adr_state:draft->decided date:2026-12-27 maker:Robin (web): yes".into(), "marked it as decided: by Robin (web): yes on 2026-12-27"),
             ("update", "adr_state:decided->draft date:2026-12-27 maker:Robin".into(), "changed its state from decided to draft"),

@@ -9,6 +9,9 @@
 //!    with a reason, and none moves.
 //! 3. No code, or more than 200: 422 `VALIDATION`.
 //! 4. MCP `move_item` with `short_codes` moves two tasks and lists them.
+//! 5. `keep_state` (KAIROS-A-0097): the column, the claim and a done task
+//!    move, for one task and for many, over REST and MCP. The policies of
+//!    the target board do not apply. A document has no state to keep.
 //!
 //! Runs against the LIVE compose stack (`angreal services up`). Owns the
 //! scratch database `kairos_task_bulk_move_t0776_test`.
@@ -26,8 +29,9 @@ use uuid::Uuid;
 use common::{
     AUDIENCE, ISSUER, base_config, recreate_scratch_db, spawn_server, user_token, with_database,
 };
-use kairos_client::types::CreateTaskRequest;
-use kairos_client::types_org::{AddTeamMemberRequest, CreateTeamRequest};
+use kairos_client::types::{CreateTaskRequest, MoveTaskRequest};
+use kairos_client::types_meta::CreateRelationshipRequest;
+use kairos_client::types_org::{AddTeamMemberRequest, CreateTeamRequest, UpdateBoardRequest};
 use kairos_db::models::{NewOrganizationMember, OrgRole};
 use kairos_db::schema::{organization_members, organizations, users};
 use kairos_db::{TenantPool, provision_tenant, run_public_migrations};
@@ -348,4 +352,181 @@ async fn tasks_move_to_another_board_in_one_call() {
         )
         .await;
     assert!(error && text.contains("Send one of them"), "{text}");
+
+    // 5. keep_state. The two policies of Ops are on: a normal move or a
+    // transition into Active would be refused for these tasks.
+    let gates: UpdateBoardRequest =
+        serde_json::from_value(json!({"parent_gate": true, "blockers_gate": true})).expect("gates");
+    admin
+        .update_board(&ops.board.id, &gates)
+        .await
+        .expect("the policies of Ops");
+    let ops_column = |name: &str| {
+        ops.columns
+            .iter()
+            .find(|c| c.name == name)
+            .expect("column of Ops")
+            .id
+            .clone()
+    };
+    let mut work = Vec::new();
+    for (title, path) in [
+        ("Active one", &["Todo", "Active"][..]),
+        ("Active two", &["Todo", "Active"][..]),
+        ("Finished", &["Todo", "Active", "Completed"][..]),
+        ("Active three", &["Todo", "Active"][..]),
+        ("Finished too", &["Todo", "Active", "Completed"][..]),
+        ("Blocker", &[][..]),
+    ] {
+        let code = alice
+            .create_task(&new_task(title))
+            .await
+            .expect("task")
+            .short_code;
+        for column in path {
+            alice
+                .transition_task(&code, &columns[*column])
+                .await
+                .expect("walk");
+        }
+        work.push(code);
+    }
+    alice
+        .create_relationship(&CreateRelationshipRequest {
+            source_short_code: work[5].clone(),
+            target_short_code: work[0].clone(),
+            relationship: "blocks".into(),
+        })
+        .await
+        .expect("blocks");
+
+    // One task, REST. svc moves it: the claim of alice stays with alice.
+    let one = admin
+        .move_task_request(
+            &work[0],
+            &MoveTaskRequest {
+                board: "ops-delivery".into(),
+                rename: true,
+                keep_state: true,
+            },
+        )
+        .await
+        .expect("the policies do not apply to a kept move");
+    assert!(one.short_code.starts_with("OPS-T-"), "{}", one.short_code);
+    assert_eq!(one.column_id, ops_column("Active"));
+    assert_eq!(
+        one.claim.expect("the claim stays").user_id,
+        user_id(&mut conn, "alice@kairos.test").to_string()
+    );
+    let by_old = alice.get_task(&work[0]).await.expect("the old code");
+    assert_eq!(by_old.short_code, one.short_code);
+
+    // Many tasks, REST: an active one and a done one.
+    let (status, body) = bulk(
+        &base,
+        &alice_token,
+        json!({"short_codes": [work[1], work[2]], "board": "ops-delivery", "keep_state": true}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["refused"], json!([]), "{body}");
+    for (old, column) in [(&work[1], "Active"), (&work[2], "Completed")] {
+        let task = alice.get_task(old).await.expect("task");
+        assert_eq!(task.board_id, ops.board.id);
+        assert_eq!(task.column_id, ops_column(column), "{old}");
+    }
+
+    // MCP: one task and many.
+    let (text, error) = mcp
+        .call(
+            "move_item",
+            json!({"short_code": work[3], "to_board": "ops-delivery", "keep_state": true}),
+        )
+        .await;
+    assert!(!error, "{text}");
+    assert!(
+        text.contains("ops-delivery / Active. The task keeps its state."),
+        "{text}"
+    );
+    let (text, error) = mcp
+        .call(
+            "move_item",
+            json!({"short_code": work[4], "to_board": "ops-delivery"}),
+        )
+        .await;
+    assert!(
+        error && text.starts_with("TASK_DONE") && text.contains("keep_state"),
+        "{text}"
+    );
+    let (text, error) = mcp
+        .call(
+            "move_item",
+            json!({"short_codes": [work[4]], "to_board": "ops-delivery", "keep_state": true}),
+        )
+        .await;
+    assert!(!error && text.contains("Moved 1 task(s)"), "{text}");
+    let task = alice.get_task(&work[4]).await.expect("task");
+    assert_eq!(task.column_id, ops_column("Completed"));
+
+    // A task with no column of its name on Ops goes to the entry column, and
+    // each answer says so.
+    alice
+        .transition_task(&work[5], &columns["Todo"])
+        .await
+        .expect("to Todo");
+    let six = alice
+        .create_task(&new_task("In Todo too"))
+        .await
+        .expect("task")
+        .short_code;
+    alice
+        .transition_task(&six, &columns["Todo"])
+        .await
+        .expect("to Todo");
+    diesel::sql_query(format!(
+        "UPDATE org_acme.board_columns SET name = 'Next' WHERE id = '{}'",
+        ops_column("Todo")
+    ))
+    .execute(&mut conn)
+    .expect("a different name");
+    let (status, body) = bulk(
+        &base,
+        &alice_token,
+        json!({"short_codes": [work[5]], "board": "ops-delivery", "keep_state": true}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let note = body["moved"][0]["note"].as_str().expect("the note");
+    assert!(note.contains("entry column"), "{body}");
+    let (text, error) = mcp
+        .call(
+            "move_item",
+            json!({"short_codes": [six], "to_board": "ops-delivery", "keep_state": true}),
+        )
+        .await;
+    assert!(!error && text.contains("in the entry column."), "{text}");
+
+    // A document has no column: the option is refused and named.
+    let (text, error) = mcp
+        .call(
+            "create_item",
+            json!({"item_type": "document", "title": "Notes", "team": "web"}),
+        )
+        .await;
+    assert!(!error, "{text}");
+    let document = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .find(|word| word.starts_with("WEB-D-"))
+        .expect("the code of the document")
+        .to_string();
+    let (text, error) = mcp
+        .call(
+            "move_item",
+            json!({"short_code": document, "to_team": "ops", "keep_state": true}),
+        )
+        .await;
+    assert!(
+        error && text.starts_with("VALIDATION") && text.contains("keep_state"),
+        "{text}"
+    );
 }

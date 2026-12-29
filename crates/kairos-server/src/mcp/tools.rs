@@ -820,6 +820,14 @@ pub struct MoveItemParams {
     /// new code, one time. A code in a URL or a path does not change.
     #[serde(default)]
     pub rename: Option<bool>,
+    /// Tasks: keep the state of the task (default false). The task goes to
+    /// the column of the same name and keeps its claim, its start date and
+    /// its completion date, and a done task can move. An open task with no
+    /// such column goes to the entry column. Use it when a team moves its
+    /// work to a new board, not to triage a task. Not for a document or an
+    /// ADR.
+    #[serde(default)]
+    pub keep_state: Option<bool>,
     /// A key that you choose for this call: 8 to 128 characters of letters,
     /// digits, `.`, `_`, `:` and `-` (a UUID fits). Send one when you may
     /// retry this call: a second call with the same key in 24 hours writes
@@ -839,6 +847,9 @@ fn bulk_move_text(result: &kairos_client::types::MoveTasksResult, board: &str) -
             out.push_str(&format!("\n- {}", moved.short_code));
         } else {
             out.push_str(&format!("\n- {} -> {}", moved.from, moved.short_code));
+        }
+        if let Some(note) = &moved.note {
+            out.push_str(&format!(". {note}"));
         }
     }
     for refused in &result.refused {
@@ -3922,7 +3933,7 @@ impl KairosMcp {
     // of a move: the right on the side that the item leaves and on the side
     // that it goes to, and nothing for the creator.
     #[tool(
-        description = "Move a TASK to another team's delivery board (`to_board`: slug or UUID), or a DOCUMENT or an ADR to another owner (`to_team`: slug or UUID, or `to_organization: true`), instead of recreating it. A task lands in the target's entry column and gets its team; it keeps its repository. A task needs `manage_tasks` on both boards; a document or an ADR needs membership of the owner team now and of the new one; creating the item gives no right. `rename: true` gives the item the next code of the target; the old code is retired, still finds the item, and is replaced once in the text of items. Between columns of one board, use `transition_item`. Many tasks to one board in one call: `short_codes` (1 to 200) in place of `short_code`; each task moves on its own, a refused task is named with the reason, and `rename` is true unless you send false (KAIROS-T-0776). Send a `request_key` when you may retry this call."
+        description = "Move a TASK to another team's delivery board (`to_board`: slug or UUID), or a DOCUMENT or an ADR to another owner (`to_team`: slug or UUID, or `to_organization: true`), instead of recreating it. A task lands in the target's entry column and gets its team; it keeps its repository. `keep_state: true` keeps the state of the task: the column of the same name, the claim, the start date and the completion date. A done task moves only with it. A task needs `manage_tasks` on both boards; a document or an ADR needs membership of the owner team now and of the new one; creating the item gives no right. `rename: true` gives the item the next code of the target; the old code is retired, still finds the item, and is replaced once in the text of items. Between columns of one board, use `transition_item`. Many tasks to one board in one call: `short_codes` (1 to 200) in place of `short_code`; each task moves on its own, a refused task is named with the reason, and `rename` is true unless you send false (KAIROS-T-0776). Send a `request_key` when you may retry this call."
     )]
     pub async fn move_item(
         &self,
@@ -3965,7 +3976,10 @@ impl KairosMcp {
                     &slug,
                     codes,
                     board,
-                    params.rename.unwrap_or(true),
+                    boards::MoveOptions {
+                        rename: params.rename.unwrap_or(true),
+                        keep_state: params.keep_state.unwrap_or(false),
+                    },
                 )?;
                 return Ok(bulk_move_text(&result, board));
             }
@@ -3990,6 +4004,16 @@ impl KairosMcp {
                         item.short_code, item.item_type
                     ))
                     .with_details(json!({ "field": "to_board", "did_you_mean": "to_team" })));
+                }
+                // A document and an ADR have no column to keep: the argument
+                // would be read and dropped, so it is refused.
+                if params.keep_state.is_some() {
+                    return Err(ApiError::validation(format!(
+                        "The call has `keep_state`, and {} has the type {}. Only a task has a \
+                         column and a claim. Remove `keep_state` from the call.",
+                        item.short_code, item.item_type
+                    ))
+                    .with_details(json!({ "field": "keep_state" })));
                 }
                 return move_owned(conn, role, user, &item, owner, rename);
             }
@@ -4053,7 +4077,11 @@ impl KairosMcp {
             )?;
             crate::claims::note(conn, item.id, user)?;
             let from_board = board_by_ref(conn, &from_board_id.to_string())?;
-            let moved = boards::move_task_with(conn, item.id, target.id, user, rename)
+            let options = boards::MoveOptions {
+                rename,
+                keep_state: params.keep_state.unwrap_or(false),
+            };
+            let moved = boards::move_task_with(conn, item.id, target.id, user, options)
                 .map_err(map_board_error)?;
             crate::agent_triage::record(conn, &auth, item.id, triaged)?;
             // KAIROS-T-0371: the entry column of the target over its limit.
@@ -4062,7 +4090,7 @@ impl KairosMcp {
                 .as_ref()
                 .map_or(item.short_code.clone(), |rename| rename.new_code.clone());
             // KAIROS-T-0565: and the open blockers.
-            crate::claims::note_task_move(conn, item.id, moved.column_id, &moved_code)?;
+            crate::claims::note_board_move(conn, item.id, &moved, &moved_code)?;
             let column = board_columns(conn, target.id)?
                 .into_iter()
                 .find(|c| c.id == moved.column_id)
@@ -4072,6 +4100,11 @@ impl KairosMcp {
                 "Moved {}: {} -> {} / {}.",
                 item.short_code, from_board.slug, target.slug, column
             );
+            if let Some(note) = crate::api::tasks::kept_state_note(options, &moved) {
+                out.push_str(&format!(" {note}"));
+            } else if moved.kept_state {
+                out.push_str(" The task keeps its state.");
+            }
             if let Some(rename) = &moved.rename {
                 out.push_str(&rename_lines(rename));
             }

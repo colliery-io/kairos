@@ -877,8 +877,9 @@ pub struct TransitionRequest {
 
 /// Body of `POST /api/tasks/{short_code}/move` (KAIROS-I-0012): the
 /// delivery board to move the task to, by slug or UUID. It lands in that
-/// board's entry column and follows its team.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// board's entry column and follows its team. With `keep_state` it keeps
+/// its column.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MoveTaskRequest {
     pub board: String,
@@ -886,6 +887,11 @@ pub struct MoveTaskRequest {
     /// Kairos retires the old code. The references to it change one time.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rename: bool,
+    /// Keep the state of the task (KAIROS-A-0097): the column of the same
+    /// name, the claim and the dates. A done task can then move. An open task
+    /// with no such column goes to the entry column. Default false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_state: bool,
 }
 
 fn rename_by_default() -> bool {
@@ -905,6 +911,11 @@ pub struct MoveTasksRequest {
     /// the tasks take the prefix of the new board).
     #[serde(default = "rename_by_default")]
     pub rename: bool,
+    /// Keep the state of each task (KAIROS-A-0097): the column of the same
+    /// name, the claim and the dates. A done task can then move. An open task
+    /// with no such column goes to the entry column. Default false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_state: bool,
 }
 
 /// One task that a bulk move moved (KAIROS-T-0776).
@@ -915,6 +926,10 @@ pub struct MovedTask {
     /// The code now: the next code of the new board, or the same code when
     /// `rename` is false.
     pub short_code: String,
+    /// The part of the state that a move with `keep_state` did not keep, in
+    /// one sentence. Absent when it kept the state (KAIROS-T-0911).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// One task that a bulk move did not move, and why (KAIROS-T-0776).

@@ -1158,6 +1158,33 @@ async fn cli_command_tree_golden_path_live() {
     );
     assert!(detail.get("stale_tasks").is_none(), "{detail}");
 
+    // KAIROS-A-0097: `tasks move --keep-state` keeps the column. Without the
+    // flag the task would land in Backlog.
+    let elsewhere_code = elsewhere["short_code"].as_str().expect("short_code");
+    let (code, _, stderr) = run_cli(
+        config_dir.path(),
+        &["tasks", "transition", elsewhere_code, "--to", "Todo"],
+    )
+    .await;
+    assert_eq!(code, 0, "transition on the other board failed: {stderr}");
+    let (code, stdout, stderr) = run_cli(
+        config_dir.path(),
+        &[
+            "tasks",
+            "move",
+            elsewhere_code,
+            "--to-board",
+            &delivery_board_id,
+            "--keep-state",
+            "--json",
+        ],
+    )
+    .await;
+    assert_eq!(code, 0, "tasks move --keep-state failed: {stderr}");
+    let moved: serde_json::Value = serde_json::from_str(&stdout).expect("moved DTO");
+    assert_eq!(moved["board_id"].as_str(), Some(delivery_board_id.as_str()));
+    assert_eq!(moved["column_id"].as_str(), Some(todo.as_str()));
+
     // --repo without --board and without --team does not choose a board
     // (COLLIERY-T-0217, COLLIERY-A-0023). The CLI refuses before it sends
     // anything, and names the argument that is missing. Until then this

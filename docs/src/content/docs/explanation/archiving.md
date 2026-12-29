@@ -358,7 +358,9 @@ a transition does. The decision is in KAIROS-A-0048.
 A move to another board is not a way back. Before the reopen, a done task
 that moved to another board landed live in the entry column of that board.
 It blocked its dependants again, and nobody was told. Now Kairos refuses the
-move of a done task (`TASK_DONE`): reopen it first, on its own board.
+move of a done task (`TASK_DONE`): reopen it first, on its own board. A move
+with `keep_state` is the exception: the task lands in a done column and stays
+done, so nothing goes live (KAIROS-A-0097).
 
 The three make the archive clearer, not weaker. Archive stays the default: it is
 what an end of work should almost always be, because it can be undone.

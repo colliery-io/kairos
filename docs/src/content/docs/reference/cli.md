@@ -699,11 +699,12 @@ kairos tasks move <SHORT_CODE> --to-board <BOARD> [OPTIONS]
 | `<SHORT_CODE>` | string | required | The task's short code. |
 | `--to-board <BOARD>` | slug or UUID | required | Target delivery board. |
 | `--rename` | flag | off | Give the task the next code of the target board. Kairos retires the old code and changes the references to it one time. |
+| `--keep-state` | flag | off | Keep the column, the claim, the start date and the completion date of the task. A done task can then move. An open task with no column of the same name goes to the entry column. |
 
 The task lands in the target board's entry column and follows that board's
 team. The command needs `manage_tasks` on both boards. The task keeps its
-repository. A task in a done column does not move (`TASK_DONE`): run
-`tasks reopen` first.
+repository. Without `--keep-state`, a task in a done column does not
+move (`TASK_DONE`): run `tasks reopen` first.
 See [Move work between boards](../../how-to/move-work-between-boards/).
 
 ### `tasks claim`

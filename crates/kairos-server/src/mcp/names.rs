@@ -257,6 +257,10 @@ const NAMES: &[Name] = &[
     ),
     one("preview", "show the cascade first"),
     one("rename", "give the item a code of the new board"),
+    one(
+        "keep_state",
+        "the move keeps the column, the claim and the dates",
+    ),
     one("replace_all", "replace each occurrence"),
     one("details", "add details to each card"),
     one("include_deleted", "include archived items"),

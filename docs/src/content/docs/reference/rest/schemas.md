@@ -2014,11 +2014,12 @@ One task that a move back of its initiative takes to Backlog (KAIROS-T-0775).
 
 ## MoveTaskRequest
 
-Body of `POST /api/tasks/{short_code}/move` (KAIROS-I-0012): the delivery board to move the task to, by slug or UUID. It lands in that board's entry column and follows its team.
+Body of `POST /api/tasks/{short_code}/move` (KAIROS-I-0012): the delivery board to move the task to, by slug or UUID. It lands in that board's entry column and follows its team. With `keep_state` it keeps its column.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `board` | `string` | yes |  |
+| `keep_state` | `boolean` | no | Keep the state of the task (KAIROS-A-0097): the column of the same name, the claim and the dates. A done task can then move. An open task with no such column goes to the entry column. Default false. |
 | `rename` | `boolean` | no | Give the task the next code of the target board (COLLIERY-T-3101). Kairos retires the old code. The references to it change one time. |
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
@@ -2030,6 +2031,7 @@ Body of `POST /api/tasks/move` (KAIROS-T-0776): many tasks to one delivery board
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `board` | `string` | yes | The delivery board, by slug or UUID. |
+| `keep_state` | `boolean` | no | Keep the state of each task (KAIROS-A-0097): the column of the same name, the claim and the dates. A done task can then move. An open task with no such column goes to the entry column. Default false. |
 | `rename` | `boolean` | no | Give each task the next code of the target board (default true: the tasks take the prefix of the new board). |
 | `short_codes` | array of `string` | yes | The short codes of the tasks: 1 to 200. |
 
@@ -2051,6 +2053,7 @@ One task that a bulk move moved (KAIROS-T-0776).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `from` | `string` | yes | The code before the move. |
+| `note` | `string`, nullable | no | The part of the state that a move with `keep_state` did not keep, in one sentence. Absent when it kept the state (KAIROS-T-0911). |
 | `short_code` | `string` | yes | The code now: the next code of the new board, or the same code when `rename` is false. |
 
 ## MutedKey

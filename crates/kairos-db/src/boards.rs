@@ -22,6 +22,7 @@
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use diesel::result::Error as DieselError;
@@ -229,6 +230,21 @@ pub enum BoardError {
          Reopen it first: reopen_item. Then move it."
     )]
     TaskDone { task: String, column: String },
+    /// [`move_task_with`]: as [`BoardError::TaskDone`], and this move can
+    /// keep the state of the task (KAIROS-A-0097). A move back cannot.
+    #[error(
+        "{task} is in the done column {column}. A done task does not move to another board. \
+         Reopen it first: reopen_item. Then move it. Or send keep_state to move it as a done \
+         task."
+    )]
+    TaskDoneOnMove { task: String, column: String },
+    /// `move_task` with `keep_state` (KAIROS-A-0097): the task is done, and
+    /// the target board has no done column for it.
+    #[error(
+        "{task} is done, and the board {board} has no done column. An admin of the board must \
+         add a done column first."
+    )]
+    NoDoneColumn { task: String, board: String },
     /// [`reopen_task`] (KAIROS-T-0564): the task is not in a done column.
     #[error(
         "{task} is in the column {column}, and that column is not done. You can reopen only a \
@@ -1839,6 +1855,59 @@ pub struct TaskMove {
     /// The rename of [`move_task_with`] with `rename`; `None` when the
     /// task kept its code (COLLIERY-T-3101).
     pub rename: Option<crate::code_rename::CodeRename>,
+    /// The move kept the state of the task ([`MoveOptions::keep_state`]).
+    /// False when no column matched, and the task is in the entry column.
+    pub kept_state: bool,
+    /// The move kept the column, and the column holds no claims: the claim
+    /// of the task ended (KAIROS-A-0034).
+    pub claim_ended: bool,
+}
+
+/// The options of [`move_task_with`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MoveOptions {
+    /// Give the task the next code of the target board (COLLIERY-T-3101).
+    pub rename: bool,
+    /// Keep the column, the claim and the dates of the task
+    /// (KAIROS-A-0097).
+    pub keep_state: bool,
+}
+
+/// The start of the mark that a `board_move` row has after its columns when
+/// the move kept the state of the task (KAIROS-A-0097). The time of the
+/// entry into the column follows it. Such a row is not an entry into a
+/// column: each reader of the time of a move uses the time in the mark, or
+/// the move before it.
+pub const KEPT_SINCE: &str = " kept_since:";
+
+/// The details of a `board_move` row without the mark [`KEPT_SINCE`], and
+/// the time in the mark.
+pub fn split_kept(details: &str) -> (&str, Option<DateTime<Utc>>) {
+    match details.split_once(KEPT_SINCE) {
+        Some((rest, since)) => (
+            rest,
+            DateTime::parse_from_rfc3339(since.trim())
+                .ok()
+                .map(|at| at.with_timezone(&Utc)),
+        ),
+        None => (details, None),
+    }
+}
+
+/// The column that a move with `keep_state` takes the task to, from the
+/// live columns of the target board by position (KAIROS-A-0097). `None`:
+/// no column matches.
+///
+/// A name alone is no match: the done flag must be the same, so a move
+/// neither completes an open task nor opens a done one. A done task with no
+/// match by name goes to the first done column.
+fn kept_column(columns: &[(Uuid, String, bool)], name: &str, is_done: bool) -> Option<Uuid> {
+    let mut same_flag = columns.iter().filter(|(_, _, done)| *done == is_done);
+    same_flag
+        .clone()
+        .find(|(_, column, _)| column == name)
+        .or_else(|| if is_done { same_flag.next() } else { None })
+        .map(|(id, _, _)| *id)
 }
 
 /// Move a live task to another live **delivery** board: it lands in the
@@ -1860,7 +1929,7 @@ pub fn move_task(
     to_board_id: Uuid,
     actor_id: Uuid,
 ) -> Result<TaskMove, BoardError> {
-    move_task_with(conn, task_id, to_board_id, actor_id, false)
+    move_task_with(conn, task_id, to_board_id, actor_id, MoveOptions::default())
 }
 
 /// [`move_task`], and with `rename` the task also gets the next code of the
@@ -1868,32 +1937,44 @@ pub fn move_task(
 /// ([`crate::code_rename::rename_item`], COLLIERY-T-3101): the old code is
 /// retired and the references to it change one time. A refused rename
 /// ([`BoardError::Rename`]) leaves the task where it was.
+///
+/// With `keep_state` (KAIROS-A-0097) the task goes to the column of the
+/// same name ([`kept_column`]), and a done task can move. The task makes no
+/// transition: the board policies and the dispatch rules do not apply, a
+/// claim stays, a free task stays free, and the `board_move` row has the
+/// time of the entry into the column ([`KEPT_SINCE`]). An open task with no
+/// match goes to the entry column, as with no `keep_state`.
 pub fn move_task_with(
     conn: &mut PgConnection,
     task_id: Uuid,
     to_board_id: Uuid,
     actor_id: Uuid,
-    rename: bool,
+    options: MoveOptions,
 ) -> Result<TaskMove, BoardError> {
     conn.transaction::<_, BoardError, _>(|conn| {
         use crate::schema::boards::dsl as boards_dsl;
         use crate::schema::tasks::dsl;
 
-        let current: Option<(Uuid, Uuid)> = dsl::tasks
+        // The lock holds a transition of the task until this move commits: a
+        // kept move writes the column that it read (KAIROS-T-0911).
+        let current: Option<(String, Uuid, Uuid)> = dsl::tasks
             .filter(dsl::id.eq(task_id))
             .filter(dsl::deleted_at.is_null())
-            .select((dsl::board_id, dsl::column_id))
+            .select((dsl::short_code, dsl::board_id, dsl::column_id))
+            .for_update()
             .first(conn)
             .optional()?;
-        let (from_board_id, from_column_id) = current.ok_or(BoardError::ItemNotFound {
-            entity_type: "task",
-            id: task_id,
-        })?;
+        let (task_code, from_board_id, from_column_id) =
+            current.ok_or(BoardError::ItemNotFound {
+                entity_type: "task",
+                id: task_id,
+            })?;
         if from_board_id == to_board_id {
             return Err(BoardError::SameBoard(to_board_id));
         }
         // KAIROS-T-0564: a done task (completed or cancelled) does not land
-        // live on the target board. It is reopened first, on its own board.
+        // live on the target board. It is reopened first, on its own board,
+        // or it moves as a done task with `keep_state` (KAIROS-A-0097).
         let (from_column, from_done): (String, bool) = crate::schema::board_columns::table
             .filter(crate::schema::board_columns::id.eq(from_column_id))
             .select((
@@ -1901,13 +1982,9 @@ pub fn move_task_with(
                 crate::schema::board_columns::is_done,
             ))
             .first(conn)?;
-        if from_done {
-            let task: String = dsl::tasks
-                .filter(dsl::id.eq(task_id))
-                .select(dsl::short_code)
-                .first(conn)?;
-            return Err(BoardError::TaskDone {
-                task,
+        if from_done && !options.keep_state {
+            return Err(BoardError::TaskDoneOnMove {
+                task: task_code,
                 column: from_column,
             });
         }
@@ -1921,11 +1998,50 @@ pub fn move_task_with(
         if target.board_level != BoardLevel::Delivery {
             return Err(BoardError::NotDeliveryBoard(to_board_id));
         }
-        let to_column_id =
-            entry_column(conn, to_board_id)?.ok_or(BoardError::NoEntryColumn(to_board_id))?;
-        // KAIROS-T-0641, KAIROS-T-0565: the entry column can hold claims;
-        // the policies of the target board decide.
-        crate::board_policy::check_task_move(conn, task_id, to_column_id)?;
+        let kept = if options.keep_state {
+            use crate::schema::board_columns;
+            let columns: Vec<(Uuid, String, bool)> = board_columns::table
+                .filter(board_columns::board_id.eq(to_board_id))
+                .filter(board_columns::deleted_at.is_null())
+                .order((board_columns::position.asc(), board_columns::id.asc()))
+                .select((
+                    board_columns::id,
+                    board_columns::name,
+                    board_columns::is_done,
+                ))
+                .load(conn)?;
+            let kept = kept_column(&columns, &from_column, from_done);
+            if from_done && kept.is_none() {
+                return Err(BoardError::NoDoneColumn {
+                    task: task_code,
+                    board: target.slug.clone(),
+                });
+            }
+            kept
+        } else {
+            None
+        };
+        let to_column_id = match kept {
+            Some(column) => column,
+            None => {
+                let entry = entry_column(conn, to_board_id)?
+                    .ok_or(BoardError::NoEntryColumn(to_board_id))?;
+                // KAIROS-T-0641, KAIROS-T-0565: the entry column can hold
+                // claims; the policies of the target board decide.
+                crate::board_policy::check_task_move(conn, task_id, entry)?;
+                entry
+            }
+        };
+        // Before the row of this move: the time that the task entered its
+        // column.
+        let mark = match kept {
+            Some(_) => format!(
+                "{KEPT_SINCE}{}",
+                crate::board_items::task_entered_column_at(conn, task_id)?
+                    .to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+            ),
+            None => String::new(),
+        };
 
         diesel::update(dsl::tasks.filter(dsl::id.eq(task_id)))
             .set((
@@ -1943,22 +2059,29 @@ pub fn move_task_with(
             ActivityAction::BoardMove,
             Some(task_id),
             "task",
-            format!("board:{from_board_id}->{to_board_id} column:{from_column_id}->{to_column_id}"),
+            format!(
+                "board:{from_board_id}->{to_board_id} column:{from_column_id}->{to_column_id}{mark}"
+            ),
         )?;
         // KAIROS-T-0359: the entry column of the target board can hold
-        // claims, as a column of a transition can.
-        crate::task_claims::after_column_change(
-            conn,
-            task_id,
-            to_column_id,
-            actor_id,
-            "board_move",
-        )?;
-        // KAIROS-T-0362: the task was not done (KAIROS-T-0564). The entry
+        // claims, as a column of a transition can. A free task that keeps
+        // its state stays free: the person who moves it does not take the
+        // work (KAIROS-A-0097).
+        let claimed = crate::task_claims::claim_of(conn, task_id)?.is_some();
+        if kept.is_none() || claimed {
+            crate::task_claims::after_column_change(
+                conn,
+                task_id,
+                to_column_id,
+                actor_id,
+                "board_move",
+            )?;
+        }
+        // KAIROS-T-0362: a done column keeps the cancel mark. The entry
         // column can be done on a board that an admin set so; the rule is
         // the same.
         crate::task_cancellations::after_column_change(conn, task_id, to_column_id)?;
-        let renamed = if rename {
+        let renamed = if options.rename {
             let target_slug = target.slug.clone();
             let prefix = target.code_prefix.clone();
             Some(crate::code_rename::rename_item(
@@ -1973,8 +2096,11 @@ pub fn move_task_with(
             None
         };
         // KAIROS-T-0385: the dispatch rules of the entry column, after the
-        // rename, so the delivery has the new code.
-        crate::dispatch::on_task_entered_column(conn, task_id, to_column_id, actor_id)?;
+        // rename, so the delivery has the new code. A task that keeps its
+        // state enters no column (KAIROS-A-0097).
+        if kept.is_none() {
+            crate::dispatch::on_task_entered_column(conn, task_id, to_column_id, actor_id)?;
+        }
         // KAIROS-T-0386: the GitHub write-back of its pull requests.
         crate::writeback::on_item_changed(conn, task_id)?;
         // The board it LEFT gets the event with the source board so its
@@ -2001,8 +2127,11 @@ pub fn move_task_with(
             task_id,
             actor_id,
         )?;
-        // KAIROS-T-0381: a P0 bug that lands on the board of a team.
-        crate::notifications::on_p0_bug(conn, task_id, actor_id)?;
+        // KAIROS-T-0381: a P0 bug that lands on the board of a team. A done
+        // one asks for no work.
+        if !from_done {
+            crate::notifications::on_p0_bug(conn, task_id, actor_id)?;
+        }
         // KAIROS-T-0736: the watchers of the task.
         crate::watches::on_watched(
             conn,
@@ -2017,6 +2146,10 @@ pub fn move_task_with(
             column_id: to_column_id,
             team_id: target.team_id,
             rename: renamed,
+            kept_state: kept.is_some(),
+            claim_ended: kept.is_some()
+                && claimed
+                && crate::task_claims::claim_of(conn, task_id)?.is_none(),
         })
     })
 }

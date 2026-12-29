@@ -265,8 +265,8 @@ server refuses a value that is not an integer, with `VALIDATION`.
 | `ITEM_NOT_ON_BOARD` | 422 | The item has no board placement, so it cannot transition: over MCP a document or an ADR, which never has one | — |
 | `NOT_CLAIMABLE` | 422 | A hand-off or a release of the claim of a task that is not in a column that holds claims (Active) (KAIROS-T-0359) | — |
 | `NO_CLAIM` | 422 | A release of the claim of a task that has no claim | — |
-| `TASK_DONE` | 422 | A cancel of a task that is in a done column (KAIROS-T-0362), or a move to another board of a task that is in a done column (KAIROS-T-0564). Reopen the task first | `short_code` and `fix` for a move |
-| `NO_DONE_COLUMN` | 422 | A cancel of a task whose board has no done column | — |
+| `TASK_DONE` | 422 | A cancel of a task that is in a done column (KAIROS-T-0362), or a move to another board of a task that is in a done column (KAIROS-T-0564). Reopen the task first, or move it with `keep_state` (KAIROS-A-0097) | `short_code` and `fix` for a move |
+| `NO_DONE_COLUMN` | 422 | A cancel of a task whose board has no done column, or a move with `keep_state` of a done task to a board that has no done column | — |
 | `TASK_LIVE` | 422 | A purge of a task that is not archived (KAIROS-T-0570). Archive the task first | — |
 | `TASK_NOT_DONE` | 422 | A reopen of a task that is not in a done column (KAIROS-T-0564) | — |
 | `NO_OPEN_COLUMN` | 422 | A reopen of a task whose board has only done columns | `board_id` |

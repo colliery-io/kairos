@@ -320,6 +320,11 @@ pub struct MoveArgs {
     /// Without this flag, the task keeps its code
     #[arg(long)]
     pub rename: bool,
+    /// Keep the column, the claim, the start date and the completion date
+    /// of the task. A done task can then move. An open task with no column
+    /// of the same name goes to the entry column
+    #[arg(long)]
+    pub keep_state: bool,
     #[command(flatten)]
     pub common: Common,
 }
@@ -2316,7 +2321,14 @@ macro_rules! entity_family_cli {
                     Self::$move_variant(args) => {
                         let client = client(&args.common)?;
                         let item = client
-                            .$move_fn(&args.short_code, &args.to_board, args.rename)
+                            .$move_fn(
+                                &args.short_code,
+                                &kairos_client::types::MoveTaskRequest {
+                                    board: args.to_board.clone(),
+                                    rename: args.rename,
+                                    keep_state: args.keep_state,
+                                },
+                            )
                             .await?;
                         emit_moved(&args.common, &args.short_code, &item)
                     }
@@ -2503,7 +2515,7 @@ entity_family_cli!(
     restore = restore_task,
     kind = EntityKind::Task,
     transition(Transition) = transition_task,
-    board_move(Move) = move_task_with,
+    board_move(Move) = move_task_request,
     claims(
         Claim = claim_task,
         HandOff = hand_off_task,

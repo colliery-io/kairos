@@ -13,7 +13,8 @@ If you do not hold it on both sides, go straight to
 
 Only tasks move, and only between **delivery** boards.
 
-A task in a done column does not move. A move would put a completed or
+Without the option to [keep its state](#keep-the-state-of-the-task), a task in
+a done column does not move. A move would put a completed or
 cancelled task live on the other board. Kairos refuses it with `TASK_DONE`.
 Reopen the task first: `kairos tasks reopen <CODE>`, `reopen_item`, or
 `POST /api/tasks/{short_code}/reopen`. Then move it.
@@ -36,6 +37,54 @@ column — and takes on that board's team. It does not keep its column: the
 column it was in belonged to the old board's workflow.
 
 The task keeps its repository. The move does not look at the repository.
+
+## Keep the state of the task
+
+Use this option when the work continues on the new board as it is. An example
+is a board that splits into two. To keep the state of the task, add the
+option:
+
+| Surface | How |
+|---|---|
+| CLI | `kairos tasks move <CODE> --to-board <slug\|uuid> --keep-state` |
+| API | `POST /api/tasks/{short_code}/move` with `{"board": "<slug\|uuid>", "keep_state": true}` |
+| MCP | `move_item {short_code, to_board, keep_state: true}` |
+
+```sh
+kairos tasks move MOBILE-T-0001 --to-board platform-delivery --keep-state
+```
+
+The task keeps these parts of its state:
+
+- **The column.** The task goes to the column with the same name. The two
+  columns must agree on done: an open task does not go to a done column.
+- **The claim.** The same person has the claim. If the task has no claim, you
+  do not get one. If the column of the target board holds no claims, the claim
+  ends.
+- **The dates.** The start date, the completion date and the time in the
+  column stay. The flow metrics of the new board use them.
+- **The cancel mark** of a cancelled task.
+
+If the target board has no column with that name, the result is different for
+each type of task:
+
+- An open task goes to the entry column, as in a move without the option.
+- A done task goes to the first done column. If the board has no done column,
+  Kairos refuses the move with `NO_DONE_COLUMN`.
+
+A task that keeps its state enters no column. Thus the policies `parent_gate`
+and `blockers_gate` of the target board do not refuse it, and no dispatch rule
+starts.
+
+The answer of `move_item` tells you when a task went to the entry column, or
+when a claim ended. The answer of `POST /api/tasks/move` tells you the same.
+
+The flow metrics find the start of a task by the name of the column. That
+column can have a different name on the target board. Then a done task has no
+cycle time there. The metrics of a board count only the tasks that are on
+it. Thus a done task that moves leaves the metrics of its old board.
+
+You can use the option together with the rename option.
 
 ## Give it a code of the new board
 
@@ -98,6 +147,8 @@ statuses and `details` shapes are in [Errors](../../reference/errors/):
 | `NO_ENTRY_COLUMN` | The target board has no columns. Give it one — [Set up a board](../set-up-a-board/). |
 | `ITEM_NOT_ON_BOARD` | The item has no board placement, so there is nothing to move. Documents never do. |
 | `RENAME_NOT_NEEDED` | The code has the prefix of the target board already. Do the move with no rename. |
+| `TASK_DONE` | The task is in a done column. Reopen it first, or [keep its state](#keep-the-state-of-the-task). |
+| `NO_DONE_COLUMN` | The task is done, and the target board has no done column. Add a done column to the board. |
 
 A 403 means the capability, and the message names which side is missing it.
 

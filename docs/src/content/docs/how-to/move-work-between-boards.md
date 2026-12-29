@@ -54,6 +54,9 @@ option:
 kairos tasks move MOBILE-T-0001 --to-board platform-delivery --keep-state
 ```
 
+In the GUI, set the switch **Keep the state** before you select **Move board**. The
+dialog that moves many picked tasks has the same switch. The switch is off at first.
+
 The task keeps these parts of its state:
 
 - **The column.** The task goes to the column with the same name. The two
@@ -134,6 +137,32 @@ A document can get a code of its new owner too: `move_item` with `to_team` and
 the GUI, use the **Owner** panel of the document. Select **Change owner**, then
 select the new owner. Set the switch **Give it a code of the new owner**. Then
 select **Set owner**. A rename of a document needs a new owner.
+
+## Move each task of a board
+
+Use this command for a reorganization: each live task of one board goes to a
+different board. Each task keeps its state and gets a code of the new board.
+
+1. See the number of tasks. This command moves nothing:
+
+   ```sh
+   kairos boards move-tasks mobile-delivery --to-board platform-delivery
+   ```
+
+2. Move the tasks:
+
+   ```sh
+   kairos boards move-tasks mobile-delivery --to-board platform-delivery --confirm
+   ```
+
+3. Read the output. Each line gives the old code and the new code of one task, or
+   the reason why the task did not move.
+
+If the command stops before the end, run it again. It moves only the tasks that are
+still on the old board.
+
+Archived tasks stay on the old board. They keep their codes, and the flow metrics
+of the old board continue to count them.
 
 ## When it is refused
 

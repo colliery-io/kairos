@@ -178,7 +178,7 @@ pub fn TeamsPanel(
         let codes: Vec<String> = off.tasks.iter().map(|t| t.short_code.clone()).collect();
         move_busy.set(true);
         leptos::task::spawn_local(async move {
-            match crate::pages::boards::data::move_tasks(auth, &codes, &board).await {
+            match crate::pages::boards::data::move_tasks(auth, &codes, &board, false).await {
                 Ok(result) => {
                     move_busy.set(false);
                     if !result.moved.is_empty() {

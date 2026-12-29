@@ -2385,6 +2385,146 @@ async fn cli_command_tree_golden_path_live() {
         "{stdout}"
     );
 
+    // --- boards move-tasks (KAIROS-T-0912) ---------------------------------------
+    // Two new teams, and more tasks than the 200 of one request. One task is
+    // done, and one is in Todo.
+    let mut boards = Vec::new();
+    for (name, slug, prefix) in [("Old", "old", "OLD"), ("New", "new", "NEW")] {
+        let team = alice
+            .create_team(&CreateTeamRequest {
+                name: name.into(),
+                slug: slug.into(),
+                code_prefix: prefix.into(),
+                team_type: None,
+            })
+            .await
+            .expect("a team");
+        let list = alice.list_boards(Default::default()).await.expect("boards");
+        let board = list
+            .items
+            .into_iter()
+            .find(|b| b.team_id.as_deref() == Some(team.id.as_str()))
+            .expect("the delivery board of the team");
+        boards.push(board.slug);
+    }
+    let (old, new) = (boards[0].as_str(), boards[1].as_str());
+    let new_task = |title: String| -> kairos_client::types::CreateTaskRequest {
+        serde_json::from_value(serde_json::json!({ "board_id": old, "title": title }))
+            .expect("a task request")
+    };
+    const TASKS: usize = 205;
+    for n in 1..=TASKS {
+        alice
+            .create_task(&new_task(format!("Move {n}")))
+            .await
+            .expect("a task");
+    }
+    let hop = async |code: &str, column: &str| {
+        let (exit, _, stderr) = run_cli(cfg, &["tasks", "transition", code, "--to", column]).await;
+        assert_eq!(exit, 0, "{code} to {column}: {stderr}");
+    };
+    for column in ["Todo", "Active", "Completed"] {
+        hop("OLD-T-0001", column).await;
+    }
+    hop("OLD-T-0002", "Todo").await;
+    let count = async |board: &str| {
+        alice
+            .board_items_all(board, &Default::default())
+            .await
+            .expect("items")
+            .total
+    };
+
+    // Without --confirm: the number and the two boards, and nothing moves.
+    let command = ["boards", "move-tasks", old, "--to-board", new];
+    let (code, _, stderr) = run_cli(cfg, &command).await;
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains(&format!("{TASKS} tasks from {old} to {new}")),
+        "{stderr}"
+    );
+    assert_eq!(count(old).await, TASKS as i64);
+
+    // A stop after a part of the board: some tasks are on the new board. The
+    // command moves the others, each with its new code.
+    for task in ["OLD-T-0003", "OLD-T-0004"] {
+        let args = ["tasks", "move", task, "--to-board", new, "--rename"];
+        let (code, _, stderr) = run_cli(cfg, &args).await;
+        assert_eq!(code, 0, "{stderr}");
+    }
+    let confirmed = [&command[..], &["--confirm"]].concat();
+    let started = std::time::Instant::now();
+    let (code, stdout, stderr) = run_cli(cfg, &confirmed).await;
+    println!("boards move-tasks: {:?}", started.elapsed());
+    assert_eq!(code, 0, "{stderr}\n{stdout}");
+    assert_eq!(stdout.matches(" -> NEW-T-").count(), TASKS - 2, "{stdout}");
+    assert!(stdout.contains("OLD-T-0001 -> NEW-T-0003\n"), "{stdout}");
+    assert!(
+        stdout.ends_with(&format!("Moved 203 of 203 tasks from {old} to {new}.\n")),
+        "{stdout}"
+    );
+    assert_eq!((count(old).await, count(new).await), (0, TASKS as i64));
+    // The state stays: the done task and the task in Todo.
+    let detail = alice.get_board(new).await.expect("board");
+    for (task, column) in [("NEW-T-0003", "Completed"), ("NEW-T-0004", "Todo")] {
+        let task = alice.get_task(task).await.expect("task");
+        let at = detail.columns.iter().find(|c| c.id == task.column_id);
+        assert_eq!(at.map(|c| c.name.as_str()), Some(column), "{task:?}");
+    }
+
+    // A second run has nothing to move.
+    let (code, stdout, stderr) = run_cli(cfg, &confirmed).await;
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("has no live tasks"), "{stdout}");
+
+    // A task that has the prefix of the target board already moves with its
+    // code. A refused task gives its reason, and the exit code is 1: the
+    // board has no done column.
+    let last = "NEW-T-0205";
+    let (code, _, stderr) = run_cli(cfg, &["tasks", "move", last, "--to-board", old]).await;
+    assert_eq!(code, 0, "{stderr}");
+    let done = alice
+        .create_task(&new_task("Done".into()))
+        .await
+        .expect("a task")
+        .short_code;
+    for column in ["Todo", "Active", "Completed"] {
+        hop(&done, column).await;
+    }
+    sql_query(format!(
+        "UPDATE org_{TENANT}.board_columns SET is_done = false WHERE board_id = '{}'",
+        detail.board.id
+    ))
+    .execute(&mut conn)
+    .expect("a board with no done column");
+    let (code, stdout, stderr) = run_cli(cfg, &[&confirmed[..], &["--json"]].concat()).await;
+    assert_eq!(code, 1, "{stdout}\n{stderr}");
+    let result: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON object");
+    assert_eq!(
+        result["moved"].as_array().map(Vec::len),
+        Some(1),
+        "{result}"
+    );
+    assert_eq!(result["moved"][0]["short_code"], last);
+    assert_eq!(result["refused"][0]["short_code"], done.as_str());
+    assert_eq!(result["refused"][0]["code"], "NO_DONE_COLUMN");
+    assert!(stderr.contains("1 of 2 tasks did not move"), "{stderr}");
+
+    // The same board, and a board of initiatives.
+    for (target, words) in [(old, "already"), ("initiatives", "not a delivery board")] {
+        let args = [
+            "boards",
+            "move-tasks",
+            old,
+            "--to-board",
+            target,
+            "--confirm",
+        ];
+        let (code, _, stderr) = run_cli(cfg, &args).await;
+        assert_eq!(code, 1, "{stderr}");
+        assert!(stderr.contains(words), "{stderr}");
+    }
+
     // --- teardown ----------------------------------------------------------------
     drop(conn);
     sql_query(format!("DROP DATABASE IF EXISTS {SCRATCH_DB} WITH (FORCE)"))

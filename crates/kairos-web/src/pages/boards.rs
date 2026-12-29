@@ -1151,6 +1151,9 @@ struct ColumnModel {
     /// The live cards of the full column (KAIROS-T-0649): the board reads
     /// fewer cards of a done column.
     item_count: i64,
+    /// The live cards that the board did not read. A filter removes cards
+    /// from `cards`, so `item_count` less `cards` is not this number.
+    unread: usize,
     targets: Vec<(String, String)>,
     cards: Vec<CardModel>,
     key: String,
@@ -1360,6 +1363,9 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 wip,
                 is_done: group.column.is_done,
                 item_count: group.item_count,
+                unread: usize::try_from(group.item_count)
+                    .unwrap_or(0)
+                    .saturating_sub(cards.len()),
                 targets,
                 cards,
             }
@@ -3188,14 +3194,23 @@ fn visible_cards<T: Clone>(cards: &[T], is_done: bool, show_all: bool) -> Vec<T>
 
 /// The words of the button of a done column, or `None` when the column
 /// needs no button. `hidden` is the number of cards that the column does
-/// not show, of `total`.
-fn show_all_label(is_done: bool, show_all: bool, hidden: usize, total: usize) -> Option<String> {
+/// not show, of `total`. Not `exact`: the column shows a part of the cards
+/// and did not read each one, so the button gives no number.
+fn show_all_label(
+    is_done: bool,
+    show_all: bool,
+    hidden: usize,
+    total: usize,
+    exact: bool,
+) -> Option<String> {
     if !is_done {
         None
     } else if show_all && total > DONE_COLUMN_CARDS {
         Some(format!("Show the last {DONE_COLUMN_CARDS} cards"))
-    } else if hidden > 0 {
+    } else if hidden > 0 && exact {
         Some(format!("Show all {total} cards"))
+    } else if hidden > 0 {
+        Some("Show all cards".to_string())
     } else {
         None
     }
@@ -3878,10 +3893,8 @@ fn LaneColumns(
                             columns
                                 .iter()
                                 .find(|c| c.id == cut_column_id)
-                                .map_or(0, |c| {
-                                    usize::try_from(c.item_count)
-                                        .unwrap_or(0)
-                                        .saturating_sub(c.cards.len())
+                                .map_or((0, 0), |c| {
+                                    (c.unread, usize::try_from(c.item_count).unwrap_or(0))
                                 })
                         })
                     });
@@ -4014,10 +4027,13 @@ fn LaneColumns(
                                     <Text dimmed=true size="xs">"No items in this column."</Text>
                                 })}
                                 {move || {
-                                    let cut = cut.get();
+                                    let (cut, in_column) = cut.get();
                                     let total = cards.with(Vec::len) + cut;
-                                    let hidden = shown.with(|s| total - s.len());
-                                    show_all_label(is_done, show_all.get(), hidden, total).map(|label| view! {
+                                    let hidden = shown.with(|s| total.saturating_sub(s.len()));
+                                    // A filter or a lane: which of the unread
+                                    // cards it admits is not known.
+                                    let exact = cut == 0 || total == in_column;
+                                    show_all_label(is_done, show_all.get(), hidden, total, exact).map(|label| view! {
                                         <Button
                                             variant="subtle"
                                             size="xs"
@@ -6088,6 +6104,7 @@ mod tests {
             wip: None,
             is_done: false,
             item_count: 0,
+            unread: 0,
             targets: Vec::new(),
             cards,
             key: String::new(),
@@ -6749,17 +6766,32 @@ mod tests {
     #[test]
     fn the_button_of_a_done_column() {
         assert_eq!(
-            show_all_label(true, false, 5, 25).as_deref(),
+            show_all_label(true, false, 5, 25, true).as_deref(),
             Some("Show all 25 cards")
         );
         assert_eq!(
-            show_all_label(true, true, 0, 25).as_deref(),
+            show_all_label(true, true, 0, 25, true).as_deref(),
             Some("Show the last 20 cards")
         );
-        assert_eq!(show_all_label(true, false, 0, 20), None, "nothing hidden");
-        assert_eq!(show_all_label(true, true, 0, 20), None, "nothing to hide");
         assert_eq!(
-            show_all_label(false, false, 5, 25),
+            show_all_label(true, false, 0, 20, true),
+            None,
+            "nothing hidden"
+        );
+        assert_eq!(
+            show_all_label(true, true, 0, 20, true),
+            None,
+            "nothing to hide"
+        );
+        // KAIROS-T-0910: with a filter, the number is not known, and there
+        // is no button when each card is read and shown.
+        assert_eq!(
+            show_all_label(true, false, 5, 7, false).as_deref(),
+            Some("Show all cards")
+        );
+        assert_eq!(show_all_label(true, false, 0, 2, true), None);
+        assert_eq!(
+            show_all_label(false, false, 5, 25, true),
             None,
             "not a done column"
         );

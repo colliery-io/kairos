@@ -16,12 +16,13 @@
 // The new initiative is the only write, and it is the spec's own.
 
 import { test, expect, type Page } from '@playwright/test';
+import { dragTo } from '../helpers/drag';
 
-async function login(page: Page): Promise<void> {
+async function login(page: Page, person = 'alice'): Promise<void> {
   await page.goto('/');
   await page.waitForSelector('#login', { timeout: 30_000 });
-  await page.fill('#login', 'alice@kairos.test');
-  await page.fill('#password', 'alice-password');
+  await page.fill('#login', `${person}@kairos.test`);
+  await page.fill('#password', `${person}-password`);
   await page.click('#submit-login');
   await page.waitForURL((url) => url.pathname === '/' || url.pathname.startsWith('/boards'), {
     timeout: 30_000,
@@ -111,13 +112,26 @@ test('item teams: pills, the team filter, and the picker', async ({ page, browse
     });
     const next = (team: string) =>
       lane(page, team).locator('.kairos-board__column', { hasText: 'Design' });
-    await inLane(page, '', title).dragTo(next('web'));
+    // The start of a drag moves no lane: a lane that moves takes the card
+    // from under the pointer, and the browser then ends the drag.
+    const held = inLane(page, '', title);
+    await held.scrollIntoViewIfNeeded();
+    const before = await held.boundingBox();
+    await held.dispatchEvent('dragstart', {
+      dataTransfer: await page.evaluateHandle(() => new DataTransfer()),
+    });
+    await expect(page.getByTestId('no-transition').first()).toBeVisible();
+    expect(await held.boundingBox()).toEqual(before);
+    await held.dispatchEvent('dragend');
+    await expect(page.getByTestId('no-transition')).toHaveCount(0);
+
+    await dragTo(page, inLane(page, '', title), next('web'));
     await expect(inLane(page, '', title)).toHaveCount(1);
     await expect(inLane(page, 'web', title)).toHaveCount(0);
     await expect(next('').locator('article.kairos-card', { hasText: title })).toHaveCount(0);
     expect(writes).toBe(0);
     // The same drag in the lane of the card moves the item.
-    await inLane(page, '', title).dragTo(next(''));
+    await dragTo(page, inLane(page, '', title), next(''));
     await expect(next('').locator('article.kairos-card', { hasText: title })).toHaveCount(1);
     await expect.poll(() => writes).toBe(1);
   });
@@ -131,7 +145,7 @@ test('item teams: pills, the team filter, and the picker', async ({ page, browse
 
     const link = page.url();
     const other = await browser.newPage();
-    await login(other);
+    await login(other, 'bob');
     await other.goto(link);
     await expect(inLane(other, 'web', 'Portal sign-up flow')).toHaveCount(1, { timeout: 30_000 });
     await expect(lane(other, '')).toHaveCount(0);

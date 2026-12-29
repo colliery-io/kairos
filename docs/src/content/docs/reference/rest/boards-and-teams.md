@@ -1502,6 +1502,29 @@ Request body (required): `application/json`, [`UpdateStreamRequest`](../schemas/
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Slug already in use |
 | `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Empty body, or the new slug does not have the form of a slug |
 
+### `GET /api/delivery-streams/{id}/standup`
+
+The stand-up of a delivery stream.
+
+It has one stop for each Active initiative with one or more teams in the
+stream. A stop gives the Active and the Blocked tasks of the initiative,
+also those of a team outside the stream. `preparing` gives the
+initiatives of the stream in a column before Active. An initiative in
+Monitoring or Completed is not in the answer.
+
+Each delivery stream has a stand-up, with no setup. Any member of the
+organization can read it.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `id` | path | yes | `string` | The slug or the id (UUID) of the delivery stream |
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`StreamStandup`](../schemas/#streamstandup) | The stops, and the initiatives in preparation |
+| `401` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Missing/invalid token |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | Unknown delivery stream |
+
 ### `GET /api/delivery-streams/{id}/teams`
 
 Teams in this stream (open tenant-wide).

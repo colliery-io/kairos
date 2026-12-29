@@ -382,3 +382,226 @@ fn the_stand_up_shows_the_work_of_a_person_in_one_team() {
 
     scratch.drop_database();
 }
+
+/// Move an initiative through `path`, column by column.
+fn walk_initiative(conn: &mut PgConnection, initiative: Uuid, path: &[&str], actor: Uuid) {
+    let board = board_id(conn, "initiatives");
+    // The board lets an initiative into Active only with an owner.
+    item_owners::claim(conn, initiative, actor).expect("owning the initiative");
+    for name in path {
+        let to = column(conn, board, name);
+        boards::transition_initiative(conn, initiative, to, actor)
+            .unwrap_or_else(|e| panic!("initiative to {name}: {e}"));
+    }
+    item_owners::clear(conn, initiative, actor).expect("no owner again");
+}
+
+const TO_ACTIVE: [&str; 4] = ["Design", "Decompose", "Ready", "Active"];
+
+/// A delivery stream with these teams.
+fn stream_of(conn: &mut PgConnection, slug: &str, teams: &[Uuid]) -> Uuid {
+    use kairos_db::schema::{delivery_streams, team_delivery_streams};
+    let stream: Uuid = diesel::insert_into(delivery_streams::table)
+        .values((
+            delivery_streams::name.eq(slug),
+            delivery_streams::slug.eq(slug),
+        ))
+        .returning(delivery_streams::id)
+        .get_result(conn)
+        .expect("a delivery stream");
+    for team in teams {
+        diesel::insert_into(team_delivery_streams::table)
+            .values((
+                team_delivery_streams::team_id.eq(team),
+                team_delivery_streams::delivery_stream_id.eq(stream),
+            ))
+            .execute(conn)
+            .expect("a team of the stream");
+    }
+    stream
+}
+
+/// Set the last change of an initiative to `days` ago.
+fn last_changed(conn: &mut PgConnection, initiative: Uuid, days: i32) {
+    for statement in [
+        "UPDATE initiatives SET updated_at = now() - make_interval(days => $2) WHERE id = $1",
+        "UPDATE activity_log SET occurred_at = now() - make_interval(days => $2) \
+          WHERE entity_id = $1",
+    ] {
+        sql_query(statement)
+            .bind::<diesel::sql_types::Uuid, _>(initiative)
+            .bind::<diesel::sql_types::Integer, _>(days)
+            .execute(conn)
+            .expect("an older change");
+    }
+}
+
+/// KAIROS-T-0914 (KAIROS-A-0098): the stand-up of a delivery stream goes
+/// around its Active initiatives, and lists those in preparation.
+#[test]
+fn the_stand_up_of_a_stream_goes_around_its_active_initiatives() {
+    let mut scratch = Scratch::new("kairos_stream_standup_t0914_test");
+    let conn = &mut scratch.conn;
+    let robin = person(conn, "Robin");
+    let sam = person(conn, "Sam");
+    let (web, web_board) = team_with_board(conn, "web", "WEB", robin);
+    let (api, api_board) = team_with_board(conn, "api", "API", robin);
+    let (ops, _) = team_with_board(conn, "ops", "OPS", robin);
+    let portal = stream_of(conn, "portal", &[web]);
+    let platform = stream_of(conn, "platform", &[api, ops]);
+    let empty = stream_of(conn, "empty", &[]);
+    let quiet_team = team_with_board(conn, "quiet", "QUI", robin).0;
+    let quiet = stream_of(conn, "quiet", &[quiet_team]);
+    let of = |conn: &mut PgConnection, stream: Uuid| {
+        my_work::stream::stream_standup(conn, stream).expect("the stand-up of the stream")
+    };
+
+    // One initiative with tasks of web (in portal) and of api (not in it).
+    let shared = initiative(conn, robin, "shared");
+    walk_initiative(conn, shared, &TO_ACTIVE, robin);
+    item_owners::claim(conn, shared, robin).expect("owning the initiative");
+    let under = |conn: &mut PgConnection, board: Uuid, title: &str, path: &[&str]| {
+        let id = task(conn, sam, board, title);
+        walk(conn, board, id, path, sam);
+        link(conn, robin, shared, id, RelationshipType::Parent);
+        id
+    };
+    under(conn, web_board, "web active", &["Todo", "Active"]);
+    under(
+        conn,
+        web_board,
+        "web done",
+        &["Todo", "Active", "Completed"],
+    );
+    under(conn, web_board, "web todo", &["Todo"]);
+    under(conn, web_board, "web backlog", &[]);
+    let api_active = under(conn, api_board, "api active", &["Todo", "Active"]);
+
+    // Two with a team set by hand, no task and no owner. The older change
+    // comes first.
+    let fresh = initiative(conn, robin, "fresh");
+    let stale = initiative(conn, robin, "stale");
+    for id in [fresh, stale] {
+        walk_initiative(conn, id, &TO_ACTIVE, robin);
+        item_teams::link(conn, id, web, robin).expect("setting the team");
+    }
+    last_changed(conn, stale, 9);
+    last_changed(conn, fresh, 2);
+
+    // One in each column that is not Active, and one of a team outside.
+    for (title, path) in [
+        ("in discovery", &[][..]),
+        ("in design", &TO_ACTIVE[..1]),
+        ("in decompose", &TO_ACTIVE[..2]),
+        ("in ready", &TO_ACTIVE[..3]),
+        (
+            "in monitoring",
+            &["Design", "Decompose", "Ready", "Active", "Monitoring"][..],
+        ),
+        (
+            "in completed",
+            &[
+                "Design",
+                "Decompose",
+                "Ready",
+                "Active",
+                "Monitoring",
+                "Completed",
+            ][..],
+        ),
+    ] {
+        let id = initiative(conn, robin, title);
+        item_teams::link(conn, id, web, robin).expect("setting the team");
+        walk_initiative(conn, id, path, robin);
+    }
+    let ops_only = initiative(conn, robin, "ops only");
+    item_teams::link(conn, ops_only, ops, robin).expect("setting the team");
+
+    let stops = |standup: &my_work::stream::StreamStandup| -> Vec<String> {
+        standup
+            .stops
+            .iter()
+            .map(|s| s.initiative.title.clone())
+            .collect()
+    };
+    let standup = of(conn, portal);
+    assert_eq!(stops(&standup), vec!["stale", "fresh", "shared"]);
+    let preparing: Vec<(&str, &str)> = standup
+        .preparing
+        .iter()
+        .map(|p| {
+            assert_eq!(p.teams[0].slug, "web");
+            (
+                p.initiative.title.as_str(),
+                p.initiative.column_name.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        preparing,
+        vec![
+            ("in discovery", "Discovery"),
+            ("in design", "Design"),
+            ("in decompose", "Decompose"),
+            ("in ready", "Ready"),
+        ],
+        "not Monitoring, not Completed"
+    );
+    let stale_stop = &standup.stops[0];
+    assert!(stale_stop.initiative.owner.is_none() && stale_stop.tasks.is_empty());
+    assert_eq!(stale_stop.progress.total, 0);
+
+    let stop = &standup.stops[2];
+    let owner = stop.initiative.owner.as_ref().expect("the owner");
+    assert_eq!(owner.user_id, robin);
+    let teams: Vec<&str> = stop.teams.iter().map(|t| t.slug.as_str()).collect();
+    assert_eq!(teams, vec!["api", "web"], "the team outside the stream too");
+    assert_eq!((stop.progress.done, stop.progress.total), (1, 5));
+    let tasks = |stop: &my_work::stream::StreamStop| -> Vec<(String, String, WorkState)> {
+        let mut out: Vec<_> = stop
+            .tasks
+            .iter()
+            .map(|t| {
+                let team = t.team.as_ref().expect("a team").slug.clone();
+                assert_eq!(t.task.claim.as_ref().map(|c| c.user_id), Some(sam));
+                (t.task.title.clone(), team, t.task.state)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    };
+    let row = |title: &str, team: &str, state| (title.to_string(), team.to_string(), state);
+    assert_eq!(
+        tasks(stop),
+        vec![
+            row("api active", "api", WorkState::Active),
+            row("web active", "web", WorkState::Active),
+        ],
+        "not the Todo, the Backlog and the Completed task"
+    );
+
+    // A blocker of a task puts its initiative first, and the task names it.
+    let blocker = task(conn, robin, api_board, "the blocker");
+    link(conn, robin, blocker, api_active, RelationshipType::Blocks);
+    let standup = of(conn, portal);
+    assert_eq!(stops(&standup), vec!["shared", "stale", "fresh"]);
+    let blocked = standup.stops[0]
+        .tasks
+        .iter()
+        .find(|t| t.task.state == WorkState::Blocked)
+        .expect("a Blocked task");
+    assert_eq!(blocked.task.title, "api active");
+    assert_eq!(blocked.task.blockers[0].title, "the blocker");
+
+    // The other stream of the initiative has the same stop.
+    let other = of(conn, platform);
+    assert_eq!(stops(&other), vec!["shared"]);
+    assert_eq!(other.stops[0].tasks.len(), 2);
+    assert_eq!(other.preparing[0].initiative.title, "ops only");
+
+    // A stream with no team, and one with no initiative.
+    assert_eq!(of(conn, empty), Default::default());
+    assert_eq!(of(conn, quiet), Default::default());
+
+    scratch.drop_database();
+}

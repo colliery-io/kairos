@@ -87,13 +87,14 @@ async fn load_delivery_board(
         .map(|board| (board.name, board.slug)))
 }
 
-/// Stream membership has no reverse endpoint: check each stream's team
-/// list (concurrently — org-scale stream counts keep this cheap). A
+/// The streams that have one or more of the teams `team_ids`. Stream
+/// membership has no reverse endpoint: check each stream's team list
+/// (concurrently — org-scale stream counts keep this cheap). A
 /// failing stream read fails the whole load (consistent error surface
 /// beats a silent gap).
-async fn load_streams(
+pub(super) async fn load_streams(
     auth: crate::auth::Auth,
-    team_id: &str,
+    team_ids: &[String],
 ) -> Result<Vec<api::DeliveryStream>, aurora_dark::tokens::ApiError> {
     let streams = api::list_streams(auth).await?;
     let memberships = join_all(
@@ -104,7 +105,7 @@ async fn load_streams(
     .await;
     let mut mine = Vec::new();
     for (stream, teams) in streams.into_iter().zip(memberships) {
-        if teams?.iter().any(|t| t.id == team_id) {
+        if teams?.iter().any(|t| team_ids.contains(&t.id)) {
             mine.push(stream);
         }
     }
@@ -122,6 +123,7 @@ async fn load_team_view(
 ) -> Result<TeamView, aurora_dark::tokens::ApiError> {
     let team = api::team_by_slug(auth, slug).await?;
     let team_id = team.id.as_str();
+    let team_ids = [team.id.clone()];
 
     let (
         members,
@@ -136,7 +138,7 @@ async fn load_team_view(
     ) = join!(
         api::team_members(auth, team_id),
         load_delivery_board(auth, team.delivery_board_id.as_deref()),
-        load_streams(auth, team_id),
+        load_streams(auth, &team_ids),
         api::tree_items(auth, team_id),
         api::team_pages(auth, team_id),
         api::team_announcements(auth, team_id),

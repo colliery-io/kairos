@@ -3064,6 +3064,16 @@ A person of the round of a stand-up.
 | `user_id` | `string` | yes | User id (UUID). |
 | `user_name` | `string` | yes |  |
 
+## StandupStream
+
+The delivery stream of a stand-up.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Delivery stream id (UUID). |
+| `name` | `string` | yes |  |
+| `slug` | `string` | yes |  |
+
 ## StandupTeam
 
 The team of a stand-up.
@@ -3117,6 +3127,46 @@ A strategy on a board or in a search (KAIROS-T-0602).
 | `updated_at` | `string` | yes | RFC 3339. |
 | `updated_by` | `string`, nullable | no | Last editor user id (UUID). Only with `fields=full` on the board route. |
 | `version` | `integer` | yes | Optimistic-concurrency version (KAIROS-A-0004). |
+
+## StreamStandup
+
+`GET /api/delivery-streams/{id}/standup` response (KAIROS-T-0914): the stand-up of a delivery stream. It goes around the Active initiatives of the stream.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `preparing` | array of [`StreamStandupInitiative`](#streamstandupinitiative) | yes | The initiatives of the stream in a column before Active: Discovery, Design, Ready and Decompose on the default board. In the order of the columns. |
+| `stops` | array of [`StreamStandupStop`](#streamstandupstop) | yes | One stop for each Active initiative with one or more teams in the stream. The stops with a Blocked task come first. Then the initiative with the oldest change comes first. |
+| `stream` | [`StandupStream`](#standupstream) | yes |  |
+
+## StreamStandupInitiative
+
+An initiative that is not Active yet, in the stand-up of a delivery stream.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `initiative` | [`WorkItem`](#workitem) | yes |  |
+| `teams` | array of [`StandupTeam`](#standupteam) | yes | Each team of the initiative, by slug. |
+
+## StreamStandupStop
+
+One stop of the stand-up of a delivery stream: an initiative and its tasks.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `initiative` | [`WorkItem`](#workitem) | yes |  |
+| `tasks` | array of [`StreamStandupTask`](#streamstanduptask) | yes | The Active and the Blocked tasks of the initiative, by short code. A task can be of a team outside the stream. |
+| `tasks_completed` | `integer` | yes | The completed tasks of the initiative. A cancelled task does not count. |
+| `tasks_total` | `integer` | yes | All the tasks of the initiative, cancelled tasks too. |
+| `teams` | array of [`StandupTeam`](#standupteam) | yes | Each team of the initiative, by slug. A team can be outside the stream. |
+
+## StreamStandupTask
+
+A task of a stop of the stand-up of a delivery stream.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `task` | [`WorkItem`](#workitem) | yes |  |
+| `team` | [`StandupTeam`](#standupteam), nullable | no |  |
 
 ## StructureGrant
 
@@ -3889,7 +3939,7 @@ One item of the work. No item is in a done column.
 | `entity_type` | `string` | yes | `strategy`, `initiative` or `task`. |
 | `id` | `string` | yes | Entity id (UUID). |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |
-| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `under_my_initiative`, `blocked_by_my_work`, `created`, and `unclaimed` (the last stop of a stand-up). |
+| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `under_my_initiative`, `blocked_by_my_work`, `created`, and `unclaimed` (the last stop of a stand-up). Empty in the stand-up of a delivery stream. |
 | `short_code` | `string` | yes |  |
 | `state` | `string` | yes | `todo`, `active` or `blocked`. Blocked: the item has an open blocker, or it is in a column named Blocked. |
 | `title` | `string` | yes |  |

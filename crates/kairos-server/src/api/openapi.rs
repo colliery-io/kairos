@@ -335,6 +335,7 @@ use crate::app::AppState;
         crate::api::work::get_standup,
         crate::api::work::get_standup_person,
         crate::api::work::get_standup_unclaimed,
+        crate::api::work::get_stream_standup,
         // The AdHoc stand-up (KAIROS-T-0764).
         crate::api::standup_groups::list_standup_groups,
         crate::api::standup_groups::create_standup_group,

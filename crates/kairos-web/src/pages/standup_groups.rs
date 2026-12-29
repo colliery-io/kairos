@@ -2,8 +2,9 @@
 //! saved, named group of people, and its round.
 //!
 //! - [`StandupsPage`] at `/standups` (KAIROS-T-0839) starts a stand-up:
-//!   the teams of the person, each group (`GET /api/standup-groups`), and
-//!   a dialog that makes a group.
+//!   the teams of the person, the delivery streams that have one of these
+//!   teams (KAIROS-T-0914), each group (`GET /api/standup-groups`), and a
+//!   dialog that makes a group.
 //! - [`StandupGroupPage`] at `/standup-groups/:id` is the same view as the
 //!   stand-up of a team (`standup.rs`), with no Unclaimed stop. Each stop
 //!   shows the work of one person by ownership on each board
@@ -195,6 +196,22 @@ pub fn StandupsPage() -> impl IntoView {
         reload.get();
         async move { crate::api::get_json::<StandupGroupList>(auth, GROUPS).await }
     });
+    let reload_streams = RwSignal::new(0u32);
+    let streams = LocalResource::new(move || {
+        auth.track_session();
+        reload_streams.get();
+        let me = whoami.get();
+        async move {
+            let teams: Vec<String> = match me? {
+                Ok(me) => me.teams.into_iter().map(|team| team.id).collect(),
+                Err(error) => return Some(Err(error)),
+            };
+            if teams.is_empty() {
+                return Some(Ok(Vec::new()));
+            }
+            Some(super::teams::load_streams(auth, &teams).await)
+        }
+    });
 
     // New group: a dialog with the name.
     let create_open = RwSignal::new(false);
@@ -273,7 +290,7 @@ pub fn StandupsPage() -> impl IntoView {
     });
 
     view! {
-            <PageHeader title="Stand-ups" sub="Start the stand-up of a team or of a saved group."
+            <PageHeader title="Stand-ups" sub="Start the stand-up of a team, of a delivery stream or of a saved group."
                 right=header_right/>
             <div data-testid="standups">
                 <Stack gap="md">
@@ -303,6 +320,33 @@ pub fn StandupsPage() -> impl IntoView {
                                         </div>
                                     }).collect_view().into_any()
                                 }
+                            }}
+                        </Stack>
+                    </section>
+                    <section data-testid="standups-streams">
+                        <Stack gap="xs">
+                            <Text bright=true bold=true size="sm">"My streams"</Text>
+                            {move || match streams.get().flatten() {
+                                None => view! { <Loading/> }.into_any(),
+                                Some(Err(error)) => view! {
+                                    <ErrorState error
+                                        on_retry=Callback::new(move |_| reload_streams.update(|n| *n += 1))/>
+                                }.into_any(),
+                                Some(Ok(list)) if list.is_empty() => view! {
+                                    <Text dimmed=true size="sm">
+                                        "None of your teams is in a delivery stream."
+                                    </Text>
+                                }.into_any(),
+                                Some(Ok(list)) => list.into_iter().map(|stream| view! {
+                                    <div class="kairos-standups__row" data-testid="standups-stream"
+                                        data-stream=stream.slug.clone()>
+                                        <Text bright=true size="sm">{stream.name.clone()}</Text>
+                                        <Button variant="default" size="xs"
+                                            href=super::stream_standup::standup_href(&stream.slug)>
+                                            "Start"
+                                        </Button>
+                                    </div>
+                                }).collect_view().into_any(),
                             }}
                         </Stack>
                     </section>

@@ -14,13 +14,21 @@
 //! claims. The rules are in `kairos_db::my_work`. Each member of the
 //! organization can read the work of each person (Dylan, 2026-10-28): the
 //! page is a prop for the conversation, and it writes nothing.
+//!
+//! # The stand-up of a delivery stream (KAIROS-T-0914, KAIROS-A-0098)
+//!
+//! One read-only route gives the full round: the Active initiatives of the
+//! stream with their tasks, and the initiatives in preparation. The rules
+//! are in `kairos_db::my_work::stream`.
 
 use axum::extract::Path;
 use axum::extract::{Extension, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use kairos_client::types_work::{
-    MyWork, Standup, StandupPerson, StandupTeam, UnclaimedWork, WorkBlocker, WorkBoard, WorkItem,
+    MyWork, Standup, StandupPerson, StandupStream, StandupTeam, StreamStandup,
+    StreamStandupInitiative, StreamStandupStop, StreamStandupTask, UnclaimedWork, WorkBlocker,
+    WorkBoard, WorkItem,
 };
 use kairos_db::my_work;
 use uuid::Uuid;
@@ -41,6 +49,10 @@ pub(crate) fn router() -> Router<AppState> {
         .route(
             "/api/teams/{id}/standup/unclaimed",
             get(get_standup_unclaimed),
+        )
+        .route(
+            "/api/delivery-streams/{id}/standup",
+            get(get_stream_standup),
         )
 }
 
@@ -315,6 +327,110 @@ pub(crate) async fn get_standup_unclaimed(
         })
         .await?;
     Ok(Json(work))
+}
+
+/// The teams of an initiative as the wire type.
+fn teams_to_wire(teams: Vec<kairos_db::item_teams::ItemTeam>) -> Vec<StandupTeam> {
+    teams
+        .into_iter()
+        .map(|team| StandupTeam {
+            id: team.team_id.to_string(),
+            slug: team.slug,
+            name: team.name,
+        })
+        .collect()
+}
+
+/// The stand-up of a delivery stream.
+///
+/// It has one stop for each Active initiative with one or more teams in the
+/// stream. A stop gives the Active and the Blocked tasks of the initiative,
+/// also those of a team outside the stream. `preparing` gives the
+/// initiatives of the stream in a column before Active. An initiative in
+/// Monitoring or Completed is not in the answer.
+///
+/// Each delivery stream has a stand-up, with no setup. Any member of the
+/// organization can read it.
+#[utoipa::path(
+    get,
+    path = "/api/delivery-streams/{id}/standup",
+    tag = "delivery-streams",
+    params(("id" = String, Path, description = "The slug or the id (UUID) of the delivery stream")),
+    responses(
+        (status = 200, description = "The stops, and the initiatives in preparation", body = StreamStandup),
+        (status = 401, description = "Missing/invalid token", body = kairos_client::types::ErrorEnvelope),
+        (status = 404, description = "Unknown delivery stream", body = kairos_client::types::ErrorEnvelope),
+    ),
+)]
+pub(crate) async fn get_stream_standup(
+    State(state): State<AppState>,
+    Extension(tenant): Extension<TenantContext>,
+    Path(id): Path<String>,
+) -> Result<Json<StreamStandup>, ApiError> {
+    let standup = state
+        .blocking
+        .run(&tenant.slug, move |conn| {
+            let stream = crate::references::stream(conn, &id)?.ok_or_else(|| {
+                ApiError::not_found(format!(
+                    "No live delivery stream has the slug or the id {id:?}. \
+                     GET /api/delivery-streams gives each stream."
+                ))
+                .with_details(serde_json::json!({ "field": "stream" }))
+            })?;
+            let standup =
+                my_work::stream::stream_standup(conn, stream.id).map_err(ApiError::internal)?;
+            let names = names_of(
+                conn,
+                standup
+                    .stops
+                    .iter()
+                    .flat_map(|stop| {
+                        std::iter::once(&stop.initiative).chain(stop.tasks.iter().map(|t| &t.task))
+                    })
+                    .chain(standup.preparing.iter().map(|p| &p.initiative)),
+            )?;
+            let stops = standup
+                .stops
+                .into_iter()
+                .map(|stop| StreamStandupStop {
+                    initiative: item_to_wire(stop.initiative, &names),
+                    teams: teams_to_wire(stop.teams),
+                    tasks_completed: stop.progress.done,
+                    tasks_total: stop.progress.total,
+                    tasks: stop
+                        .tasks
+                        .into_iter()
+                        .map(|t| StreamStandupTask {
+                            task: item_to_wire(t.task, &names),
+                            team: t.team.map(|team| StandupTeam {
+                                id: team.id.to_string(),
+                                slug: team.slug,
+                                name: team.name,
+                            }),
+                        })
+                        .collect(),
+                })
+                .collect();
+            let preparing = standup
+                .preparing
+                .into_iter()
+                .map(|p| StreamStandupInitiative {
+                    initiative: item_to_wire(p.initiative, &names),
+                    teams: teams_to_wire(p.teams),
+                })
+                .collect();
+            Ok(StreamStandup {
+                stream: StandupStream {
+                    id: stream.id.to_string(),
+                    slug: stream.slug,
+                    name: stream.name,
+                },
+                stops,
+                preparing,
+            })
+        })
+        .await?;
+    Ok(Json(standup))
 }
 
 /// The work of the caller, in three lanes.

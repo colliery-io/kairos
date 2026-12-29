@@ -996,6 +996,21 @@ a.kairos-row__toggle {
   gap: var(--space-xs);
 }
 
+/* KAIROS-T-0914: the stand-up of a stream. The stop is on the left, the
+   initiatives in preparation are in a column on the right. */
+.kairos-stream-standup {
+  align-items: start;
+  display: grid;
+  gap: var(--space-lg);
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem);
+}
+
+@media (max-width: 60rem) {
+  .kairos-stream-standup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* KAIROS-T-0834: the one board of For me. Active is first and wide. A
    column with no item is narrow (.kairos-board__column--narrow). */
 .kairos-forme .kairos-forme__column--wide:not(.kairos-board__column--narrow) {

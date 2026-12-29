@@ -302,6 +302,7 @@ The main routes:
 | `/teams/:slug/board` | goes to the board of the team |
 | `/teams/:slug/docs` | the Docs tab of a team |
 | `/teams/:slug/standup` | the stand-up of a team |
+| `/streams/:slug/standup` | the stand-up of a delivery stream |
 | `/standups` | the Stand-ups page |
 | `/standup-groups/:id` | the stand-up of a saved group |
 | `/items/:code` | the item page |

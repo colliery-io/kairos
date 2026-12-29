@@ -10,6 +10,7 @@
 //! |---|---|
 //! | team | [`TEAM_FORMS`] |
 //! | board | [`BOARD_FORMS`] |
+//! | delivery stream | [`STREAM_FORMS`] |
 //! | repository | [`REPOSITORY_FORMS`] |
 //! | column | [`COLUMN_FORMS`] |
 //! | person | [`PERSON_FORMS`] |
@@ -24,7 +25,7 @@ use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use kairos_db::models::User;
 use kairos_db::models::boards::Board;
-use kairos_db::models::teams::Team;
+use kairos_db::models::teams::{DeliveryStream, Team};
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -33,6 +34,8 @@ use crate::error::ApiError;
 pub const TEAM_FORMS: &[&str] = &["UUID", "slug"];
 /// The forms of a board reference.
 pub const BOARD_FORMS: &[&str] = &["UUID", "slug"];
+/// The forms of a delivery stream reference (KAIROS-T-0909).
+pub const STREAM_FORMS: &[&str] = &["UUID", "slug"];
 /// The forms of a repository reference.
 pub const REPOSITORY_FORMS: &[&str] = &["UUID", "slug"];
 /// The forms of a column reference: the name in any case.
@@ -64,6 +67,27 @@ pub fn team(conn: &mut PgConnection, reference: &str) -> Result<Option<Team>, Ap
     };
     query
         .select(Team::as_select())
+        .first(conn)
+        .optional()
+        .map_err(ApiError::internal)
+}
+
+/// The live delivery stream with the UUID or the slug `reference`.
+pub fn stream(
+    conn: &mut PgConnection,
+    reference: &str,
+) -> Result<Option<DeliveryStream>, ApiError> {
+    use kairos_db::schema::delivery_streams::dsl;
+    let reference = text(reference);
+    let mut query = dsl::delivery_streams
+        .filter(dsl::deleted_at.is_null())
+        .into_boxed();
+    query = match Uuid::parse_str(reference) {
+        Ok(id) => query.filter(dsl::id.eq(id)),
+        Err(_) => query.filter(dsl::slug.eq(reference)),
+    };
+    query
+        .select(DeliveryStream::as_select())
         .first(conn)
         .optional()
         .map_err(ApiError::internal)
@@ -148,6 +172,7 @@ mod tests {
         ("to_team", &[], "team", &["slug", "UUID"]),
         ("board", &[], "board", &["slug", "UUID"]),
         ("to_board", &[], "board", &["slug", "UUID"]),
+        ("stream", &[], "stream", &["slug", "UUID"]),
         ("repository", &[], "repository", &["slug", "UUID"]),
         ("column", &[], "column", &["name", "UUID"]),
         ("to_column", &[], "column", &["name", "UUID"]),
@@ -221,6 +246,7 @@ mod tests {
         let forms_of = |kind: &str| match kind {
             "team" => TEAM_FORMS,
             "board" => BOARD_FORMS,
+            "stream" => STREAM_FORMS,
             "repository" => REPOSITORY_FORMS,
             "column" => COLUMN_FORMS,
             "person" => PERSON_FORMS,

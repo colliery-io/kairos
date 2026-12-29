@@ -262,6 +262,7 @@ const NAMES: &[Name] = &[
     one("include_deleted", "include archived items"),
     one("is_bucket", "a bucket initiative"),
     one("no_team", "with no team"),
+    one("stream", "a delivery stream"),
     one("site_enabled", "the site of a team is on"),
     one("to_root", "move a page to the root"),
     one("unread", "only the unread notifications"),

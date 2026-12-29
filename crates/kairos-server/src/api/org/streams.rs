@@ -68,6 +68,42 @@ fn load_stream(conn: &mut PgConnection, stream_id: Uuid) -> Result<DeliveryStrea
         })
 }
 
+/// Resolve a stream reference ([`crate::references::STREAM_FORMS`]) to its
+/// live row, or 422 with the slugs of the streams (KAIROS-T-0909).
+pub(crate) fn resolve_stream(
+    conn: &mut PgConnection,
+    reference: &str,
+) -> Result<DeliveryStream, ApiError> {
+    use kairos_db::schema::delivery_streams::dsl;
+    if let Some(stream) = crate::references::stream(conn, reference)? {
+        return Ok(stream);
+    }
+    let reference = crate::references::text(reference);
+    let slugs: Vec<String> = dsl::delivery_streams
+        .filter(dsl::deleted_at.is_null())
+        .order(dsl::slug.asc())
+        .select(dsl::slug)
+        .limit(super::repositories::SLUGS_IN_REFUSAL + 1)
+        .load(conn)
+        .map_err(ApiError::internal)?;
+    Err(ApiError::validation(unknown_stream_text(reference, &slugs))
+        .with_details(serde_json::json!({ "field": "stream" })))
+}
+
+/// The refusal of a stream reference that names no stream. `slugs` is as
+/// for a team ([`super::repositories::SLUGS_IN_REFUSAL`]).
+fn unknown_stream_text(reference: &str, slugs: &[String]) -> String {
+    format!(
+        "The delivery stream {reference:?} is not in the organization. Send the id or the slug \
+         of a delivery stream of the organization.{}",
+        super::repositories::slugs_text(
+            "delivery stream",
+            "GET /api/delivery-streams gives each stream.",
+            slugs
+        )
+    )
+}
+
 /// Insert one `activity_log` row for a stream mutation.
 fn log_stream_activity(
     conn: &mut PgConnection,

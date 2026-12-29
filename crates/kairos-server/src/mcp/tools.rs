@@ -334,11 +334,16 @@ pub struct BoardItemsParams {
     /// offset gives the next part of the board.
     pub offset: Option<i64>,
     /// Restrict the STRATEGIES and the INITIATIVES to those of this team
-    /// (slug or UUID), from tasks or set by hand. Not with `no_team`.
+    /// (slug or UUID), from tasks or set by hand. Not with `no_team`
+    /// or `stream`.
     pub team: Option<String>,
     /// Restrict the STRATEGIES and the INITIATIVES to those with no team.
-    /// Not with `team`.
+    /// Not with `team` or `stream`.
     pub no_team: Option<bool>,
+    /// Restrict the STRATEGIES and the INITIATIVES to those with one or
+    /// more teams in this delivery stream (slug or UUID). Not with `team`
+    /// or `no_team`.
+    pub stream: Option<String>,
     /// Add the last change and the metadata of each card, e.g.
     /// `{updated 2026-10-08; priority: high}` (default false).
     pub details: Option<bool>,
@@ -2463,7 +2468,7 @@ impl KairosMcp {
     }
 
     #[tool(
-        description = "The items of a board by column: short code, type, title and tags ([blocked by N], [claimed by NAME], [owner: NAME], [teams: a, b], [WIP 2/3]). `board` is a slug or UUID. Optional: `column` (name or UUID); `repository` (slug or UUID) for the tasks of one repository, your queue; `team` or `no_team: true` for strategies and initiatives; `include_deleted` adds archived cards, marked [archived]; `details: true` adds the last change and the metadata of each card. At most 200 items by default (`limit` up to 1000, `offset`); a partial result says so and gives the next `offset`."
+        description = "The items of a board by column: short code, type, title and tags ([blocked by N], [claimed by NAME], [owner: NAME], [teams: a, b], [WIP 2/3]). `board` is a slug or UUID. Optional: `column` (name or UUID); `repository` (slug or UUID) for the tasks of one repository, your queue; `team`, `no_team: true` or `stream` (a delivery stream) for strategies and initiatives; `include_deleted` adds archived cards, marked [archived]; `details: true` adds the last change and the metadata of each card. At most 200 items by default (`limit` up to 1000, `offset`); a partial result says so and gives the next `offset`."
     )]
     pub async fn board_items(
         &self,
@@ -2498,21 +2503,26 @@ impl KairosMcp {
             // KAIROS-T-0553: a delivery board has one team; a team filter
             // there would be read and dropped, so it is refused.
             if board.board_level == BoardLevel::Delivery
-                && (params.team.is_some() || params.no_team.unwrap_or(false))
+                && (params.team.is_some()
+                    || params.no_team.unwrap_or(false)
+                    || params.stream.is_some())
             {
                 return Err(ApiError::validation(format!(
                     "The board {} is a delivery board: its tasks are all of its team, so \
-                     `team` and `no_team` do not apply. Send them for a strategy or an \
-                     initiative board.",
+                     `team`, `no_team` and `stream` do not apply. Send them for a strategy \
+                     or an initiative board.",
                     board.slug
                 ))
-                .with_details(json!({ "field": "team" })));
+                .with_details(json!({
+                    "field": if params.stream.is_some() { "stream" } else { "team" }
+                })));
             }
             // KAIROS-T-0321: the team filter, the rule of the REST route.
             let team_filter = crate::api::meta::item_teams::team_filter(
                 conn,
                 params.team.as_deref(),
                 params.no_team.unwrap_or(false),
+                params.stream.as_deref(),
             )?;
             // COLLIERY-T-0261: one page of the board. The filters apply
             // before the page, and the order is that of the REST route.

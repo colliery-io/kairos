@@ -85,6 +85,9 @@ pub enum TeamFilter {
     Team(Uuid),
     /// The items that have no team.
     NoTeam,
+    /// The items that have one or more teams of this delivery stream
+    /// (KAIROS-T-0909).
+    Stream(Uuid),
 }
 
 /// One page of the cards of a board.
@@ -188,8 +191,25 @@ fn filtered_sql() -> String {
     )
 }
 
+/// The teams of the delivery stream `stream_id` (KAIROS-T-0909). An
+/// archived team can be in the set: no item has it
+/// ([`crate::item_teams`]).
+fn stream_team_ids(
+    conn: &mut PgConnection,
+    stream_id: Uuid,
+) -> Result<std::collections::HashSet<Uuid>, DieselError> {
+    use crate::schema::team_delivery_streams::dsl;
+    Ok(dsl::team_delivery_streams
+        .filter(dsl::delivery_stream_id.eq(stream_id))
+        .select(dsl::team_id)
+        .load::<Uuid>(conn)?
+        .into_iter()
+        .collect())
+}
+
 /// One page of the cards of a board: 2 queries (the count and the ids of
-/// the page), for a board of each size, and 1 more with a team filter.
+/// the page), for a board of each size, 1 more with a team filter, and 2
+/// more with a stream filter.
 pub fn board_item_page(
     conn: &mut PgConnection,
     filter: &BoardItemFilter<'_>,
@@ -226,6 +246,10 @@ pub fn board_item_page_of_code(
             match team {
                 TeamFilter::Team(team_id) => (Some(with(&|t| t.team_id == team_id)), true),
                 TeamFilter::NoTeam => (Some(with(&|_| true)), false),
+                TeamFilter::Stream(stream_id) => {
+                    let of_stream = stream_team_ids(conn, stream_id)?;
+                    (Some(with(&|t| of_stream.contains(&t.team_id))), true)
+                }
             }
         }
     };

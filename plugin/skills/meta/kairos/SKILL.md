@@ -54,7 +54,7 @@ In a checkout, read the documents and the ADRs of the repository before you plan
 
 ## Initiatives and strategies: their teams
 
-An initiative gets its teams from its tasks: the team of the board of each task below it. A strategy gets the teams of its initiatives. `get_item` shows them (`- teams:`), and `board_items` tags each card (`[teams: a, b]`) and filters with `team` or `no_team: true`. When you plan an initiative before it has tasks, and you know the team, call `set_team {short_code, team}`. `clear_team` removes a team set by hand; a team from tasks stays. A team gives no right on the item.
+An initiative gets its teams from its tasks: the team of the board of each task below it. A strategy gets the teams of its initiatives. `get_item` shows them (`- teams:`), and `board_items` tags each card (`[teams: a, b]`) and filters with `team`, `no_team: true` or `stream` (each team of a delivery stream). When you plan an initiative before it has tasks, and you know the team, call `set_team {short_code, team}`. `clear_team` removes a team set by hand; a team from tasks stays. A team gives no right on the item.
 
 `move_item` gives a document or an ADR to a different owner: `to_team`, or `to_organization: true`. You must be a member of the owner team now and of the new one, or an organization admin.
 

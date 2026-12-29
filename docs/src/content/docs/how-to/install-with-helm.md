@@ -807,14 +807,16 @@ An item can show images now (KAIROS-A-0091). These changes show too:
 show after the upgrade. They apply to Compose too.
 
 - No migration locks a large table, and no scan runs.
-- Upgrade the server before the CLI. A 0.27.0 server refuses `--keep-state` and
-  `--stream`, because it does not know the two fields.
+- Upgrade the server before the CLI. A 0.27.0 server refuses `--keep-state`,
+  `--stream` and `kairos boards move-tasks`, because it does not know the fields.
 - The Stand-ups page shows one more section: the stand-up of each delivery stream
   that has a team of the person. Kairos computes it from the teams, so there is
   nothing to set.
 - The boards of initiatives and strategies have a stream filter and lanes by team.
 - A move to a different board does the same as before. With `keep_state`, the task
   keeps its column, its claim and its dates.
+- `kairos boards move-tasks` moves each live task of a board to a different board.
+  The two move dialogs of the web have the switch "Keep the state", off at first.
 
 ## Trying it out without a database
 

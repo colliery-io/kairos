@@ -20,6 +20,7 @@ pub mod mcp_proxy;
 pub mod me;
 pub mod members;
 pub mod meta;
+pub mod move_board;
 pub mod notifications;
 pub mod orgs;
 pub mod pages;

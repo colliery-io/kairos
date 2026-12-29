@@ -39,7 +39,7 @@ Command groups, each detailed below:
 | The CLI itself | `self-update` |
 
 `boards` also has the verbs that change a board: `create`, `columns`,
-`transitions`, `wip-limit`, `dispatch` and `archive-completed`.
+`transitions`, `wip-limit`, `dispatch`, `archive-completed` and `move-tasks`.
 
 ## Exit codes
 
@@ -1855,6 +1855,35 @@ Archives each task in the done columns of the board, cancelled tasks too. Each
 task goes through the same archive as `tasks archive`. The call archives each
 task, or none. You need `manage_tasks` on the board. The command prints the
 count and the codes. To get a task back, use `kairos tasks restore <code>`.
+
+### `kairos boards move-tasks`
+
+```
+kairos boards move-tasks <BOARD> --to-board <BOARD> --confirm [OPTIONS]
+```
+
+| Argument / Option | Type | Default | Description |
+|---|---|---|---|
+| `<BOARD>` | slug or UUID | required | The delivery board that has the tasks now. |
+| `--to-board <BOARD>` | slug or UUID | required | The delivery board that gets the tasks. |
+| `--confirm` | flag | off | Required for the move to happen. Without it, the command shows the number of tasks and the two boards, moves nothing, and exits with 1. |
+
+Moves each live task of the board, done and cancelled tasks too. Each task keeps
+its column, its claim and its dates, as with `tasks move --keep-state`. A board with
+other columns can change the state of a task: see
+[Keep the state](../../how-to/move-work-between-boards/#keep-the-state-of-the-task).
+
+Each task gets the next code of the new board. A task that has the prefix of the new
+board already keeps its code. Archived tasks stay on the old board. You need
+`manage_tasks` on the two boards.
+
+The command prints one line for each task that moved: the old code and the new code.
+For a task that did not move, the line gives the reason, and the command exits with 1.
+With `--json`, the output is one object with `moved`, `refused` and `unknown`.
+
+The command moves 50 tasks in one request. If a request gives no answer, the command
+stops. Its tasks are `unknown`: the server can have moved them. The old code finds
+each task. Run the command again to move the tasks that are still on the old board.
 
 ### `kairos boards create`
 

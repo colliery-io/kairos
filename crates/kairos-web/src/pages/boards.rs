@@ -27,7 +27,7 @@ pub(crate) mod live;
 
 use aurora_dark::components::{
     Alert, Anchor, Button, Chip, Empty, ErrorState, Group, Loading, Menu, MenuItem, PageHeader,
-    Pill, Select, Stack, Text, TextInput, Textarea,
+    Pill, Select, Stack, Switch, Text, TextInput, Textarea,
 };
 use aurora_dark::frame::{Card, ConfirmDialog, Modal, use_toaster};
 use aurora_dark::tokens::{ApiError, token};
@@ -4079,6 +4079,19 @@ fn LaneColumns(
     }
 }
 
+/// The notice after a bulk move. With "Keep the state", a task can lose a
+/// part of it: the notice gives the number of those tasks. Pure,
+/// host-tested.
+fn moved_text(moved: &[data::MovedTask], board: &str) -> String {
+    let lost = moved.iter().filter(|task| task.note.is_some()).count();
+    let text = format!("Moved {} task(s) to {board}.", moved.len());
+    if lost == 0 {
+        text
+    } else {
+        format!("{text} {lost} did not keep all of the state.")
+    }
+}
+
 /// The bulk move of the picked tasks (KAIROS-T-0776): a board picker of the
 /// delivery boards that the person may move tasks to, and the move. Each
 /// task takes the next code of the new board. The answer lists the tasks
@@ -4097,6 +4110,7 @@ fn MoveTasksDialog(
     let whoami = use_context::<LocalResource<Result<crate::api::Whoami, ApiError>>>();
     let boards: RwSignal<Option<Result<Vec<data::Board>, ApiError>>> = RwSignal::new(None);
     let value = RwSignal::new(String::new());
+    let keep_state = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let refused: RwSignal<Vec<data::RefusedMove>> = RwSignal::new(Vec::new());
     let error = RwSignal::new(None::<String>);
@@ -4104,6 +4118,7 @@ fn MoveTasksDialog(
         if open.get() {
             refused.set(Vec::new());
             error.set(None);
+            keep_state.set(false);
             boards.set(None);
             leptos::task::spawn_local(async move {
                 boards.set(Some(data::list_boards(auth).await));
@@ -4130,10 +4145,11 @@ fn MoveTasksDialog(
         let codes: Vec<String> = selection
             .picked
             .with_untracked(|p| p.iter().cloned().collect());
+        let keep_state = keep_state.get_untracked();
         busy.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match data::move_tasks(auth, &codes, &board).await {
+            match data::move_tasks(auth, &codes, &board, keep_state).await {
                 Ok(result) => {
                     busy.set(false);
                     let moved = result.moved.len();
@@ -4143,7 +4159,7 @@ fn MoveTasksDialog(
                         }
                     });
                     if moved > 0 {
-                        toaster.success(format!("Moved {moved} task(s) to {board}."));
+                        toaster.success(moved_text(&result.moved, &board));
                         on_changed.run(());
                     }
                     if result.refused.is_empty() {
@@ -4163,7 +4179,7 @@ fn MoveTasksDialog(
         <ConfirmDialog
             open
             title="Move the picked tasks to another board?".to_string()
-            message="Each task goes to the entry column of the board, takes the team of the board, and gets the next code of the board. The old code still finds the task.".to_string()
+            message="Each task takes the team of the board and gets the next code of the board. The old code still finds the task. Each task goes to the entry column. With \"Keep the state\", it keeps its column, its claim and its dates.".to_string()
             confirm_label="Move"
             cancel_label="Cancel"
             danger=false
@@ -4186,6 +4202,7 @@ fn MoveTasksDialog(
                                     .collect::<Vec<_>>()}
                                 value=value
                             />
+                            <Switch checked=keep_state label="Keep the state"/>
                         }.into_any(),
                     }}
                     {move || (!refused.with(Vec::is_empty)).then(|| view! {
@@ -6759,6 +6776,24 @@ mod tests {
         assert_eq!(
             visible_cards::<usize>(&[], true, false),
             Vec::<usize>::new()
+        );
+    }
+
+    /// KAIROS-T-0912: the notice says when a task lost a part of its state.
+    #[test]
+    fn the_notice_of_a_bulk_move_counts_the_tasks_that_lost_state() {
+        let task = |note: Option<&str>| data::MovedTask {
+            from: "WEB-T-0001".into(),
+            short_code: "OPS-T-0001".into(),
+            note: note.map(Into::into),
+        };
+        assert_eq!(
+            moved_text(&[task(None), task(None)], "ops"),
+            "Moved 2 task(s) to ops."
+        );
+        assert_eq!(
+            moved_text(&[task(None), task(Some("Entry column."))], "ops"),
+            "Moved 2 task(s) to ops. 1 did not keep all of the state."
         );
     }
 

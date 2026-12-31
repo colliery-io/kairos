@@ -44,7 +44,7 @@ pub struct WorkItem {
     /// `todo`, `active` or `blocked`. Blocked: the item has an open
     /// blocker, or it is in a column named Blocked.
     pub state: String,
-    /// Why the item is in the work: `owned`, `claimed`,
+    /// Why the item is in the work: `owned`, `claimed`, `reminded`,
     /// `under_my_initiative`, `blocked_by_my_work`, `created`, and
     /// `unclaimed` (the last stop of a stand-up). Empty in the stand-up of
     /// a delivery stream.
@@ -64,6 +64,10 @@ pub struct WorkItem {
     /// edge to this item.
     #[serde(default)]
     pub blockers: Vec<WorkBlocker>,
+    /// The due reminders for the caller, the first due first (GitHub issue
+    /// 455). Empty in a stand-up, and absent from an older server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reminders: Vec<WorkReminder>,
 }
 
 /// The board of an item of the work.
@@ -246,4 +250,15 @@ pub struct UpdateStandupGroupRequest {
     /// group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub people: Option<Vec<String>>,
+}
+
+/// A due reminder of an item of the work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct WorkReminder {
+    /// The id of the reminder (UUID).
+    pub id: String,
+    /// The time (RFC 3339, UTC).
+    pub at: String,
+    /// What to check.
+    pub text: String,
 }

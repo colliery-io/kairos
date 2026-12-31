@@ -234,17 +234,14 @@ pub(crate) fn change_for(
         .map_err(ApiError::internal)?
         .ok_or_else(unknown)?;
     require_member_scope(conn, reminder.item_id)?;
-    if reminder.created_by != user
-        && !reminders::recipients(conn, &reminder)
-            .map_err(ApiError::internal)?
-            .contains(&user)
-    {
+    let recipients = reminders::recipients(conn, &reminder).map_err(ApiError::internal)?;
+    if reminder.created_by != user && !recipients.contains(&user) {
         return Err(ApiError::forbidden(
             "This reminder is not yours. The person who set it, and each person that it goes \
              to, can change it.",
         ));
     }
-    match change {
+    let changed = match change {
         Change::Done => reminders::complete(conn, uuid, user),
         Change::Cancel => reminders::cancel(conn, uuid, user),
         Change::Snooze(at) => {
@@ -257,7 +254,10 @@ pub(crate) fn change_for(
         ApiError::conflict(format!(
             "A person closed the reminder {uuid} before this call. Kairos changed nothing."
         ))
-    })
+    })?;
+    // The open pages of the recipients read their work again.
+    reminders::tell_changed(conn, &changed, &recipients, user).map_err(ApiError::internal)?;
+    Ok(changed)
 }
 
 /// Set a reminder on an item (GitHub issue 455). At the time, each recipient

@@ -53,6 +53,12 @@ pub struct WorkBlocker {
     pub title: String,
 }
 
+/// mirror of: `kairos_client::types_work::WorkReminder` (partial).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct WorkReminder {
+    pub text: String,
+}
+
 /// mirror of: `kairos_client::types_work::WorkItem` (partial).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct WorkItem {
@@ -68,6 +74,8 @@ pub struct WorkItem {
     pub owner: Option<WorkOwner>,
     #[serde(default)]
     pub blockers: Vec<WorkBlocker>,
+    #[serde(default)]
+    pub reminders: Vec<WorkReminder>,
 }
 
 /// mirror of: `kairos_client::types_work::MyWork`.
@@ -166,6 +174,7 @@ pub(super) fn WorkCard(
         board,
         column_name,
         blockers,
+        reminders,
         ..
     } = item;
     let href = format!("/items/{short_code}");
@@ -195,6 +204,15 @@ pub(super) fn WorkCard(
                     <span data-testid="work-blocked"><Pill color=token::GOLD>"Blocked"</Pill></span>
                 })}
             </div>
+            {(!reminders.is_empty()).then(|| view! {
+                <Stack gap="xs">
+                    {reminders.into_iter().map(|reminder| view! {
+                        <span data-testid="work-reminder" title=reminder.text.clone()>
+                            <Pill color=token::GOLD>{format!("reminder: {}", reminder.text)}</Pill>
+                        </span>
+                    }).collect_view()}
+                </Stack>
+            })}
             {(!blockers.is_empty()).then(|| view! {
                 <Stack gap="xs">
                     {blockers.into_iter().map(|blocker| {
@@ -550,6 +568,12 @@ pub fn ForMePage() -> impl IntoView {
     let live_guard: StoredValue<Option<super::boards::live::LiveBoardGuard>, LocalStorage> =
         StoredValue::new_local(Some(guard));
     on_cleanup(move || live_guard.set_value(None));
+    // A reminder that is due, or that changes, is an event of the person.
+    let person_guard: StoredValue<Option<super::boards::live::LiveBoardGuard>, LocalStorage> =
+        StoredValue::new_local(Some(super::boards::live::subscribe_person_events(
+            auth, ask,
+        )));
+    on_cleanup(move || person_guard.set_value(None));
     // KAIROS-T-0804: the items that the person created are closed when the
     // page loads. The page holds the state, so a read of the work keeps it.
     // KAIROS-T-0834: a link in the header opens them; they are not a block
@@ -675,6 +699,7 @@ mod tests {
             claim: None,
             owner: None,
             blockers: Vec::new(),
+            reminders: Vec::new(),
         }
     }
 

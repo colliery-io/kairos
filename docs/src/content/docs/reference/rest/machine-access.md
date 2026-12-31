@@ -247,6 +247,7 @@ The work of the caller, in three lanes.
 - Tasks: the claims of the caller and of the agent keys of the caller.
   The Todo, Active and Blocked tasks under an initiative of the caller.
   The tasks that one of these tasks blocks.
+- An item with a due reminder for the caller is in its lane too.
 
 Each item has a state (`todo`, `active`, `blocked`) and its open
 blockers. The answer has no item in a done column.

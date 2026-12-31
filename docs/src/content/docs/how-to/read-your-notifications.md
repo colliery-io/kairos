@@ -130,8 +130,9 @@ MCP tool `set_reminder`. With REST, use `POST /api/reminders` with
 `short_code`, `at` and `text`, and `to` or `team` if you want.
 
 The card of the item on the board shows the time of its first open
-reminder. When the check is made, mark the reminder done with
-`complete_reminder`. To see it again later, use `snooze_reminder`.
+reminder. A due reminder puts the item on your **For me** page, with its
+text. When the check is made, mark the
+reminder done with `complete_reminder`. To see it again later, use `snooze_reminder`.
 
 ## How long a notification stays
 

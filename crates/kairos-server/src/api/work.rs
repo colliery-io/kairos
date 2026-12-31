@@ -28,7 +28,7 @@ use axum::{Json, Router};
 use kairos_client::types_work::{
     MyWork, Standup, StandupPerson, StandupStream, StandupTeam, StreamStandup,
     StreamStandupInitiative, StreamStandupStop, StreamStandupTask, UnclaimedWork, WorkBlocker,
-    WorkBoard, WorkItem,
+    WorkBoard, WorkItem, WorkReminder,
 };
 use kairos_db::my_work;
 use uuid::Uuid;
@@ -158,6 +158,15 @@ fn item_to_wire(item: my_work::WorkItem, names: &Names) -> WorkItem {
             .map(|b| WorkBlocker {
                 short_code: b.short_code,
                 title: b.title,
+            })
+            .collect(),
+        reminders: item
+            .reminders
+            .into_iter()
+            .map(|r| WorkReminder {
+                id: r.id.to_string(),
+                at: crate::api::reminders::time_text(r.due_at),
+                text: r.text,
             })
             .collect(),
     }
@@ -439,6 +448,7 @@ pub(crate) async fn get_stream_standup(
 /// - Tasks: the claims of the caller and of the agent keys of the caller.
 ///   The Todo, Active and Blocked tasks under an initiative of the caller.
 ///   The tasks that one of these tasks blocks.
+/// - An item with a due reminder for the caller is in its lane too.
 ///
 /// Each item has a state (`todo`, `active`, `blocked`) and its open
 /// blockers. The answer has no item in a done column.
@@ -490,6 +500,14 @@ fn item_line(item: &WorkItem) -> String {
         line.push_str(&format!("; owner: {}", owner.display_name));
     }
     line.push_str(&format!(") [{}]\n", item.reasons.join(", ")));
+    for reminder in &item.reminders {
+        line.push_str(&format!(
+            "  reminder due {}: {} (id {})\n",
+            reminder.at,
+            reminder.text.replace('\n', " "),
+            reminder.id
+        ));
+    }
     for blocker in &item.blockers {
         line.push_str(&format!(
             "  blocked by {} \u{2014} {}\n",

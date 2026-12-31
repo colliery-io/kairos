@@ -74,7 +74,7 @@ pub fn render(work: &MyWork) -> String {
             out.push_str(&format!("  {heading}:\n"));
             let mut table =
                 Table::new(&["    CODE", "TITLE", "BOARD", "COLUMN", "WHO", "BLOCKED BY"]);
-            for item in in_state {
+            for item in &in_state {
                 let blockers: Vec<&str> = item
                     .blockers
                     .iter()
@@ -94,6 +94,16 @@ pub fn render(work: &MyWork) -> String {
                 ]);
             }
             out.push_str(&table.render());
+            for item in &in_state {
+                for reminder in &item.reminders {
+                    out.push_str(&format!(
+                        "    reminder for {}, due {}: {}\n",
+                        item.short_code,
+                        reminder.at,
+                        reminder.text.replace('\n', " ")
+                    ));
+                }
+            }
         }
     }
     out
@@ -123,6 +133,7 @@ mod tests {
             claim: None,
             owner: None,
             blockers: Vec::new(),
+            reminders: Vec::new(),
         }
     }
 

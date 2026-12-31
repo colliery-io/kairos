@@ -323,8 +323,25 @@ async fn reminders_fire_once_at_their_time_and_close_with_the_item() {
     let text = agent.call_ok("list_reminders", json!({})).await;
     assert!(text.contains(&default.id), "{text}");
 
-    // --- 2. Each fires once, to the right people -----------------------------
     assert_eq!(fire(&mut conn, 0), 0, "not yet due");
+
+    // A due reminder puts its item on the "for me" page of the recipient.
+    let work = bob.my_work().await.expect("work");
+    assert!(work.tasks.is_empty(), "not yet due: {work:?}");
+    diesel::sql_query(
+        "UPDATE org_acme.reminders SET due_at = now() - interval '1 minute' \
+          WHERE text = 'Compare the first day.'",
+    )
+    .execute(&mut conn)
+    .expect("make it due");
+    let work = bob.my_work().await.expect("work");
+    assert_eq!(work.tasks.len(), 1, "{work:?}");
+    assert_eq!(work.tasks[0].reasons, vec!["reminded".to_string()]);
+    assert_eq!(work.tasks[0].reminders[0].text, "Compare the first day.");
+    let work = carol.my_work().await.expect("work");
+    assert!(work.tasks.is_empty(), "not her reminder: {work:?}");
+
+    // --- 2. Each fires once, to the right people -----------------------------
     assert_eq!(fire(&mut conn, 2), 3);
     assert_eq!(fire(&mut conn, 2), 0, "once only");
     let bobs = reminders_of(&bob).await;

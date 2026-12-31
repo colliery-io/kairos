@@ -246,20 +246,40 @@ pub fn next_due_of(
     Ok(rows.into_iter().map(|r| (r.item_id, r.due_at)).collect())
 }
 
-/// The open reminders of a person, the first due first: the ones for the
-/// person or a team of theirs, the ones that they set, and the default ones
-/// that go to them now.
+/// The condition "the reminder `r` goes to the person `$1`": the person, a
+/// team of theirs, or the default (the rule of [`recipients`]).
+const GOES_TO: &str = "(r.to_user_id = $1 \
+    OR r.to_team_id IN (SELECT team_id FROM team_members WHERE user_id = $1) \
+    OR (r.to_user_id IS NULL AND r.to_team_id IS NULL AND COALESCE( \
+           (SELECT c.user_id FROM task_claims c WHERE c.task_id = r.item_id), \
+           (SELECT p.id FROM public.users p WHERE p.kind = 'human' AND p.id = \
+               COALESCE(s.created_by, i.created_by, t.created_by, d.created_by, a.created_by)), \
+           r.created_by) = $1))";
+
+/// The open reminders of a person, the first due first: the ones that go to
+/// the person, and the ones that they set.
 pub fn open_for_person(conn: &mut PgConnection, user: Uuid) -> Result<Vec<Reminder>, DieselError> {
     sql_query(format!(
-        "{SELECT} WHERE r.closed_at IS NULL AND ( \
-             r.created_by = $1 OR r.to_user_id = $1 \
-             OR r.to_team_id IN (SELECT team_id FROM team_members WHERE user_id = $1) \
-             OR (r.to_user_id IS NULL AND r.to_team_id IS NULL AND COALESCE( \
-                    (SELECT c.user_id FROM task_claims c WHERE c.task_id = r.item_id), \
-                    s.created_by, i.created_by, t.created_by, d.created_by, a.created_by) = $1)) \
+        "{SELECT} WHERE r.closed_at IS NULL AND (r.created_by = $1 OR {GOES_TO}) \
          ORDER BY r.due_at, r.id"
     ))
     .bind::<SqlUuid, _>(user)
+    .load(conn)
+}
+
+/// The open reminders that go to the person and are due at `now`, the first
+/// due first: they put their items on the "for me" page. One query.
+pub fn due_for_person(
+    conn: &mut PgConnection,
+    user: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Vec<Reminder>, DieselError> {
+    sql_query(format!(
+        "{SELECT} WHERE r.closed_at IS NULL AND r.due_at <= $2 AND {GOES_TO} \
+         ORDER BY r.due_at, r.id"
+    ))
+    .bind::<SqlUuid, _>(user)
+    .bind::<Timestamptz, _>(now)
     .load(conn)
 }
 
@@ -367,6 +387,23 @@ pub fn cancel_for_items(
     .bind::<SqlUuid, _>(actor)
     .execute(conn)?;
     Ok(())
+}
+
+/// Send the event of the person to each recipient of a changed reminder, so
+/// that an open page reads again. It makes no notification.
+pub fn tell_changed(
+    conn: &mut PgConnection,
+    reminder: &Reminder,
+    recipients: &[Uuid],
+    actor: Uuid,
+) -> Result<(), DieselError> {
+    crate::events::emit_notification_event(
+        conn,
+        crate::events::NOTIFICATIONS_READ,
+        recipients,
+        reminder.short_code.as_deref().unwrap_or(""),
+        actor,
+    )
 }
 
 /// Delete the reminders of a purged item.

@@ -3999,8 +3999,19 @@ One item of the work. No item is in a done column.
 | `entity_type` | `string` | yes | `strategy`, `initiative` or `task`. |
 | `id` | `string` | yes | Entity id (UUID). |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |
-| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `under_my_initiative`, `blocked_by_my_work`, `created`, and `unclaimed` (the last stop of a stand-up). Empty in the stand-up of a delivery stream. |
+| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `reminded`, `under_my_initiative`, `blocked_by_my_work`, `created`, and `unclaimed` (the last stop of a stand-up). Empty in the stand-up of a delivery stream. |
+| `reminders` | array of [`WorkReminder`](#workreminder) | no | The due reminders for the caller, the first due first (GitHub issue 455). Empty in a stand-up, and absent from an older server. |
 | `short_code` | `string` | yes |  |
 | `state` | `string` | yes | `todo`, `active` or `blocked`. Blocked: the item has an open blocker, or it is in a column named Blocked. |
 | `title` | `string` | yes |  |
+
+## WorkReminder
+
+A due reminder of an item of the work.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | `string` | yes | The time (RFC 3339, UTC). |
+| `id` | `string` | yes | The id of the reminder (UUID). |
+| `text` | `string` | yes | What to check. |
 

@@ -2,7 +2,7 @@
 title: "Turn on forge write-back"
 ---
 
-This page describes Kairos 0.27.1.
+This page describes Kairos 0.28.0.
 
 Show the state of a Kairos item on its GitHub pull requests. With a write
 token on the repository, Kairos writes 2 things on each pull request that

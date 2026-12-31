@@ -56,6 +56,7 @@ pub const TOOLS: &[(&str, ToolKind)] = &[
     ("list_templates", ToolKind::Read),
     ("check_text", ToolKind::Read),
     ("team_pages", ToolKind::Read),
+    ("list_reminders", ToolKind::Read),
     ("board_flow", ToolKind::Read),
     ("list_dispatch_rules", ToolKind::Read),
     ("list_org_read_tokens", ToolKind::Read),
@@ -64,6 +65,7 @@ pub const TOOLS: &[(&str, ToolKind)] = &[
     ("create_item", KEYED),
     ("append_note", KEYED),
     ("send_notice", KEYED),
+    ("set_reminder", KEYED),
     ("link_items", KEYED),
     ("propose_edge", KEYED),
     ("promote_note", KEYED),
@@ -78,6 +80,9 @@ pub const TOOLS: &[(&str, ToolKind)] = &[
     ("create_dispatch_rule", KEYED),
     // The sets, the patches and the replaces.
     ("set_agent_triage", ToolKind::Idempotent),
+    ("snooze_reminder", ToolKind::Idempotent),
+    ("complete_reminder", SAME_STATE),
+    ("cancel_reminder", SAME_STATE),
     ("set_board_policy", ToolKind::Idempotent),
     ("set_org_read_token", ToolKind::Idempotent),
     ("mark_events_read", ToolKind::Idempotent),
@@ -193,17 +198,17 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_21_reads_and_15_keyed_writes() {
+    fn the_table_has_22_reads_and_16_keyed_writes() {
         let reads = TOOLS.iter().filter(|(_, k)| *k == ToolKind::Read).count();
         let keyed = TOOLS.iter().filter(|(_, k)| *k == KEYED).count();
-        assert_eq!((reads, keyed), (21, 15));
+        assert_eq!((reads, keyed), (22, 16));
         assert!(is_read("get_item") && !is_read("create_item") && !is_read("no_such_tool"));
         assert!(takes_request_key("create_item") && !takes_request_key("set_state"));
         let idempotent = TOOLS
             .iter()
             .filter(|(_, k)| *k == ToolKind::Idempotent)
             .count();
-        assert_eq!(idempotent, 24);
+        assert_eq!(idempotent, 25);
         assert!(is_idempotent("set_state") && is_idempotent("set_metadata"));
         assert!(!is_idempotent("get_item") && !is_idempotent("create_item"));
         assert!(!is_idempotent("claim_item") && !is_idempotent("no_such_tool"));

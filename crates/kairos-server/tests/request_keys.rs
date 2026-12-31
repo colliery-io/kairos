@@ -50,7 +50,7 @@ use kairos_server::middleware::auth::Authenticator;
 const SCRATCH_DB: &str = "kairos_request_keys_t0681_test";
 
 /// The tools of decision 7 of KAIROS-A-0065.
-const KEYED_TOOLS: [&str; 15] = [
+const KEYED_TOOLS: [&str; 16] = [
     "create_item",
     "append_note",
     "link_items",
@@ -67,6 +67,8 @@ const KEYED_TOOLS: [&str; 15] = [
     "create_dispatch_rule",
     // KAIROS-T-0737.
     "send_notice",
+    // GitHub issue 455.
+    "set_reminder",
 ];
 
 const SENTENCE: &str = "Send a `request_key` when you may retry this call.";
@@ -303,7 +305,7 @@ async fn a_request_key_makes_a_retried_write_safe() {
             .iter()
             .filter(|t| KEYED_TOOLS.contains(&t["name"].as_str().unwrap()))
             .count(),
-        15
+        16
     );
 
     // KAIROS-T-0693: the table of kairos_client::mcp_tools has the same

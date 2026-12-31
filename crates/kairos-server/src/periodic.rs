@@ -46,6 +46,9 @@ pub const STALE_CLAIMS: &str = "stale-claims";
 /// The report of the keys that expire soon (KAIROS-T-0540).
 pub const KEY_EXPIRING: &str = "key-expiring";
 
+/// The send of the reminders that are due (GitHub issue 455).
+pub const REMINDERS: &str = "reminders";
+
 /// The look at the repositories whose issue import is due (KAIROS-T-0670).
 pub const ISSUE_SYNC: &str = "issue-sync";
 
@@ -412,6 +415,45 @@ fn key_expiring_run(database_url: &str, handle: &JobHandle) -> Result<(), JobErr
             JobError::retry(format!("The key-expiring pass failed: {e}"))
         })?;
     tracing::info!(reported, "key expiring: pass done");
+    Ok(())
+}
+
+/// How often the pass of the reminders runs (GitHub issue 455): a reminder
+/// fires at most this long after its time.
+pub const REMINDERS_INTERVAL: Duration = Duration::from_secs(60);
+
+/// The pass of the reminders: on a connection of its own, in each
+/// organization, [`kairos_db::reminders::fire_due`] sends the notification
+/// of each reminder that is due. A failed pass is tried again.
+pub fn reminders_pass(database_url: String) -> PassFn {
+    Arc::new(move |handle: JobHandle| {
+        let url = database_url.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || reminders_run(&url, &handle))
+                .await
+                .map_err(|e| JobError::retry(format!("The reminders pass stopped: {e}")))?
+        })
+    })
+}
+
+/// One run of the pass of the reminders.
+fn reminders_run(database_url: &str, handle: &JobHandle) -> Result<(), JobError> {
+    let mut conn = kairos_db::establish_migration_connection(database_url).map_err(|e| {
+        tracing::error!(error = %e, "reminders: the pass cannot connect to the database");
+        JobError::retry(format!(
+            "The reminders pass cannot connect to the database: {e}"
+        ))
+    })?;
+    let fired = kairos_db::reminders::pass(&mut conn, chrono::Utc::now(), &mut || {
+        handle.progress();
+    })
+    .map_err(|e| {
+        tracing::error!(error = %e, "reminders: the pass failed");
+        JobError::retry(format!("The reminders pass failed: {e}"))
+    })?;
+    if fired > 0 {
+        tracing::info!(fired, "reminders: pass done");
+    }
     Ok(())
 }
 

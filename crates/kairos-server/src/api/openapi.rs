@@ -330,6 +330,11 @@ use crate::app::AppState;
         crate::api::images::upload_image,
         // A notice to a person or a team (KAIROS-T-0737).
         crate::api::notices::send_notice,
+        crate::api::reminders::set_reminder,
+        crate::api::reminders::list_reminders,
+        crate::api::reminders::complete_reminder,
+        crate::api::reminders::snooze_reminder,
+        crate::api::reminders::cancel_reminder,
         // The work of a person (KAIROS-T-0489).
         crate::api::work::get_my_work,
         crate::api::work::get_standup,

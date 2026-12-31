@@ -68,6 +68,7 @@ pub(super) fn group_text(kind: &str, count: usize) -> String {
         "watch" => "changes to items that you watch",
         "notice" => "notices",
         "moved_back" => "initiatives moved back",
+        "reminder" => "reminders are due",
         _ => "notifications",
     };
     format!("{count} {what}")

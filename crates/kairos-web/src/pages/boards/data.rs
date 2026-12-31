@@ -91,6 +91,26 @@ pub fn back_column_id(detail: &BoardDetail, column_id: &str) -> Option<String> {
 
 // ---- mirrors: the grouped items view --------------------------------------
 
+/// mirror of: `kairos_client::types_cards::CardReminder`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
+pub struct CardReminder {
+    /// RFC 3339, UTC.
+    pub at: String,
+    pub due: bool,
+}
+
+/// The words of the reminder chip of a card: `reminder due`, or the month,
+/// the day and the time in UTC. Pure, host-tested.
+pub fn reminder_label(reminder: &CardReminder) -> String {
+    if reminder.due {
+        return "reminder due".to_string();
+    }
+    match (reminder.at.get(5..10), reminder.at.get(11..16)) {
+        (Some(day), Some(time)) => format!("reminder {day} {time} UTC"),
+        _ => "reminder".to_string(),
+    }
+}
+
 /// mirror of: `kairos_client::types_cards::StrategyCard` (partial).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Strategy {
@@ -103,6 +123,9 @@ pub struct Strategy {
     /// server.
     #[serde(default)]
     pub owner: Option<ItemOwner>,
+    /// The first open reminder; `None` for none, and from an older server.
+    #[serde(default)]
+    pub reminder: Option<CardReminder>,
     /// When the card entered its column, RFC 3339 (KAIROS-T-0649); `None`
     /// from an older server.
     #[serde(default)]
@@ -139,6 +162,9 @@ pub struct Initiative {
     /// server.
     #[serde(default)]
     pub owner: Option<ItemOwner>,
+    /// The first open reminder; `None` for none, and from an older server.
+    #[serde(default)]
+    pub reminder: Option<CardReminder>,
     /// When the card entered its column, RFC 3339 (KAIROS-T-0649); `None`
     /// from an older server.
     #[serde(default)]
@@ -180,6 +206,9 @@ pub struct Task {
     /// and from an older server.
     #[serde(default)]
     pub state: Option<TaskState>,
+    /// The first open reminder; `None` for none, and from an older server.
+    #[serde(default)]
+    pub reminder: Option<CardReminder>,
     /// When the card entered its column, RFC 3339 (KAIROS-T-0649); `None`
     /// from an older server.
     #[serde(default)]

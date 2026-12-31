@@ -3,8 +3,8 @@ title: "MCP tools"
 ---
 
 Kairos serves the Model Context Protocol at `/mcp`. The surface is exactly
-eighty-six tools. A drift gate in the test suite
-asserts that `tools/list` returns these eighty-six and no others. The same
+ninety-one tools. A drift gate in the test suite
+asserts that `tools/list` returns these ninety-one and no others. The same
 gate asserts that this page has one section for each tool.
 
 The promise is for one release: this page agrees with `tools/list`. The count
@@ -22,7 +22,7 @@ organization.
 
 | URL | Profile | Tools |
 |---|---|---|
-| `/mcp` or `/mcp?profile=work` | work (the default) | The work on items, the repository directory and code index builds, the members, claims, notifications, notices and watches, the scales and templates, the plain-language check of a text, board flow, dispatch rules and team pages to read: 54 tools. |
+| `/mcp` or `/mcp?profile=work` | work (the default) | The work on items, the repository directory and code index builds, the members, claims, notifications, notices and watches, the scales and templates, the plain-language check of a text, board flow, dispatch rules and team pages to read: 59 tools. |
 | `/mcp?profile=admin` | admin | Teams, boards, columns and transitions, grants, metadata definitions and templates, the writes of dispatch rules and webhook targets, agent triage, the writes of team pages, org read tokens, the delete of repositories, purge, the count of the refusals: the other 32 tools. |
 | `/mcp?profile=all` | all | Each tool. |
 
@@ -48,7 +48,9 @@ The work tools:
 - claims and notifications: `claim_item`, `hand_off_item`, `release_item`,
   `get_events`, `mark_events_read`, `watch_item`, `unwatch_item`,
   `list_watches`;
-  `get_events`, `mark_events_read`, `send_notice`;
+  `get_events`, `mark_events_read`, `send_notice`,
+  `set_reminder`, `list_reminders`, `complete_reminder`, `snooze_reminder`,
+  `cancel_reminder`;
 - people: `list_members`;
 - scales, templates and the plain-language check: `list_metadata_definitions`,
   `list_templates`, `check_text`;
@@ -3305,6 +3307,7 @@ A notification tells a person about an event of their work (KAIROS-T-0381):
 | `key_expiring` | An agent key of yours expires in 7 days or less. An organization admin also gets it for a key of a service account. Kairos sends it one time for each key. The text names the key and the `kairos keys rotate` command. |
 | `proposal_decided` | A person confirms or rejects an [edge proposal](#propose_edge) that you made (KAIROS-T-0558). The text names the edge, the state and the decider. A proposal of your agent key is your proposal. |
 | `notice` | A person, or an agent key of a person, sends you a [notice](#send_notice): to you, or to a team of yours (KAIROS-T-0737). The text names the sender, and the key when an agent sent it. |
+| `reminder` | A [reminder](#set_reminder) on an item is due. The text names the item, the person who set it, the time and the id of the reminder. |
 | `moved_back` | A person moves an initiative back one column, and its Todo and Active tasks go to Backlog (KAIROS-T-0775). You get it when you had the claim on one of those tasks, you own the initiative, or you watch the initiative or one of the tasks. The text names the tasks and the claims that ended. |
 
 You get no notification for a change that you made. You can turn a kind off
@@ -3503,6 +3506,80 @@ With no watcher, the result starts with `Nobody watches ACME-T-0012.`
 REST: `GET /api/me/watches`. For an item: `GET
 /api/items/{short_code}/watchers`. To add a watcher: `PUT
 /api/items/{short_code}/watchers/{user}`.
+### `set_reminder`
+
+Sets a reminder on an item: what to check, and when. At that time each
+recipient gets a notification of the kind `reminder`.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `short_code` | string | yes | — | A live item that is not done. |
+| `at` | string | yes | — | A time in the future: RFC 3339 with a time zone. |
+| `text` | string | yes | — | What to check: 1 to 2000 characters. |
+| `to` | string | no | — | A person of the organization: `me`, an id, an email or a user name. |
+| `team` | string | no | — | A team: its slug or its id. Each member gets the reminder. |
+| `request_key` | string | no | — | A key for a retry (KAIROS-A-0065). |
+
+With no `to` and no `team`, the reminder goes to the person with the claim
+when it fires. With no claim, it goes to the person who created the item.
+
+A reminder does not repeat. It stays open until it is done, snoozed or
+cancelled. Kairos cancels the open reminders of an item that you complete,
+cancel or archive. Kairos checks no condition.
+
+Each agent key can set 20 reminders in one hour. The limit is that of
+`KAIROS_NOTICE_LIMIT_PER_HOUR`, with a separate count.
+
+Refuses:
+
+- `VALIDATION` for a time that is not in the future or has no time zone.
+- `VALIDATION` for a done item, or when the call has `to` and `team`.
+- `REMINDER_RATE_LIMITED` over the limit.
+
+REST: `POST /api/reminders`.
+
+### `list_reminders`
+
+Gives the open reminders, the first due first.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `short_code` | string | no | — | An item. Not sent: your reminders and the ones that you set. |
+
+REST: `GET /api/reminders`.
+
+### `complete_reminder`
+
+Marks a reminder done. The person who set it, and each person that it goes
+to, can do this.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `reminder_id` | string | yes | — | The id of the reminder. |
+
+REST: `POST /api/reminders/{id}/done`.
+
+### `snooze_reminder`
+
+Moves a reminder to a new time. It fires again at that time.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `reminder_id` | string | yes | — | The id of the reminder. |
+| `at` | string | yes | — | A time in the future: RFC 3339 with a time zone. |
+
+REST: `POST /api/reminders/{id}/snooze`.
+
+### `cancel_reminder`
+
+Cancels a reminder.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `reminder_id` | string | yes | — | The id of the reminder. |
+
+REST: `POST /api/reminders/{id}/cancel`.
+
 ### `send_notice`
 
 Sends a notice to a person or to each member of a team (KAIROS-T-0737). A

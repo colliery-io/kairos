@@ -54,7 +54,7 @@ pub(crate) struct NoticeSent {
 
 /// The person that `reference` names: a person who is a member of the
 /// organization `slug`. A service account is refused.
-fn resolve_recipient(
+pub(crate) fn resolve_recipient(
     conn: &mut PgConnection,
     slug: &str,
     reference: &str,

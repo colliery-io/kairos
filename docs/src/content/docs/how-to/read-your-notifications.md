@@ -27,6 +27,7 @@ You get a notification when one of these events occurs:
 - A person, or an agent key of a person, sends you a notice: to you, or to
   a team of yours. The text names the sender, and the key when an agent
   sent it.
+- A reminder on an item is due. The text names the item and what to check.
 
 You get no notification for a change that you made.
 
@@ -121,6 +122,16 @@ keys) in `PUT /api/me/notification-settings`.
 
 Each agent key can send 20 notices in one hour. The operator can change the
 limit: see [Configuration](../../reference/configuration/#notices).
+
+## Reminders
+
+A reminder tells a person to check an item at a set time. An agent uses the
+MCP tool `set_reminder`. With REST, use `POST /api/reminders` with
+`short_code`, `at` and `text`, and `to` or `team` if you want.
+
+The card of the item on the board shows the time of its first open
+reminder. When the check is made, mark the reminder done with
+`complete_reminder`. To see it again later, use `snooze_reminder`.
 
 ## How long a notification stays
 

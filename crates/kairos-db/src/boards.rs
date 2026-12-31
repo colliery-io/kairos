@@ -1207,6 +1207,8 @@ fn after_column_move(
     let was_done = crate::notifications::column_is_done(conn, from_column_id)?;
     let is_done = crate::notifications::column_is_done(conn, to_column_id)?;
     if !was_done && is_done {
+        // A done item has no open reminder.
+        crate::reminders::cancel_for_items(conn, &[item_id], actor_id)?;
         crate::notifications::on_blockers_cleared(
             conn,
             &[item_id],

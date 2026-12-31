@@ -180,7 +180,7 @@ mod tests {
         ("user", &[], "person", &["me", "id", "email", "user name"]),
         (
             "to",
-            &["hand_off_item", "send_notice"],
+            &["hand_off_item", "send_notice", "set_reminder"],
             "person",
             &["me", "id", "email", "user name"],
         ),

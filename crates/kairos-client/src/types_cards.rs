@@ -31,6 +31,15 @@ pub enum CardFields {
     Full,
 }
 
+/// The first open reminder of an item, on its card (GitHub issue 455).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CardReminder {
+    /// The time (RFC 3339, UTC).
+    pub at: String,
+    /// True when the time is past.
+    pub due: bool,
+}
+
 /// A strategy on a board or in a search (KAIROS-T-0602).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct StrategyCard {
@@ -68,6 +77,10 @@ pub struct StrategyCard {
     /// owner. Present on the board route; absent on a search hit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<ItemOwner>,
+    /// The first open reminder of the item. Absent when it has none.
+    /// Present on the board route; absent on a search hit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<CardReminder>,
     /// When the card entered its column, RFC 3339: its last move, or its
     /// creation (KAIROS-T-0649). Present on the board route; absent on a
     /// search hit.
@@ -126,6 +139,10 @@ pub struct InitiativeCard {
     /// owner. Present on the board route; absent on a search hit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<ItemOwner>,
+    /// The first open reminder of the item. Absent when it has none.
+    /// Present on the board route; absent on a search hit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<CardReminder>,
     /// When the card entered its column, RFC 3339: its last move, or its
     /// creation (KAIROS-T-0649). Present on the board route; absent on a
     /// search hit.
@@ -204,6 +221,10 @@ pub struct TaskCard {
     /// has no state. Present on the board route; absent on a search hit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<TaskState>,
+    /// The first open reminder of the item. Absent when it has none.
+    /// Present on the board route; absent on a search hit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<CardReminder>,
     /// When the card entered its column, RFC 3339: its last move, or its
     /// creation (KAIROS-T-0649). Present on the board route; absent on a
     /// search hit.

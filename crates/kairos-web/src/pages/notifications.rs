@@ -90,6 +90,8 @@ struct NotificationSettings {
     notice: bool,
     #[serde(default = "on")]
     moved_back: bool,
+    #[serde(default = "on")]
+    reminder: bool,
     #[serde(default)]
     muted_keys: Vec<MutedKey>,
 }
@@ -259,7 +261,7 @@ async fn mark(auth: Auth, what: MarkWhat) -> Result<Marked, ApiError> {
 
 /// Each kind of the server, for the tests of the words.
 #[cfg(test)]
-const KINDS: [&str; 16] = [
+const KINDS: [&str; 17] = [
     "hand_off",
     "blocker_cleared",
     "blocked_again",
@@ -276,6 +278,7 @@ const KINDS: [&str; 16] = [
     "watch",
     "notice",
     "moved_back",
+    "reminder",
 ];
 
 /// The words of a kind. Pure, host-tested.
@@ -297,6 +300,7 @@ fn kind_label(kind: &str) -> &'static str {
         "watch" => "Watch",
         "notice" => "Notice",
         "moved_back" => "Moved back",
+        "reminder" => "Reminder",
         _ => "Notification",
     }
 }
@@ -503,6 +507,7 @@ pub fn NotificationsPage() -> impl IntoView {
     let watch = RwSignal::new(true);
     let notice = RwSignal::new(true);
     let moved_back = RwSignal::new(true);
+    let reminder = RwSignal::new(true);
     let settings_reload = RwSignal::new(0u32);
     let settings = LocalResource::new(move || {
         auth.track_session();
@@ -527,6 +532,7 @@ pub fn NotificationsPage() -> impl IntoView {
             watch.set(s.watch);
             notice.set(s.notice);
             moved_back.set(s.moved_back);
+            reminder.set(s.reminder);
         }
     });
     let on_save = move |_| {
@@ -547,6 +553,7 @@ pub fn NotificationsPage() -> impl IntoView {
             "watch": watch.get_untracked(),
             "notice": notice.get_untracked(),
             "moved_back": moved_back.get_untracked(),
+            "reminder": reminder.get_untracked(),
         });
         run_mutation(
             busy,
@@ -638,6 +645,7 @@ pub fn NotificationsPage() -> impl IntoView {
                                 label="A person or an agent key sends a notice to you or to your team"/>
                             <Switch checked=moved_back
                                 label="A person moves an initiative back, and its tasks go back to Backlog"/>
+                            <Switch checked=reminder label="A reminder on an item is due"/>
                             <MutedKeys keys=s.muted_keys busy outcome settings_reload/>
                             <Group justify="end">
                                 <Button on_click=Callback::new(on_save)>"Save"</Button>

@@ -43,6 +43,7 @@ pub mod notices;
 pub mod notifications;
 pub mod org;
 pub mod proposals;
+pub mod reminders;
 pub mod search;
 pub mod standup_groups;
 pub mod strategies;
@@ -91,6 +92,7 @@ pub fn router() -> Router<AppState> {
         .merge(watches::router())
         // KAIROS-T-0737: a notice to a person or a team.
         .merge(notices::router())
+        .merge(reminders::router())
         // KAIROS-T-0489: the work of a person.
         .merge(work::router())
         // KAIROS-T-0764: the groups of the AdHoc stand-up.

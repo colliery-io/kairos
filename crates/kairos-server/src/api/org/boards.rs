@@ -1317,6 +1317,31 @@ pub(crate) async fn board_items(
                     }
                 }
             }
+            // GitHub issue 455: the first open reminder of each card, 1 query.
+            {
+                let ids: Vec<Uuid> = page.cards.iter().map(|(_, id)| *id).collect();
+                let next =
+                    kairos_db::reminders::next_due_of(conn, &ids).map_err(ApiError::internal)?;
+                let now = chrono::Utc::now();
+                let of = |id: &str| -> Option<cards::CardReminder> {
+                    let at = next.get(&id.parse::<Uuid>().ok()?)?;
+                    Some(cards::CardReminder {
+                        at: crate::api::reminders::time_text(*at),
+                        due: *at <= now,
+                    })
+                };
+                for group in groups.iter_mut() {
+                    for card in &mut group.strategies {
+                        card.reminder = of(&card.id);
+                    }
+                    for card in &mut group.initiatives {
+                        card.reminder = of(&card.id);
+                    }
+                    for card in &mut group.tasks {
+                        card.reminder = of(&card.id);
+                    }
+                }
+            }
             // KAIROS-T-0104: embed the repository ref on every task — ONE
             // query for the whole page (collect, attach, redistribute).
             {

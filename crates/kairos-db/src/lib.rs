@@ -54,6 +54,7 @@ pub mod org_read_tokens;
 pub mod pool;
 pub mod proposals;
 pub mod purge;
+pub mod reminders;
 pub mod repositories;
 pub mod repository_credentials;
 pub mod request_keys;

@@ -1174,6 +1174,19 @@ async fn start_background(state: &AppState, retention: kairos_core::retention::R
     {
         tracing::error!(error = ?e, "key expiring: the first run of the pass was not added");
     }
+    // GitHub issue 455: the reminders that are due.
+    if role.runs_pass(crate::periodic::REMINDERS)
+        && let Err(e) = state
+            .jobs
+            .add_periodic(
+                crate::periodic::REMINDERS,
+                crate::periodic::REMINDERS_INTERVAL,
+                crate::periodic::reminders_pass(state.config.database_url.clone()),
+            )
+            .await
+    {
+        tracing::error!(error = ?e, "reminders: the first run of the pass was not added");
+    }
     // KAIROS-T-0731: the check of the typed sections of the documents that
     // no write checked (the backfill), or whose check is stale.
     if role.runs_pass(crate::periodic::SECTION_CHECKS)

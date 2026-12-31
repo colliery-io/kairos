@@ -277,6 +277,83 @@ Request body (required): `application/json`, [`SendNoticeRequest`](../schemas/#s
 | `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | `to` and `team` both or neither, an unknown person, or an empty or long text |
 | `429` | [`ErrorEnvelope`](../schemas/#errorenvelope) | NOTICE_RATE_LIMITED: the sender is at the limit of one hour |
 
+### `GET /api/reminders`
+
+The open reminders of an item. With no item, the open reminders of the
+caller.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `short_code` | query | no | `string` | The code of an item. Not sent: the reminders of the caller |
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`ReminderList`](../schemas/#reminderlist) | The open reminders, the first due first |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The item is not found |
+
+### `POST /api/reminders`
+
+Set a reminder on an item (GitHub issue 455). At the time, each recipient
+gets a notification of the kind `reminder`.
+
+Request body (required): `application/json`, [`SetReminderRequest`](../schemas/#setreminderrequest)
+
+| Response | Body | Meaning |
+|---|---|---|
+| `201` | [`Reminder`](../schemas/#reminder) | The reminder |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller is a service account, or the agent key has no `member` in its scope |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The team or the item is not found |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | A bad time or text, `to` and `team` both, an unknown person, or a done item |
+| `429` | [`ErrorEnvelope`](../schemas/#errorenvelope) | REMINDER_RATE_LIMITED |
+
+### `POST /api/reminders/{id}/cancel`
+
+Cancel a reminder.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `id` | path | yes | `string` | The id of the reminder |
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`Reminder`](../schemas/#reminder) | The reminder |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The reminder is not the caller's |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | No such reminder |
+| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | It is closed already |
+
+### `POST /api/reminders/{id}/done`
+
+Mark a reminder done.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `id` | path | yes | `string` | The id of the reminder |
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`Reminder`](../schemas/#reminder) | The reminder |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The reminder is not the caller's |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | No such reminder |
+| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | It is closed already |
+
+### `POST /api/reminders/{id}/snooze`
+
+Move a reminder to a new time. It fires again at that time.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `id` | path | yes | `string` | The id of the reminder |
+
+Request body (required): `application/json`, [`SnoozeReminderRequest`](../schemas/#snoozereminderrequest)
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`Reminder`](../schemas/#reminder) | The reminder |
+| `403` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The reminder is not the caller's |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | No such reminder |
+| `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | It is closed already |
+| `422` | [`ErrorEnvelope`](../schemas/#errorenvelope) | A bad time |
+
 ## service-accounts
 
 ### `GET /api/org/agent-keys`

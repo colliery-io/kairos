@@ -346,6 +346,7 @@ fn settings_view(
         watch: on(NotificationKind::Watch),
         notice: on(NotificationKind::Notice),
         moved_back: on(NotificationKind::MovedBack),
+        reminder: on(NotificationKind::Reminder),
         muted_keys: muted
             .into_iter()
             .map(|k| MutedKey {
@@ -461,6 +462,7 @@ pub(crate) async fn update_notification_settings(
         (NotificationKind::Watch, body.watch),
         (NotificationKind::Notice, body.notice),
         (NotificationKind::MovedBack, body.moved_back),
+        (NotificationKind::Reminder, body.reminder),
     ]
     .into_iter()
     .filter_map(|(kind, value)| value.map(|v| (kind, v)))
@@ -478,7 +480,7 @@ pub(crate) async fn update_notification_settings(
             "The body names no kind. Send one or more kinds, each with true or false. The \
              kinds: hand_off, blocker_cleared, blocked_again, cancelled, blocker_cancelled, \
              mention, p0_bug, delivery_failing, agent_key_revoked, claim_dropped, claim_stale, \
-             key_expiring, proposal_decided, watch, notice, moved_back. Or send mute_keys or unmute_keys.",
+             key_expiring, proposal_decided, watch, notice, moved_back, reminder. Or send mute_keys or unmute_keys.",
         )
         .with_details(serde_json::json!({
             "field": "hand_off",
@@ -499,6 +501,7 @@ pub(crate) async fn update_notification_settings(
                 "watch",
                 "notice",
                 "moved_back",
+                "reminder",
                 "mute_keys",
                 "unmute_keys",
             ],

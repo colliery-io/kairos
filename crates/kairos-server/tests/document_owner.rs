@@ -2683,7 +2683,7 @@ async fn a_document_names_its_owner_and_impacts_a_repository_against_live_stack(
     // the webhook targets. set_complexity is one more. KAIROS-T-0737 added
     // send_notice. KAIROS-T-0848 added check_text. KAIROS-T-0894 added
     // set_adr_state.
-    checks.same("H1: the number of tools", tools.len(), 86);
+    checks.same("H1: the number of tools", tools.len(), 91);
     let schema_of = |name: &str| -> Value {
         tools
             .iter()

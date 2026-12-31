@@ -56,6 +56,7 @@ pub struct WorkBlocker {
 /// mirror of: `kairos_client::types_work::WorkReminder` (partial).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct WorkReminder {
+    pub id: String,
     pub text: String,
 }
 
@@ -148,6 +149,11 @@ fn family_of(entity_type: &str) -> Family {
     }
 }
 
+/// What the button "Done" of a reminder does. The "for me" page gives it
+/// as a context. A stand-up gives none, so its cards have no button.
+#[derive(Clone, Copy)]
+struct ReminderDone(Callback<String>);
+
 /// One card of the page (KAIROS-T-0830): the title (the link to the item),
 /// then one quiet line: the flight-level square, the full code (the page
 /// mixes boards), who has it when that is not the person of the page, and
@@ -166,6 +172,7 @@ pub(super) fn WorkCard(
     teams: Vec<String>,
 ) -> impl IntoView {
     let holder = who(&item, about.as_deref());
+    let reminder_done = use_context::<ReminderDone>();
     let WorkItem {
         short_code,
         title,
@@ -206,10 +213,31 @@ pub(super) fn WorkCard(
             </div>
             {(!reminders.is_empty()).then(|| view! {
                 <Stack gap="xs">
-                    {reminders.into_iter().map(|reminder| view! {
-                        <span data-testid="work-reminder" title=reminder.text.clone()>
-                            <Pill color=token::GOLD>{format!("reminder: {}", reminder.text)}</Pill>
-                        </span>
+                    {reminders.into_iter().map(|reminder| {
+                        let done = reminder_done.map(|ReminderDone(done)| {
+                            let id = reminder.id.clone();
+                            view! {
+                                <span data-testid="work-reminder-done">
+                                    <Button
+                                        variant="default"
+                                        size="xs"
+                                        on_click=Callback::new(move |_| done.run(id.clone()))
+                                    >
+                                        "Done"
+                                    </Button>
+                                </span>
+                            }
+                        });
+                        view! {
+                            <Group gap="xs">
+                                <span data-testid="work-reminder" title=reminder.text.clone()>
+                                    <Pill color=token::GOLD>
+                                        {format!("reminder: {}", reminder.text)}
+                                    </Pill>
+                                </span>
+                                {done}
+                            </Group>
+                        }
                     }).collect_view()}
                 </Stack>
             })}
@@ -574,6 +602,17 @@ pub fn ForMePage() -> impl IntoView {
             auth, ask,
         )));
     on_cleanup(move || person_guard.set_value(None));
+    // The button "Done" of a reminder. The page reads the work again after
+    // the call; a refusal shows above the board.
+    let reminder_error = RwSignal::new(None::<ApiError>);
+    provide_context(ReminderDone(Callback::new(move |id: String| {
+        leptos::task::spawn_local(async move {
+            let path = format!("/api/reminders/{id}/done");
+            let result = crate::api::post_empty::<serde_json::Value>(auth, &path).await;
+            reminder_error.set(result.err());
+            ask();
+        });
+    })));
     // KAIROS-T-0804: the items that the person created are closed when the
     // page loads. The page holds the state, so a read of the work keeps it.
     // KAIROS-T-0834: a link in the header opens them; they are not a block
@@ -606,6 +645,7 @@ pub fn ForMePage() -> impl IntoView {
         <PageHeader title="For me" sub="Your initiatives and your tasks that are not done."
             right=header_right/>
         <div data-testid="for-me">
+            {move || reminder_error.get().map(|error| view! { <ErrorState error/> })}
             {move || match my_work.get() {
                 None => view! { <Loading/> }.into_any(),
                 Some(Err(error)) => view! {

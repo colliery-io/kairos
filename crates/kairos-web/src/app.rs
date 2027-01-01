@@ -162,6 +162,8 @@ fn Shell() -> impl IntoView {
     pages::provide_panels_setting();
     // KAIROS-T-0858: the team that the nav marks.
     pages::provide_opened_team();
+    // The nav and the rail that the person folded away.
+    pages::provide_layout();
     view! {
         <Show when=move || auth.is_authenticated() fallback=GuardFallback>
             <AppShell
@@ -173,6 +175,7 @@ fn Shell() -> impl IntoView {
                 // the user menu. The settings are in the menu.
                 header=Box::new(move || view! {
                     <div class="kairos-topbar">
+                        <pages::NavToggle/>
                         <pages::ShellSearchBox/>
                         <div class="kairos-topbar__end">
                             <pages::NotificationBell/>
@@ -203,6 +206,7 @@ fn Shell() -> impl IntoView {
                 </div>
             </AppShell>
             <pages::CodePeek/>
+            <pages::ImageZoom/>
         </Show>
     }
 }

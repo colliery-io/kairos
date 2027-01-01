@@ -56,6 +56,9 @@ pub enum NotificationKind {
     /// Backlog: you had the claim on one of them, you own the initiative,
     /// or you watch it or one of its tasks (KAIROS-T-0775).
     MovedBack,
+    /// A reminder on an item is due (GitHub issue 455): a text that a person
+    /// set for you, or for a team of yours, at a set time.
+    Reminder,
 }
 
 /// A key that expires within this many days gets one `key_expiring`
@@ -64,7 +67,7 @@ pub const KEY_EXPIRING_DAYS: i64 = 7;
 
 impl NotificationKind {
     /// Each kind, in the order of the settings.
-    pub const ALL: [NotificationKind; 16] = [
+    pub const ALL: [NotificationKind; 17] = [
         NotificationKind::HandOff,
         NotificationKind::BlockerCleared,
         NotificationKind::BlockedAgain,
@@ -81,6 +84,7 @@ impl NotificationKind {
         NotificationKind::Watch,
         NotificationKind::Notice,
         NotificationKind::MovedBack,
+        NotificationKind::Reminder,
     ];
 
     /// The wire name (`kind` column and API field).
@@ -102,6 +106,7 @@ impl NotificationKind {
             NotificationKind::Watch => "watch",
             NotificationKind::Notice => "notice",
             NotificationKind::MovedBack => "moved_back",
+            NotificationKind::Reminder => "reminder",
         }
     }
 

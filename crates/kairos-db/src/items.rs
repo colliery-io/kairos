@@ -2271,6 +2271,8 @@ fn soft_delete_planned(
         // KAIROS-T-0731: an archived dictionary changes the checks of the
         // typed sections that it applied to.
         crate::section_checks::mark_dictionaries_stale(conn, &ids)?;
+        // An archived item has no open reminder.
+        crate::reminders::cancel_for_items(conn, &ids, actor)?;
         // KAIROS-T-0381: an archived item no longer blocks.
         crate::notifications::on_blockers_cleared(
             conn,

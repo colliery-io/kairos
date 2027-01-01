@@ -3,7 +3,7 @@
 //! (KAIROS-I-0012), `restore_item` (KAIROS-A-0020), `related_work`
 //! (KAIROS-T-0191), `propose_edge` (KAIROS-T-0192), `set_repository`
 //! (COLLIERY-T-0220), and `add_repository` and `update_repository`
-//! (COLLIERY-T-0266); later tasks added more (86 in all, in the profiles
+//! (COLLIERY-T-0266); later tasks added more (91 in all, in the profiles
 //! of `profiles.rs`, KAIROS-T-0454) — each a
 //! thin wrapper over the same `kairos-core`/`kairos-db` services the REST
 //! handlers call — through [`crate::blocking::BlockingTenantPool`], never
@@ -749,6 +749,60 @@ pub struct SendNoticeParams {
     /// retry this call: a second call with the same key in 24 hours writes
     /// nothing and gives the first answer again (KAIROS-A-0065).
     pub request_key: Option<String>,
+}
+
+/// Parameters for `set_reminder` (GitHub issue 455).
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct SetReminderParams {
+    /// The short code of a live item that is not done.
+    pub short_code: String,
+    /// The time: RFC 3339 with a time zone, in the future (e.g.
+    /// "2027-01-05T17:30:00Z").
+    pub at: String,
+    /// What to check: 1 to 2000 characters.
+    pub text: String,
+    /// A person of the organization: `me`, an id, an email or a user name.
+    /// Send `to`, `team` or neither.
+    pub to: Option<String>,
+    /// A team: its slug or its UUID. Each member gets the reminder.
+    pub team: Option<String>,
+    /// A key that you choose for this call: 8 to 128 characters of letters,
+    /// digits, `.`, `_`, `:` and `-` (a UUID fits). Send one when you may
+    /// retry this call: a second call with the same key in 24 hours writes
+    /// nothing and gives the first answer again (KAIROS-A-0065).
+    pub request_key: Option<String>,
+}
+
+/// Parameters for `list_reminders`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ListRemindersParams {
+    /// The short code of an item. Not sent: your own reminders.
+    #[serde(default)]
+    pub short_code: Option<String>,
+}
+
+/// Parameters for `complete_reminder` and `cancel_reminder`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ReminderParams {
+    /// The id of the reminder (`list_reminders` gives it).
+    pub reminder_id: String,
+}
+
+/// Parameters for `snooze_reminder`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct SnoozeReminderParams {
+    /// The id of the reminder.
+    pub reminder_id: String,
+    /// The new time: RFC 3339 with a time zone, in the future.
+    pub at: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -1763,7 +1817,7 @@ pub struct SaveTemplateParams {
 }
 
 // ---------------------------------------------------------------------------
-// The tools (86; the list of each profile is asserted in tests/mcp.rs)
+// The tools (91; the list of each profile is asserted in tests/mcp.rs)
 // ---------------------------------------------------------------------------
 
 #[tool_router(vis = "pub(super)")]
@@ -1774,6 +1828,29 @@ impl KairosMcp {
     /// KAIROS-T-0612: after the closure succeeds, the notification
     /// ride-along of the call is read on the same connection, in the same
     /// checkout (`super::service::RideAlong`).
+    /// The body of the 3 tools that change a reminder.
+    async fn change_reminder(
+        &self,
+        context: RequestContext<RoleServer>,
+        id: String,
+        at: Option<String>,
+        cancel: bool,
+    ) -> Result<CallToolResult, ErrorData> {
+        use crate::api::reminders::Change;
+        let (auth, tenant) = Self::caller(&context)?;
+        let user = auth.user_id;
+        self.run_tool(&tenant, move |conn| {
+            let change = match (&at, cancel) {
+                (Some(at), _) => Change::Snooze(at),
+                (None, true) => Change::Cancel,
+                (None, false) => Change::Done,
+            };
+            let reminder = crate::api::reminders::change_for(conn, user, &id, change)?;
+            Ok(reminder_line(&reminder, Utc::now()))
+        })
+        .await
+    }
+
     async fn run_tool<F>(&self, tenant: &TenantContext, f: F) -> Result<CallToolResult, ErrorData>
     where
         F: FnOnce(&mut PgConnection) -> Result<String, ApiError> + Send + 'static,
@@ -2610,6 +2687,9 @@ impl KairosMcp {
                 .map_err(ApiError::internal)?;
             // KAIROS-T-0506: the live states of the tasks, two queries.
             let states = crate::task_state::state_dtos(conn, &item_ids)?;
+            // GitHub issue 455: the first open reminder of each card.
+            let reminders =
+                kairos_db::reminders::next_due_of(conn, &item_ids).map_err(ApiError::internal)?;
             // KAIROS-T-0368: with `details`, the metadata of the cards, one
             // query.
             let details = params.details.unwrap_or(false);
@@ -2660,7 +2740,7 @@ impl KairosMcp {
                     // tell put-away work from live work will pick one up
                     // and start on it (KAIROS-A-0020 rule 2).
                     out.push_str(&format!(
-                        "- {} [{}] {}{}{}{}{}{}{}{}{}\n",
+                        "- {} [{}] {}{}{}{}{}{}{}{}{}{}\n",
                         item.short_code,
                         item.kind,
                         item.title,
@@ -2698,6 +2778,10 @@ impl KairosMcp {
                         states
                             .get(&item.id)
                             .map(|s| crate::task_state::state_tag(s, chrono::Utc::now()))
+                            .unwrap_or_default(),
+                        reminders
+                            .get(&item.id)
+                            .map(|at| reminder_tag(*at, chrono::Utc::now()))
                             .unwrap_or_default(),
                         if item.archived { " [archived]" } else { "" },
                         if details {
@@ -3731,6 +3815,94 @@ impl KairosMcp {
             Ok(notice_text(&sent))
         })
         .await
+    }
+
+    // GitHub issue 455: reminders on items.
+    #[tool(
+        description = "Set a reminder on an item: what to check (`text`) at a time (`at`, RFC 3339 with a time zone). At that time a person (`to`) or each member of a team (`team`) gets a notification; with neither, the holder of the claim, else the creator of the item. It does not repeat, and it stays open until `complete_reminder`, `snooze_reminder` or `cancel_reminder`. A done, cancelled or archived item loses its open reminders. Kairos checks no condition: a reminder has a time only. To tell a person now, use `send_notice`. Send a `request_key` when you may retry this call."
+    )]
+    pub async fn set_reminder(
+        &self,
+        Parameters(params): Parameters<SetReminderParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (auth, tenant) = Self::caller(&context)?;
+        let (user, key) = (auth.user_id, auth.agent_key);
+        let slug = tenant.slug.clone();
+        let limit = self.state.config.notice_limit_per_hour;
+        let keyed = super::request_key::keyed_call(&auth, "set_reminder", &params);
+        self.run_keyed_tool(&tenant, keyed, move |conn| {
+            let reminder = crate::api::reminders::set_for(
+                conn,
+                &slug,
+                user,
+                key,
+                limit,
+                kairos_client::types_notifications::SetReminderRequest {
+                    short_code: params.short_code,
+                    at: params.at,
+                    text: params.text,
+                    to: params.to,
+                    team: params.team,
+                },
+            )?;
+            Ok(format!(
+                "Set the reminder.\n{}",
+                reminder_line(&reminder, Utc::now())
+            ))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "The open reminders, the first due first: of one item (`short_code`), or yours (the ones for you or a team of yours, and the ones that you set). Each has its id, its time, `due` or `scheduled`, who it goes to, and the text."
+    )]
+    pub async fn list_reminders(
+        &self,
+        Parameters(params): Parameters<ListRemindersParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (auth, tenant) = Self::caller(&context)?;
+        let user = auth.user_id;
+        self.run_tool(&tenant, move |conn| {
+            let found = crate::api::reminders::list_for(conn, user, params.short_code.as_deref())?;
+            if found.is_empty() {
+                return Ok("No open reminders.\n".to_string());
+            }
+            let now = Utc::now();
+            Ok(found.iter().map(|r| reminder_line(r, now)).collect())
+        })
+        .await
+    }
+
+    #[tool(description = "Mark a reminder done: the check was made.")]
+    pub async fn complete_reminder(
+        &self,
+        Parameters(params): Parameters<ReminderParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_reminder(context, params.reminder_id, None, false)
+            .await
+    }
+
+    #[tool(description = "Move a reminder to a new time (`at`). It fires again at that time.")]
+    pub async fn snooze_reminder(
+        &self,
+        Parameters(params): Parameters<SnoozeReminderParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_reminder(context, params.reminder_id, Some(params.at), false)
+            .await
+    }
+
+    #[tool(description = "Cancel a reminder: the check is not necessary.")]
+    pub async fn cancel_reminder(
+        &self,
+        Parameters(params): Parameters<ReminderParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_reminder(context, params.reminder_id, None, true)
+            .await
     }
 
     // KAIROS-T-0489: the work of the person of the key.
@@ -7230,6 +7402,19 @@ pub fn get_item_text(conn: &mut PgConnection, short_code: &str) -> Result<String
             out.push_str(&crate::task_state::state_line_of(&state, name, Utc::now()));
         }
     }
+    // GitHub issue 455: the open reminders, and when each one is due.
+    let reminders: Vec<ReminderRow> =
+        serde_json::from_str(&facts.reminders).map_err(ApiError::internal)?;
+    let now = Utc::now();
+    for r in &reminders {
+        out.push_str(&format!(
+            "- reminder: {} {} · {} (id {})\n",
+            if r.due_at <= now { "due" } else { "scheduled" },
+            crate::api::reminders::time_text(r.due_at),
+            r.text.replace('\n', " "),
+            r.id,
+        ));
+    }
     // KAIROS-T-0411: the owner of a strategy or an initiative, in
     // each column and in the archive.
     if kairos_db::item_owners::is_subject(item.item_type) {
@@ -7566,7 +7751,12 @@ const ITEM_FACTS_SQL: &str = "\
                        LEFT JOIN public.users du ON du.id = ep.decided_by \
                       WHERE ep.state <> 'pending' \
                         AND (ep.source_id = $1 OR ep.target_id = $1) \
-                      ORDER BY 2 LIMIT 5)) AS p), '[]')::text AS proposals \
+                      ORDER BY 2 LIMIT 5)) AS p), '[]')::text AS proposals, \
+           COALESCE((SELECT json_agg(json_build_object( \
+                   'id', rm.id, 'due_at', rm.due_at, 'text', rm.text) \
+                   ORDER BY rm.due_at, rm.id) \
+              FROM reminders rm \
+             WHERE rm.item_id = $1 AND rm.closed_at IS NULL), '[]')::text AS reminders \
       FROM (SELECT 1) AS one \
       LEFT JOIN boards b ON b.id = $2 \
       LEFT JOIN board_columns c ON c.id = $3 \
@@ -7681,6 +7871,18 @@ struct ItemFacts {
     /// 5 newest decided ones (KAIROS-T-0558). See [`ProposalRow`].
     #[diesel(sql_type = SqlText)]
     proposals: String,
+    /// The open reminders of the item as JSON, the first due first. See
+    /// [`ReminderRow`].
+    #[diesel(sql_type = SqlText)]
+    reminders: String,
+}
+
+/// One open reminder of an item, as `get_item` lists it (GitHub issue 455).
+#[derive(Debug, Deserialize)]
+struct ReminderRow {
+    id: Uuid,
+    due_at: chrono::DateTime<Utc>,
+    text: String,
 }
 
 /// One edge proposal of an item, as `get_item` lists it (KAIROS-T-0558).
@@ -11933,6 +12135,12 @@ impl super::request_key::Keyed for SendNoticeParams {
     }
 }
 
+impl super::request_key::Keyed for SetReminderParams {
+    fn request_key(&self) -> Option<&str> {
+        self.request_key.as_deref()
+    }
+}
+
 impl super::request_key::Keyed for AppendNoteParams {
     fn request_key(&self) -> Option<&str> {
         self.request_key.as_deref()
@@ -12444,6 +12652,36 @@ mod t0691_tests {
             "{table}"
         );
     }
+}
+
+/// The mark of the first open reminder on a line of `board_items`.
+fn reminder_tag(at: chrono::DateTime<Utc>, now: chrono::DateTime<Utc>) -> String {
+    let time = crate::api::reminders::time_text(at);
+    if at <= now {
+        format!(" [reminder due {time}]")
+    } else {
+        format!(" [reminder {time}]")
+    }
+}
+
+/// One reminder as the tools give it.
+fn reminder_line(r: &kairos_db::reminders::Reminder, now: chrono::DateTime<Utc>) -> String {
+    format!(
+        "- {} {} {} · {} · to: {} · {} (id {})\n",
+        r.short_code.as_deref().unwrap_or("-"),
+        crate::api::reminders::state_of(r, now),
+        crate::api::reminders::time_text(r.due_at),
+        r.text.replace('\n', " "),
+        r.to_name
+            .as_deref()
+            .unwrap_or("the claimant, else the creator"),
+        if r.agent_key_id.is_some() {
+            "set by an agent"
+        } else {
+            "set by a person"
+        },
+        r.id,
+    )
 }
 
 /// The answer of `send_notice` (KAIROS-T-0737).

@@ -84,8 +84,8 @@ const TENANT: &str = "acme";
 
 /// How many tools `tools/list` returns, and the word the reference pages
 /// use for that number (COLLIERY-T-0220, COLLIERY-T-0266).
-const TOOL_COUNT: usize = 86;
-const TOOL_COUNT_WORD: &str = "eighty-six";
+const TOOL_COUNT: usize = 91;
+const TOOL_COUNT_WORD: &str = "ninety-one";
 
 /// Every request carries a real `Host` header and the tenant resolves from
 /// its subdomain against the configured base domain — the S-0006 REQ-1.2
@@ -713,6 +713,12 @@ async fn mcp_endpoint_against_live_stack() {
         "list_watches",
         // KAIROS-T-0737: a notice to a person or a team.
         "send_notice",
+        // GitHub issue 455: reminders on items.
+        "set_reminder",
+        "list_reminders",
+        "complete_reminder",
+        "snooze_reminder",
+        "cancel_reminder",
         // KAIROS-T-0489: the work of the person of the key.
         "my_work",
         // KAIROS-T-0385: the agent dispatch rules of a board.
@@ -837,6 +843,11 @@ async fn mcp_endpoint_against_live_stack() {
             "unwatch_item",
             "list_watches",
             "send_notice",
+            "set_reminder",
+            "list_reminders",
+            "complete_reminder",
+            "snooze_reminder",
+            "cancel_reminder",
             "list_metadata_definitions",
             "list_templates",
             "check_text",
@@ -959,6 +970,7 @@ async fn mcp_endpoint_against_live_stack() {
             "seventy-eight",
             "seventy-nine",
             "eighty-one",
+            "eighty-six",
         ] {
             assert!(
                 !reference.contains(stale),

@@ -209,6 +209,8 @@ pub fn cancel_task(
             .execute(conn)?;
         // The done column holds no claims: the claim ends.
         crate::task_claims::after_column_change(conn, task_id, to_column_id, actor_id, "cancel")?;
+        // A cancelled task has no open reminder.
+        crate::reminders::cancel_for_items(conn, &[task_id], actor_id)?;
         // KAIROS-T-0381: the person who created the task is told.
         crate::notifications::on_cancel(conn, task_id, reason, actor_id)?;
         // KAIROS-T-0567: a cancelled blocker still blocks. Its dependants
@@ -312,6 +314,7 @@ pub fn cancel_initiative(
                 details: format!("column:{from_column}->{to_column} reason:{reason}"),
             })
             .execute(conn)?;
+        crate::reminders::cancel_for_items(conn, &[initiative_id], actor_id)?;
         // KAIROS-A-0038: a cancelled blocker still blocks. Its dependants
         // are told; Kairos unblocks nothing.
         crate::notifications::on_blocker_cancelled(conn, initiative_id, reason, actor_id)?;

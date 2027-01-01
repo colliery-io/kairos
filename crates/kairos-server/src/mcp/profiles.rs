@@ -14,7 +14,7 @@ use rmcp::model::Tool;
 
 /// The tools of the daily work: the default profile. Picked from the calls
 /// of the agents (2026-10-14): these make nearly all of them.
-pub(super) const WORK: [&str; 54] = [
+pub(super) const WORK: [&str; 59] = [
     "whoami",
     "my_boards",
     // KAIROS-T-0489: the work of the person, in three lanes.
@@ -76,6 +76,12 @@ pub(super) const WORK: [&str; 54] = [
     "list_watches",
     // KAIROS-T-0737: a notice to a person or a team.
     "send_notice",
+    // GitHub issue 455: reminders on items.
+    "set_reminder",
+    "list_reminders",
+    "complete_reminder",
+    "snooze_reminder",
+    "cancel_reminder",
     "list_metadata_definitions",
     "list_templates",
     // KAIROS-T-0848: the plain-language check of a text, before a write.

@@ -2,7 +2,7 @@
 title: "Install Kairos on Kubernetes with Helm"
 ---
 
-Get a Kairos 0.27.1 deployment serving on a cluster you already run.
+Get a Kairos 0.28.0 deployment serving on a cluster you already run.
 
 **Before you start**, have all four:
 
@@ -123,7 +123,7 @@ mounts the Swagger UI at `/api/docs`.
 
 ```sh
 helm install kairos oci://ghcr.io/colliery-io/charts/kairos \
-  --version 0.27.1 -f my-values.yaml
+  --version 0.28.0 -f my-values.yaml
 ```
 
 `--version` is not optional in practice: the chart publishes no floating tag.
@@ -595,7 +595,7 @@ Changes that people and agents see:
   and its `.sha256` from the server. An upgrade of the CLI needs no access
   to github.com.
 - A CLI of 0.18 cannot read a link that is a path. When `KAIROS_PUBLIC_URL`
-  is not set, run `kairos self-update --version 0.27.1` once. That command
+  is not set, run `kairos self-update --version 0.28.0` once. That command
   downloads from GitHub. The next upgrades use the server.
 
 ### From 0.19.0 to 0.19.1
@@ -817,6 +817,23 @@ show after the upgrade. They apply to Compose too.
   keeps its column, its claim and its dates.
 - `kairos boards move-tasks` moves each live task of a board to a different board.
   The two move dialogs of the web have the switch "Keep the state", off at first.
+
+### From 0.27.1 to 0.28.0
+
+0.28.0 has 2 migrations, no new setting and no breaking change. These changes
+show after the upgrade. They apply to Compose too.
+
+- 1 migration adds the empty table `reminders` and the notification kind
+  `reminder`. The next one validates the check of the kind. No row changes.
+- The validation reads each row of `notifications`. It does not block a write.
+- A person or an agent can set a reminder on an item. The pages
+  [Read your notifications](../read-your-notifications/#reminders) and
+  [MCP tools](../../reference/mcp-tools/#set_reminder) tell you how.
+- A new periodic pass, `reminders`, runs each 60 seconds on the servers of the
+  API.
+- `KAIROS_NOTICE_LIMIT_PER_HOUR` limits reminders too, with a separate count.
+- A due reminder puts its item on the **For me** page, with a **Done** button.
+- The work profile of MCP has 59 tools. 5 of them are new.
 
 ## Trying it out without a database
 

@@ -13,6 +13,9 @@
 //!     anyone or by nobody;
 //!   - the tasks that one of the tasks above blocks (a `blocks` edge from
 //!     it), in any column that is not done.
+//! - A strategy, an initiative or a task with a due reminder for the person
+//!   ([`crate::reminders::due_for_person`]) is in its lane too, whoever owns
+//!   or claims it (GitHub issue 455).
 //! - **Created** (KAIROS-T-0804): the strategies, the initiatives and the
 //!   tasks that the person created, whoever owns or claims them. An item
 //!   that an agent key of the person created names the person as its
@@ -114,6 +117,8 @@ pub enum WorkReason {
     Unclaimed,
     /// The person (or an agent key of the person) created the item.
     Created,
+    /// A reminder for the person on the item is due.
+    Reminded,
 }
 
 impl WorkReason {
@@ -126,6 +131,7 @@ impl WorkReason {
             WorkReason::BlockedByMyWork => "blocked_by_my_work",
             WorkReason::Unclaimed => "unclaimed",
             WorkReason::Created => "created",
+            WorkReason::Reminded => "reminded",
         }
     }
 }
@@ -162,6 +168,17 @@ pub struct WorkItem {
     pub owner: Option<ItemOwner>,
     /// The open blockers, by short code.
     pub blockers: Vec<Blocker>,
+    /// The due reminders for the person, the first due first. Empty in a
+    /// stand-up.
+    pub reminders: Vec<DueReminder>,
+}
+
+/// A due reminder of an item of the work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueReminder {
+    pub id: Uuid,
+    pub due_at: chrono::DateTime<chrono::Utc>,
+    pub text: String,
 }
 
 /// The work of a person: the lanes, each by short code.
@@ -407,6 +424,29 @@ pub fn my_work(conn: &mut PgConnection, user: Uuid) -> Result<MyWork, DieselErro
         }
     }
 
+    // The items with a due reminder for the person (GitHub issue 455).
+    let mut due: HashMap<Uuid, Vec<DueReminder>> = HashMap::new();
+    for r in crate::reminders::due_for_person(conn, user, chrono::Utc::now())? {
+        due.entry(r.item_id).or_default().push(DueReminder {
+            id: r.id,
+            due_at: r.due_at,
+            text: r.text,
+        });
+    }
+    let due_ids: Vec<Uuid> = due.keys().copied().collect();
+    let mut owned_cards = owned_cards;
+    for card in cards(conn, &due_ids)? {
+        add(card.id, WorkReason::Reminded);
+        let lane = if card.entity_type == "task" {
+            &mut task_cards
+        } else {
+            &mut owned_cards
+        };
+        if !lane.iter().any(|c| c.id == card.id) {
+            lane.push(card);
+        }
+    }
+
     // The items that the person created. An item can be in a different
     // lane too: this lane gets its own copy of the reasons, and only this
     // lane says `created`.
@@ -420,8 +460,11 @@ pub fn my_work(conn: &mut PgConnection, user: Uuid) -> Result<MyWork, DieselErro
             .insert(WorkReason::Created);
     }
 
-    let initiatives = assemble(conn, owned_cards, &mut reasons)?;
-    let tasks = assemble(conn, task_cards, &mut reasons)?;
+    let mut initiatives = assemble(conn, owned_cards, &mut reasons)?;
+    let mut tasks = assemble(conn, task_cards, &mut reasons)?;
+    for item in initiatives.iter_mut().chain(tasks.iter_mut()) {
+        item.reminders = due.remove(&item.id).unwrap_or_default();
+    }
     let created = assemble(conn, created_cards, &mut created_reasons)?;
     Ok(MyWork {
         initiatives,
@@ -460,6 +503,7 @@ fn assemble(
                 column_id: card.column_id,
                 column_name: card.column_name,
                 state,
+                reminders: Vec::new(),
                 blockers: item_blockers,
             }
         })

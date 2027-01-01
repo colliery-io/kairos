@@ -1490,6 +1490,14 @@ impl KairosClient {
         self.post_created("/api/notices", request).await
     }
 
+    /// `POST /api/reminders` (GitHub issue 455): set a reminder on an item.
+    pub async fn set_reminder(
+        &self,
+        request: &crate::types_notifications::SetReminderRequest,
+    ) -> Result<crate::types_notifications::Reminder, Error> {
+        self.post_created("/api/reminders", request).await
+    }
+
     /// `PUT /api/me/notification-settings` (KAIROS-T-0381): turn kinds on
     /// or off for the caller.
     pub async fn update_notification_settings(

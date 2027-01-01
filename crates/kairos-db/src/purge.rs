@@ -27,6 +27,7 @@
 //!   makes nothing for an issue that has a row, so with the row kept, the
 //!   issue of a purged task could never be imported again;
 //! - the notifications about it (`notifications`, KAIROS-T-0381);
+//! - its reminders (`reminders`);
 //! - the images that only its content names (`images`, `image_bytes`,
 //!   KAIROS-T-0824, KAIROS-A-0091 rule 8). An image that another item
 //!   names stays. The bytes that a backend other than Postgres holds go in
@@ -137,6 +138,7 @@ pub fn purge_task(
             .execute(conn)?;
         crate::notifications::delete_for_item(conn, task_id)?;
         crate::watches::delete_for_item(conn, task_id)?;
+        crate::reminders::delete_for_item(conn, task_id)?;
         diesel::delete(item_links::table.filter(item_links::item_id.eq(task_id))).execute(conn)?;
         diesel::delete(item_impacts::table.filter(item_impacts::item_id.eq(task_id)))
             .execute(conn)?;

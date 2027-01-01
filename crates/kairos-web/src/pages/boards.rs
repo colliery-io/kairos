@@ -1278,7 +1278,8 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             let mut cards: Vec<CardModel> = Vec::new();
             cards.extend(group.strategies.iter().map(|item| {
                 // KAIROS-T-0830: the owner is the initials on the card.
-                let meta = Vec::new();
+                let mut meta = Vec::new();
+                meta.extend(item.reminder.as_ref().map(reminder_chip));
                 card(
                     EntityKind::Strategy,
                     (&item.short_code, item.version, column_id),
@@ -1312,6 +1313,7 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 if item.cancellation.is_some() {
                     meta.insert(0, (CANCELLED_CHIP.to_string(), token::MUTED));
                 }
+                meta.extend(item.reminder.as_ref().map(reminder_chip));
                 card(
                     EntityKind::Initiative,
                     (&item.short_code, item.version, column_id),
@@ -1331,6 +1333,7 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
                 if item.cancellation.is_some() {
                     meta.insert(0, (CANCELLED_CHIP.to_string(), token::MUTED));
                 }
+                meta.extend(item.reminder.as_ref().map(reminder_chip));
                 card(
                     EntityKind::Task,
                     (&item.short_code, item.version, column_id),
@@ -1371,6 +1374,16 @@ fn column_models(view: &data::BoardView) -> Vec<ColumnModel> {
             }
         })
         .collect()
+}
+
+/// The chip of the first open reminder of a card (GitHub issue 455).
+fn reminder_chip(reminder: &data::CardReminder) -> (String, &'static str) {
+    let color = if reminder.due {
+        token::GOLD
+    } else {
+        token::MUTED
+    };
+    (data::reminder_label(reminder), color)
 }
 
 /// `(short_code, title)` of the board's document-parent candidates

@@ -321,6 +321,14 @@ const NAMES: &[Name] = &[
         &["send_notice"],
         "KAIROS-T-0737: a notice goes `to` a person, as a hand-off does.",
     ),
+    on(
+        "to",
+        "the person who gets a reminder",
+        &["set_reminder"],
+        "GitHub issue 455: the words of send_notice.",
+    ),
+    one("reminder_id", "the id of a reminder (GitHub issue 455)"),
+    one("at", "the time of a reminder (GitHub issue 455)"),
 ];
 
 /// Names that have the same meaning, and why both stay.

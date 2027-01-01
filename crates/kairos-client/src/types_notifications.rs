@@ -60,6 +60,8 @@ pub struct NotificationSettings {
     /// response of an older server has no `moved_back`.
     #[serde(default = "on")]
     pub moved_back: bool,
+    #[serde(default = "on")]
+    pub reminder: bool,
     /// The agent keys that you muted: a notice from one of them, or from a
     /// key that replaced one of them, makes no notification for you
     /// (KAIROS-T-0737).
@@ -117,6 +119,8 @@ pub struct UpdateNotificationSettingsRequest {
     pub notice: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_back: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<bool>,
     /// Agent keys to mute (ids). A notice from a muted key makes no
     /// notification for you (KAIROS-T-0737).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,7 +135,7 @@ pub struct UpdateNotificationSettingsRequest {
 pub struct Notification {
     /// The id (UUID). `POST /api/me/notifications/read` takes it.
     pub id: String,
-    /// `hand_off|blocker_cleared|blocked_again|cancelled|blocker_cancelled|mention|p0_bug|delivery_failing|agent_key_revoked|claim_dropped|claim_stale|key_expiring|proposal_decided|watch|notice|moved_back`.
+    /// `hand_off|blocker_cleared|blocked_again|cancelled|blocker_cancelled|mention|p0_bug|delivery_failing|agent_key_revoked|claim_dropped|claim_stale|key_expiring|proposal_decided|watch|notice|moved_back|reminder`.
     pub kind: String,
     /// The code of the item now; `null` when the item is gone.
     pub short_code: Option<String>,
@@ -329,4 +333,58 @@ pub struct SendNoticeResponse {
 /// The default of a kind that an older server does not send: on.
 fn on() -> bool {
     true
+}
+
+/// `POST /api/reminders` body (GitHub issue 455): a reminder on an item,
+/// for a person (`to`) or a team (`team`), at a set time. With neither, it
+/// goes to the holder of the claim, else the creator of the item.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetReminderRequest {
+    /// The short code of a live item that is not done.
+    pub short_code: String,
+    /// The time: RFC 3339 with a time zone, in the future
+    /// (`2027-01-05T17:30:00Z`, `2027-01-05T09:30:00-08:00`).
+    pub at: String,
+    /// What to check: 1 to 2000 characters.
+    pub text: String,
+    /// A person of the organization: `me`, a UUID, an email or a user name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// A live team: its slug or its UUID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+}
+
+/// `POST /api/reminders/{id}/snooze` body.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnoozeReminderRequest {
+    /// The new time: RFC 3339 with a time zone, in the future.
+    pub at: String,
+}
+
+/// A reminder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Reminder {
+    /// The id (UUID).
+    pub id: String,
+    /// The code of the item.
+    pub short_code: Option<String>,
+    pub text: String,
+    /// The time (RFC 3339, UTC).
+    pub at: String,
+    /// The person (name) or the team (slug). `null`: the holder of the
+    /// claim, else the creator of the item.
+    pub to: Option<String>,
+    /// `scheduled`, `due`, `done` or `cancelled`.
+    pub state: String,
+    /// The person who set it (UUID).
+    pub created_by: String,
+}
+
+/// `GET /api/reminders` response: the open reminders, the first due first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ReminderList {
+    pub reminders: Vec<Reminder>,
 }

@@ -371,6 +371,15 @@ Body of `POST /api/tasks/{short_code}/cancel` (KAIROS-T-0362).
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
+## CardReminder
+
+The first open reminder of an item, on its card (GitHub issue 455).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | `string` | yes | The time (RFC 3339, UTC). |
+| `due` | `boolean` | yes | True when the time is past. |
+
 ## CascadePreviewResponse
 
 Response of `GET /api/{entity_type}/{short_code}/cascade-preview` (KAIROS-T-0051) â the AUTHORITATIVE KAIROS-A-0001 descendant set a soft-delete of this item WOULD cascade to, computed WITHOUT deleting. The fields mirror [`DeleteResponse`] so a client can render the same warning before the delete as it shows after, and `cascaded_short_codes` is identical to the `DeleteResponse` a subsequent delete would return (barring concurrent edits).
@@ -1412,6 +1421,7 @@ An initiative on a board or in a search (KAIROS-T-0602).
 | `is_bucket` | `boolean` | yes | Whether this initiative is a bucket. |
 | `notes_count` | `integer`, nullable | no | The number of the notes of the item (KAIROS-T-0649). Present on the board route; absent on a search hit. |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |
+| `reminder` | [`CardReminder`](#cardreminder), nullable | no |  |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-I-{NNNN}`). |
 | `snippet` | `string`, nullable | no | About 200 characters of the content, near the first match of `q`. Only on a search hit. |
 | `title` | `string` | yes |  |
@@ -2111,7 +2121,7 @@ One notification of the caller (KAIROS-T-0382).
 | `created_at` | `string` | yes | When Kairos made the notification (RFC 3339). |
 | `entity_type` | `string`, nullable | no | `strategy|initiative|task|document|adr`; `null` when the item is gone. |
 | `id` | `string` | yes | The id (UUID). `POST /api/me/notifications/read` takes it. |
-| `kind` | `string` | yes | `hand_off|blocker_cleared|blocked_again|cancelled|blocker_cancelled|mention|p0_bug|delivery_failing|agent_key_revoked|claim_dropped|claim_stale|key_expiring|proposal_decided|watch|notice|moved_back`. |
+| `kind` | `string` | yes | `hand_off|blocker_cleared|blocked_again|cancelled|blocker_cancelled|mention|p0_bug|delivery_failing|agent_key_revoked|claim_dropped|claim_stale|key_expiring|proposal_decided|watch|notice|moved_back|reminder`. |
 | `read_at` | `string`, nullable | no | When the person read it (RFC 3339); `null` while unread. |
 | `short_code` | `string`, nullable | no | The code of the item now; `null` when the item is gone. |
 | `text` | `string` | yes | What happened, in one sentence or two. |
@@ -2148,6 +2158,7 @@ One notification of the caller (KAIROS-T-0382).
 | `notice` | `boolean` | yes | A person, or an agent key of a person, sent you a notice: to you, or to a team of yours (KAIROS-T-0737). |
 | `p0_bug` | `boolean` | yes | A bug with the priority P0 (critical) is on the board of your team. |
 | `proposal_decided` | `boolean` | yes | A person confirmed or rejected an edge proposal that you made (KAIROS-T-0558). |
+| `reminder` | `boolean` | no |  |
 | `watch` | `boolean` | yes | An item that you watch, or a child of an item that you watch with its children, moved, was edited, got a note, or is done (KAIROS-T-0736). |
 
 ## OpenTaskOffTeam
@@ -2431,6 +2442,28 @@ All of an item's neighbors under ONE relationship type in one direction.
 |---|---|---|---|
 | `items` | array of [`RelatedItem`](#relateditem) | yes | Hydrated neighbors, in edge-creation order. |
 | `relationship` | `string` | yes | `parent|supports|informs|supersedes|amends|blocks`. |
+
+## Reminder
+
+A reminder.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | `string` | yes | The time (RFC 3339, UTC). |
+| `created_by` | `string` | yes | The person who set it (UUID). |
+| `id` | `string` | yes | The id (UUID). |
+| `short_code` | `string`, nullable | no | The code of the item. |
+| `state` | `string` | yes | `scheduled`, `due`, `done` or `cancelled`. |
+| `text` | `string` | yes |  |
+| `to` | `string`, nullable | no | The person (name) or the team (slug). `null`: the holder of the claim, else the creator of the item. |
+
+## ReminderList
+
+`GET /api/reminders` response: the open reminders, the first due first.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `reminders` | array of [`Reminder`](#reminder) | yes |  |
 
 ## RemoveBoardMemberResponse
 
@@ -2944,6 +2977,20 @@ Response of `PUT /api/{entity_type}/{short_code}/parent` (KAIROS-T-0572).
 
 The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
+## SetReminderRequest
+
+`POST /api/reminders` body (GitHub issue 455): a reminder on an item, for a person (`to`) or a team (`team`), at a set time. With neither, it goes to the holder of the claim, else the creator of the item.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | `string` | yes | The time: RFC 3339 with a time zone, in the future (`2027-01-05T17:30:00Z`, `2027-01-05T09:30:00-08:00`). |
+| `short_code` | `string` | yes | The short code of a live item that is not done. |
+| `team` | `string`, nullable | no | A live team: its slug or its UUID. |
+| `text` | `string` | yes | What to check: 1 to 2000 characters. |
+| `to` | `string`, nullable | no | A person of the organization: `me`, a UUID, an email or a user name. |
+
+The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
+
 ## SetRepositoryCredentialRequest
 
 Body of `PUT /api/repositories/{slug}/credential` (COLLIERY-T-3105): the read token of the repository. Use a GitHub fine-grained personal access token with only "Contents: read" on the one repository.
@@ -3011,6 +3058,16 @@ One publish of a site.
 | `size` | `integer` | yes | Bytes of the archive. |
 | `state` | `string` | yes | `live`, `replaced` or `unpublished`. |
 | `unpacked_size` | `integer` | yes | Bytes of the files. |
+
+## SnoozeReminderRequest
+
+`POST /api/reminders/{id}/snooze` body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | `string` | yes | The new time: RFC 3339 with a time zone, in the future. |
+
+The server refuses a body with a field that is not in this table ([Errors](../../errors/#a-field-of-the-body)).
 
 ## Standup
 
@@ -3121,6 +3178,7 @@ A strategy on a board or in a search (KAIROS-T-0602).
 | `id` | `string` | yes | Entity id (UUID). |
 | `notes_count` | `integer`, nullable | no | The number of the notes of the item (KAIROS-T-0649). Present on the board route; absent on a search hit. |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |
+| `reminder` | [`CardReminder`](#cardreminder), nullable | no |  |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-S-{NNNN}`). |
 | `snippet` | `string`, nullable | no | About 200 characters of the content, near the first match of `q`. Only on a search hit. |
 | `title` | `string` | yes |  |
@@ -3253,6 +3311,7 @@ A task on a board or in a search (KAIROS-T-0602).
 | `entered_column_at` | `string`, nullable | no | When the card entered its column, RFC 3339: its last move, or its creation (KAIROS-T-0649). Present on the board route; absent on a search hit. |
 | `id` | `string` | yes | Entity id (UUID). |
 | `notes_count` | `integer`, nullable | no | The number of the notes of the item (KAIROS-T-0649). Present on the board route; absent on a search hit. |
+| `reminder` | [`CardReminder`](#cardreminder), nullable | no |  |
 | `repository` | [`RepositoryRef`](#repositoryref), nullable | no |  |
 | `repository_id` | `string`, nullable | no | The repository this task is issued against (UUID), if bound. |
 | `short_code` | `string` | yes | Tenant-scoped short code (`{PREFIX}-T-{NNNN}`). |
@@ -3638,6 +3697,7 @@ The server refuses a body with a field that is not in this table ([Errors](../..
 | `notice` | `boolean`, nullable | no |  |
 | `p0_bug` | `boolean`, nullable | no |  |
 | `proposal_decided` | `boolean`, nullable | no |  |
+| `reminder` | `boolean`, nullable | no |  |
 | `unmute_keys` | `array`, nullable | no | Agent keys to unmute (ids). |
 | `watch` | `boolean`, nullable | no |  |
 
@@ -3939,8 +3999,19 @@ One item of the work. No item is in a done column.
 | `entity_type` | `string` | yes | `strategy`, `initiative` or `task`. |
 | `id` | `string` | yes | Entity id (UUID). |
 | `owner` | [`ItemOwner`](#itemowner), nullable | no |  |
-| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `under_my_initiative`, `blocked_by_my_work`, `created`, and `unclaimed` (the last stop of a stand-up). Empty in the stand-up of a delivery stream. |
+| `reasons` | array of `string` | yes | Why the item is in the work: `owned`, `claimed`, `reminded`, `under_my_initiative`, `blocked_by_my_work`, `created`, and `unclaimed` (the last stop of a stand-up). Empty in the stand-up of a delivery stream. |
+| `reminders` | array of [`WorkReminder`](#workreminder) | no | The due reminders for the caller, the first due first (GitHub issue 455). Empty in a stand-up, and absent from an older server. |
 | `short_code` | `string` | yes |  |
 | `state` | `string` | yes | `todo`, `active` or `blocked`. Blocked: the item has an open blocker, or it is in a column named Blocked. |
 | `title` | `string` | yes |  |
+
+## WorkReminder
+
+A due reminder of an item of the work.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | `string` | yes | The time (RFC 3339, UTC). |
+| `id` | `string` | yes | The id of the reminder (UUID). |
+| `text` | `string` | yes | What to check. |
 

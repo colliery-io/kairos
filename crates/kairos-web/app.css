@@ -2016,3 +2016,158 @@ a.kairos-row__toggle {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ===== Easier reading (GitHub issue 457) — tokens only ===== */
+
+.kairos-navtoggle {
+  flex: none;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.kairos-navtoggle:hover {
+  border-color: var(--ice);
+}
+
+/* A narrow screen: the menu button of the shell opens the nav, and the rail
+   is under the content. Neither folds there. */
+@media (max-width: 768px) {
+  .kairos-navtoggle,
+  .kairos-railtoggle {
+    display: none;
+  }
+}
+
+@media (min-width: 769px) {
+  :root[data-kairos-nav-hidden] .cl-appshell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "header" "main";
+  }
+
+  :root[data-kairos-nav-hidden] .cl-appshell__navbar {
+    display: none;
+  }
+
+  :root[data-kairos-rail-hidden] .kairos-item__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-kairos-rail-hidden] .kairos-item__grid > .kairos-rail {
+    display: none;
+  }
+}
+
+:root[data-kairos-reading] {
+  overflow: hidden;
+}
+
+/* Over the shell and its header, under the menus and the toasts. */
+.kairos-reading {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
+  background: var(--bg);
+  outline: none;
+}
+
+.kairos-reading__bar,
+.kairos-zoom__bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+}
+
+.kairos-reading__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.kairos-reading__code {
+  margin-right: auto;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.kairos-reading__size {
+  min-width: 3.5rem;
+  color: var(--fg-2);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.kairos-reading__page {
+  max-width: 72ch;
+  margin: 0 auto;
+  padding: var(--space-lg) var(--space-md);
+}
+
+.kairos-reading__title {
+  margin: 0 0 var(--space-md);
+  color: var(--fg-bright);
+  overflow-wrap: anywhere;
+}
+
+.kairos-markdown img,
+.kairos-markdown .kairos-mermaid-diagram svg {
+  cursor: zoom-in;
+}
+
+.kairos-write img {
+  cursor: auto;
+}
+
+.kairos-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--bg);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.kairos-zoom:active {
+  cursor: grabbing;
+}
+
+.kairos-zoom__bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  cursor: auto;
+}
+
+.kairos-zoom__stage {
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.kairos-zoom__stage img {
+  max-width: 90vw;
+  max-height: 85vh;
+}
+
+.kairos-zoom__stage svg {
+  width: 85vw;
+  max-width: none !important;
+  height: auto;
+  max-height: 85vh;
+}

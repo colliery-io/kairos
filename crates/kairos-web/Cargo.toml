@@ -70,6 +70,8 @@ web-sys = { workspace = true, features = [
     "BeforeUnloadEvent",
     # The preview of a short code reads the pointer and the modifier keys
     "PointerEvent",
+    # The large view of an image zooms with the wheel
+    "WheelEvent",
     "MouseEvent",
     "KeyboardEvent",
     "EventTarget",

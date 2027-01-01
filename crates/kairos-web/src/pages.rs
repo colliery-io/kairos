@@ -299,6 +299,8 @@ pub use team_tabs::TeamBoardRedirect;
 pub(crate) use team_tabs::{nav_owner, provide_opened_team, team_board_href, use_opened_team};
 
 // The nav links of the level boards and the user menu (KAIROS-T-0831).
+mod reading;
+pub use reading::{ImageZoom, NavToggle, provide_layout};
 mod shell;
 pub use shell::{LevelBoardsNav, UserMenu};
 

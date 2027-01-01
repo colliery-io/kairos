@@ -232,6 +232,9 @@ fn ItemDetailView(
             let asked = code.get_value();
             if item.short_code != asked {
                 let mut view = String::new();
+                if query.read_untracked().get("view").as_deref() == Some("read") {
+                    view.push_str("&view=read");
+                }
                 if graph.get_untracked() {
                     view.push_str("&view=graph");
                     if let Some(trail) = query.read_untracked().get("trail") {
@@ -366,6 +369,10 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
     // notifies nothing.
     let title = Memo::new(move |_| current.with(|item| item.title.clone()));
     let version = Memo::new(move |_| current.with(|item| item.version));
+    // GitHub issue 457: the reading view of the item.
+    let query = leptos_router::hooks::use_query_map();
+    let reading = Memo::new(move |_| query.read().get("view").as_deref() == Some("read"));
+    let content = Memo::new(move |_| current.with(|item| item.content.clone()));
     let board_id = Memo::new(move |_| current.with(|item| item.board_id.clone()));
     // The owner team of a document or an ADR (KAIROS-A-0094).
     let team_id = Memo::new(move |_| current.with(|item| item.team_id.clone()));
@@ -785,6 +792,13 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
                         </Button>
                     </span>
                 })}
+                <span data-testid="item-read">
+                    <Button variant="default" size="xs"
+                        href=format!("/items/{}?view=read", code.get_value())>
+                        "Read"
+                    </Button>
+                </span>
+                <crate::pages::reading::RailToggle/>
                 <span data-testid="item-more">
                     <Menu label="More" align="end">
                         <MenuItem href=history_href.clone()>"History"</MenuItem>
@@ -1004,6 +1018,9 @@ fn ItemLoaded(item: ItemDetail, family: Family, graph: Memo<bool>) -> impl IntoV
             </div>
         </div>
         </div>
+        })}
+        {move || reading.get().then(|| view! {
+            <crate::pages::reading::ReadingView code=code.get_value() title content terms/>
         })}
         <CreateDocumentDialog parent_code=code.get_value() open=create_open/>
         // The dialogs name the title: they mount again when it changes.

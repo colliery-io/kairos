@@ -151,6 +151,7 @@ struct Shape {
 const LOCAL_ONLY: Shape = Shape {
     issuer: false,
     local_auth: true,
+    mcp_oauth: false,
     max_failures: 100,
 };
 
@@ -822,6 +823,7 @@ async fn login_with_email_on_a_deployment_with_local_accounts_off() {
         Shape {
             issuer: true,
             local_auth: false,
+            mcp_oauth: false,
             max_failures: 100,
         },
     )
@@ -859,6 +861,7 @@ async fn a_deployment_with_both_offers_both() {
         Shape {
             issuer: true,
             local_auth: true,
+            mcp_oauth: false,
             max_failures: 100,
         },
     )

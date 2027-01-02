@@ -381,6 +381,12 @@ pub struct AppConfig {
     /// have both an issuer and local accounts, and neither path knows about the
     /// other.
     pub local_auth: bool,
+    /// `KAIROS_MCP_OAUTH` (#459): Kairos is the OAuth authorization server of
+    /// `/mcp`, default **false**. For an issuer where an MCP client cannot
+    /// register (Google). See [`crate::oauth`]. Off: no route of it exists,
+    /// and the metadata of `/mcp` names the issuer. On: the start fails with
+    /// no usable [`Self::public_url`], and with no fixed tenant.
+    pub mcp_oauth: bool,
     /// `KAIROS_SESSION_TTL_SECS` (KAIROS-T-0203): how long a session bearer lasts,
     /// default **1209600** (14 days).
     ///
@@ -848,6 +854,7 @@ impl AppConfig {
             request_timeout_secs,
             trusted_proxy,
             local_auth,
+            mcp_oauth: parse_mcp_oauth(&get)?,
             session_ttl_secs,
             api_key_ttl_days: parse_num(&get, "KAIROS_API_KEY_TTL_DAYS", 90)?,
             stale_claim_days: parse_num(&get, "KAIROS_STALE_CLAIM_DAYS", 14)?,
@@ -890,6 +897,44 @@ impl AppConfig {
             bootstrap_password_hash,
         })
     }
+}
+
+/// `KAIROS_MCP_OAUTH` (#459), with the two settings that it needs: the public
+/// URL (the OAuth issuer comes from it, never from the `Host` of a request),
+/// and a tenant that the deployment or the host fixes (a browser cannot send
+/// `X-Tenant`).
+fn parse_mcp_oauth(get: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
+    match get("KAIROS_MCP_OAUTH").as_deref().map(str::trim) {
+        None | Some("false" | "0") => return Ok(false),
+        Some("true" | "1") => {}
+        Some(other) => {
+            return Err(ConfigError::Invalid {
+                var: "KAIROS_MCP_OAUTH",
+                message: format!("{other:?} is not one of: true, 1, false, 0"),
+            });
+        }
+    }
+    let public_url = get("KAIROS_PUBLIC_URL").ok_or(ConfigError::Missing {
+        var: "KAIROS_PUBLIC_URL",
+        hint: "KAIROS_MCP_OAUTH is on, and the OAuth issuer is this URL",
+    })?;
+    if crate::oauth::site::public_origin(&public_url).is_none() {
+        return Err(ConfigError::Invalid {
+            var: "KAIROS_PUBLIC_URL",
+            message: format!(
+                "{public_url:?} cannot be the OAuth issuer (KAIROS_MCP_OAUTH is on). Give an \
+                 https URL, or an http URL of this computer, with no path"
+            ),
+        });
+    }
+    if get("KAIROS_SINGLE_TENANT").is_none() && get("KAIROS_BASE_DOMAIN").is_none() {
+        return Err(ConfigError::Missing {
+            var: "KAIROS_SINGLE_TENANT",
+            hint: "KAIROS_MCP_OAUTH is on, and a browser cannot send X-Tenant: set \
+                   KAIROS_SINGLE_TENANT or KAIROS_BASE_DOMAIN",
+        });
+    }
+    Ok(true)
 }
 
 /// The settings of the job queue (KAIROS-T-0373): `KAIROS_JOB_HEARTBEAT_SECS`
@@ -1577,6 +1622,53 @@ mod tests {
         vars.push(("KAIROS_SESSION_TTL_SECS", "0"));
         let err = AppConfig::from_lookup(lookup(&vars)).expect_err("0 mints dead sessions");
         assert!(err.to_string().contains("KAIROS_SESSION_TTL_SECS"), "{err}");
+    }
+
+    // ---------------------------------------------------------------------
+    // #459: Kairos as the OAuth authorization server of /mcp.
+
+    #[test]
+    fn mcp_oauth_is_off_by_default_and_needs_a_url_and_a_tenant() {
+        let config = AppConfig::from_lookup(lookup(MINIMAL)).expect("valid config");
+        assert!(!config.mcp_oauth);
+
+        let with = |more: &[(&'static str, &'static str)]| {
+            let mut vars = MINIMAL.to_vec();
+            vars.push(("KAIROS_MCP_OAUTH", "true"));
+            vars.extend_from_slice(more);
+            AppConfig::from_lookup(lookup(&vars))
+        };
+        let url = ("KAIROS_PUBLIC_URL", "https://kairos.example.com/");
+        let tenant = ("KAIROS_SINGLE_TENANT", "acme");
+        assert!(with(&[url, tenant]).expect("complete").mcp_oauth);
+        assert!(
+            with(&[url, ("KAIROS_BASE_DOMAIN", "example.com")])
+                .expect("complete")
+                .mcp_oauth
+        );
+        assert!(
+            with(&[("KAIROS_PUBLIC_URL", "http://127.0.0.1:41080"), tenant])
+                .expect("this computer needs no https")
+                .mcp_oauth
+        );
+
+        let err = with(&[tenant]).expect_err("no public URL");
+        assert!(err.to_string().starts_with("KAIROS_PUBLIC_URL"), "{err}");
+        let err = with(&[url]).expect_err("no tenant");
+        assert!(err.to_string().starts_with("KAIROS_SINGLE_TENANT"), "{err}");
+        for bad in [
+            "http://kairos.example.com",
+            "kairos.example.com",
+            "https://example.com/kairos",
+            "https://user@example.com",
+        ] {
+            let err = with(&[("KAIROS_PUBLIC_URL", bad), tenant]).expect_err(bad);
+            assert!(err.to_string().starts_with("KAIROS_PUBLIC_URL"), "{err}");
+        }
+        let mut vars = MINIMAL.to_vec();
+        vars.push(("KAIROS_MCP_OAUTH", "yes"));
+        let err = AppConfig::from_lookup(lookup(&vars)).expect_err("not a bool");
+        assert!(err.to_string().starts_with("KAIROS_MCP_OAUTH"), "{err}");
     }
 
     #[test]

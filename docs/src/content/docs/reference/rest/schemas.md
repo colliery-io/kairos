@@ -1982,6 +1982,24 @@ The server refuses a body with a field that is not in this table ([Errors](../..
 | `marked` | array of `string` | yes | The ids that changed from unread to read. |
 | `unread` | `integer` | yes | The count of the unread notifications after the change. |
 
+## McpLogin
+
+One login of an MCP client.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `client_name` | `string` | yes | The name that the client gave. Kairos does not verify it. |
+| `created_at` | `string` | yes |  |
+| `expires_at` | `string` | yes | The login ends then, and the person logs in again. |
+| `id` | `string` | yes |  |
+| `last_used_at` | `string`, nullable | no |  |
+
+## McpLoginListResponse
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `logins` | array of [`McpLogin`](#mcplogin) | yes |  |
+
 ## MetadataDefinition
 
 A metadata field definition, as returned by `/api/metadata-definitions`.

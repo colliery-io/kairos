@@ -30,7 +30,7 @@ stdio). Each is described below.
   `kairos config project`).
   It reads `/api/config` to choose the authentication path: OAuth, or the agent key of the
   user on a deployment with no issuer, or with an issuer that has no dynamic client
-  registration (Google). Each person makes their own agent key with
+  registration (Google). With `KAIROS_MCP_OAUTH` on, each deployment has OAuth. Each person makes their own agent key with
   `kairos keys create` or on the Agent keys page and puts it in `KAIROS_MCP_KEY`, with the
   deployment URL in `KAIROS_URL`, for the `kairos` server of the plugin (below); the key acts as that person
   (KAIROS-A-0024). Do not share a service-account key for Claude Code. That server lists

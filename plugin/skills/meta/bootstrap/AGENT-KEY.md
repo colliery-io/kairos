@@ -3,7 +3,7 @@
 Use this path in these cases:
 
 - `/api/config` gives `issuer: null` and `local_auth: true`. The deployment has no authorization server, so the browser flow of the MCP client cannot start.
-- The authorization server has no `registration_endpoint`, for example Google (step 1 of [SKILL.md](SKILL.md)). The MCP client cannot register, so the browser flow cannot start.
+- The authorization server has no `registration_endpoint`, for example Google (step 1 of [SKILL.md](SKILL.md)). The MCP client cannot register, so the browser flow cannot start. With `KAIROS_MCP_OAUTH` on, the authorization server is Kairos, and it has one.
 - The user chooses it for an agent that must run with no browser.
 
 On these paths the MCP client does no OAuth. The agent connects with an **agent key** of the user (KAIROS-A-0024). The key acts as the user, with the capabilities of the user. The history of each item that the agent changes names the user.

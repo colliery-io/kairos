@@ -185,6 +185,7 @@ A third party defines the inputs of these routes, so the rule does not apply:
 | `/scim/v2` | RFC 7644. It tells a SCIM server to ignore an attribute that it does not know |
 | `/webhooks` | The git forge |
 | `POST /api/auth/token` | The OAuth standard |
+| `/oauth`, `/.well-known/oauth-authorization-server` | The OAuth standard. The errors are those of OAuth too: `error` and `error_description` |
 | `/mcp`, `/.well-known/oauth-protected-resource` | The MCP transport and RFC 9728. The arguments of a tool have the rule: see below |
 | `/healthz`, `/readyz`, `/metrics` | The probe of the platform that runs the server |
 | `/version` | The CLI, which compares the version of the server with its own |

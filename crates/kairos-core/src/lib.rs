@@ -7,6 +7,7 @@
 pub mod abac;
 pub mod board;
 pub mod chunk;
+pub mod compat;
 pub mod embed_text;
 pub mod external_ref;
 pub mod forge;

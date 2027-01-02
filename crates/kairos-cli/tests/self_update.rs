@@ -148,7 +148,13 @@ fn serve_release(stub: &Stub, version: &str, mirrored: &[u8], published: &[u8]) 
         200,
         sha_line(mirrored, &asset),
     );
-    let download = format!("/releases/download/v{version}/{asset}");
+    // A CLI after 0.28.0 has a release of its own (GitHub issue 461).
+    let tag = if version == "999.0.0" {
+        "cli-v999.0.0".to_string()
+    } else {
+        format!("v{version}")
+    };
+    let download = format!("/releases/download/{tag}/{asset}");
     stub.route(&download, 200, published.to_vec());
     stub.route(
         &format!("{download}.sha256"),

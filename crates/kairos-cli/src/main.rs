@@ -83,7 +83,7 @@ use kairos_client::{Error as ApiError, KairosClient};
     about = "The Kairos command-line interface",
     long_about = "The Kairos command-line interface (KAIROS-A-0015).\nThe exit codes are: 0 for \
          success, 1 for an error of the API, of the input or of the network, 2 for an error of \
-         the login, 3 for `self-update --check` when the server is newer, 64 for an argument \
+         the login, 3 for `self-update --check` when a newer CLI is available, 64 for an argument \
          that the CLI does not know. With --json, an error is a JSON envelope on stderr.\n\n\
          The credentials: `kairos login`, or a key in the environment. With KAIROS_KEY (else \
          KAIROS_MCP_KEY) set to an agent key or a service-account key, each command sends that \
@@ -245,7 +245,7 @@ enum Command {
     /// The MCP server of Kairos over stdio, for the Claude Code plugin: it forwards to /mcp of
     /// the deployment of the project
     McpProxy(commands::mcp_proxy::McpProxyArgs),
-    /// Install the version of the server (or --latest, or --version) in place of this binary
+    /// Install the CLI that the server offers (or --latest, or --version) in place of this binary
     SelfUpdate(self_update::SelfUpdateArgs),
 }
 

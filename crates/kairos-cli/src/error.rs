@@ -16,7 +16,7 @@ pub const EXIT_FAILURE: u8 = 1;
 /// Exit code for authentication failures (KAIROS-A-0015): missing/expired
 /// credentials, declined grants, 401s, a refused refresh.
 pub const EXIT_AUTH: u8 = 2;
-/// Exit code of `self-update --check` when the server is newer than the CLI
+/// Exit code of `self-update --check` when a newer CLI is available
 /// (KAIROS-T-0588).
 pub const EXIT_OUTDATED: u8 = 3;
 /// Exit code for a usage error of the argument parser (KAIROS-T-0588):

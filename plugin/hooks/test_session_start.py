@@ -134,56 +134,58 @@ class BuildContext(unittest.TestCase):
 
 
 class CliNote(unittest.TestCase):
-    """KAIROS-T-0432: the hook says when the CLI is behind the server."""
+    """GitHub issue 461: a minimum says what must update. Equal versions are
+    not necessary."""
 
-    def test_an_older_cli_gets_a_line(self):
-        note = session_start.cli_note("0.8.0", "0.12.0")
-        self.assertIn("0.8.0", note)
-        self.assertIn("0.12.0", note)
+    SERVER = {
+        "version": "0.40.0",
+        "cli_version": "0.30.0",
+        "minimum_cli": "0.28.0",
+        "minimum_plugin": "0.28.0",
+    }
+
+    def test_below_the_minimum_an_update_is_necessary(self):
+        note = session_start.cli_note("0.27.0", self.SERVER)
+        self.assertIn("accepts 0.28.0 or newer", note)
+        self.assertIn("necessary", note)
         self.assertIn("kairos self-update", note)
-
-    def test_the_line_says_kairos_code_needs_a_restart(self):
-        # KAIROS-T-0526: the code tools run the old binary until a restart.
-        note = session_start.cli_note("0.8.0", "0.12.0")
-        self.assertIn("kairos-code", note)
         self.assertIn("until the session starts again", note)
+
+    def test_above_the_minimum_a_newer_cli_is_a_notice(self):
+        note = session_start.cli_note("0.29.0", self.SERVER)
+        self.assertIn("CLI 0.30.0 is available", note)
+        self.assertIn("No update is necessary", note)
+
+    def test_a_newer_server_alone_gives_no_line(self):
+        self.assertIsNone(session_start.cli_note("0.30.0", self.SERVER, "0.28.0"))
+        self.assertIsNone(session_start.cli_note("0.31.0", self.SERVER, "0.29.0"))
+
+    def test_an_old_plugin_must_update(self):
+        note = session_start.cli_note("0.30.0", self.SERVER, "0.27.0")
+        self.assertIn("plugin is 0.27.0", note)
+        self.assertIn("claude plugin update", note)
+        self.assertEqual(note.count("\n"), 0)
+
+    def test_an_old_server_is_named(self):
+        note = session_start.cli_note("0.28.0", {"version": "0.26.0"})
+        self.assertIn("needs a server of 0.27.0", note)
+
+    def test_a_server_with_no_minimums_offers_its_own_version(self):
+        server = {"version": "0.28.0"}
+        self.assertIn("0.28.0 is available", session_start.cli_note("0.27.0", server))
+        self.assertIsNone(session_start.cli_note("0.28.0", server))
 
     def test_the_line_gives_a_safe_restart_with_the_session_id(self):
         # KAIROS-T-0768: the tools stay on; the restart keeps the conversation.
-        note = session_start.cli_note("0.20.0", "0.21.0", "0.21.0", "abc-123")
-        self.assertIn("The tools stay on", note)
+        note = session_start.cli_note("0.29.0", self.SERVER, None, "abc-123")
         self.assertIn("`claude --resume abc-123` in the same folder", note)
-        self.assertIn("The conversation and the work in progress stay", note)
-        note = session_start.cli_note("0.20.0", "0.21.0", None, None)
-        self.assertIn("`claude --resume` (pick this session)", note)
-        note = session_start.cli_note("0.20.0", "0.21.0", None, "bad id; rm")
+        note = session_start.cli_note("0.29.0", self.SERVER, None, "bad id; rm")
         self.assertIn("`claude --resume` (pick this session)", note)
 
-    def test_versions_compare_by_number(self):
-        self.assertIsNotNone(session_start.cli_note("0.9.0", "0.12.0"))
-        self.assertIsNone(session_start.cli_note("0.12.0", "0.12.0"))
-        self.assertIsNone(session_start.cli_note("0.13.0", "0.12.0"))
-
-    def test_no_line_without_both_versions(self):
-        self.assertIsNone(session_start.cli_note(None, "0.12.0"))
-        self.assertIsNone(session_start.cli_note("0.12.0", None))
-
-    def test_an_older_cli_than_the_plugin_gets_a_line(self):
-        """KAIROS-T-0513: the plugin's code tools need the CLI at its version."""
-        note = session_start.cli_note("0.13.0", None, "0.15.0")
-        self.assertIn("kairos CLI is 0.13.0", note)
-        self.assertIn("plugin is 0.15.0", note)
-        self.assertIn("kairos self-update", note)
-        self.assertIsNone(session_start.cli_note("0.15.0", None, "0.15.0"))
-        self.assertIsNone(session_start.cli_note("0.16.0", None, "0.15.0"))
-        self.assertIsNone(session_start.cli_note("dev", None, "0.15.0"))
-
-    def test_server_and_plugin_both_newer_is_one_line(self):
-        note = session_start.cli_note("0.13.0", "0.15.0", "0.15.0")
-        self.assertEqual(note.count("\n"), 0)
-        self.assertIn("server is 0.15.0", note)
-        self.assertIn("plugin is 0.15.0", note)
-        self.assertEqual(note.count("kairos self-update"), 1)
+    def test_no_line_without_the_versions(self):
+        self.assertIsNone(session_start.cli_note(None, self.SERVER))
+        self.assertIsNone(session_start.cli_note("dev", self.SERVER))
+        self.assertIsNone(session_start.cli_note("0.28.0", None))
 
     def test_the_plugin_version_is_read_from_the_manifest(self):
         with tempfile.TemporaryDirectory() as root:
@@ -199,7 +201,7 @@ class CliNote(unittest.TestCase):
             self.assertRegex(session_start.plugin_version(), r"^\d+\.\d+\.\d+")
 
     def test_the_line_is_in_the_context(self):
-        note = session_start.cli_note("0.8.0", "0.12.0")
+        note = session_start.cli_note("0.27.0", self.SERVER)
         text = session_start.build_context(
             {"deployment_url": "http://localhost:41080"}, "deployment reachable", note
         )

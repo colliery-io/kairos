@@ -54,7 +54,9 @@ SEMVER = r"(\d+\.\d+\.\d+)"
 # (path, pattern, what it is). Each pattern must contain exactly one capture
 # group per version occurrence, and must match every occurrence in the file
 # that ought to move.
-VERSION_SITES = [
+# Three parts have versions of their own (GitHub issue 461). The server (with
+# the web GUI, the chart and the docs), the CLI, and the plugin.
+SERVER_SITES = [
     (
         "Cargo.toml",
         rf'^version = "{SEMVER}"$',
@@ -70,23 +72,6 @@ VERSION_SITES = [
         "deploy/helm/kairos/Chart.yaml",
         rf'^appVersion: "{SEMVER}"$',
         "the Kairos release the chart deploys; image.tag defaults to it",
-    ),
-    # The plugin that Claude Code installs from the GitHub marketplace
-    # (KAIROS-T-0464): 0.12.0 bumped these two by hand.
-    (
-        ".claude-plugin/plugin.json",
-        rf'^  "version": "{SEMVER}",$',
-        "the plugin manifest version",
-    ),
-    (
-        ".claude-plugin/marketplace.json",
-        rf'^      "version": "{SEMVER}"$',
-        "the marketplace entry version of the plugin",
-    ),
-    (
-        "README.md",
-        rf"releases/download/v{SEMVER}/kairos-{SEMVER}-",
-        "the CLI download URLs",
     ),
     (
         "README.md",
@@ -123,11 +108,6 @@ VERSION_SITES = [
     # 0.2.0 shipped — because nothing owned them. That is exactly the failure this
     # table exists to prevent, and they were missed because the table was built
     # from the sites a release had already touched rather than from a search.
-    (
-        "docs/src/content/docs/reference/cli.md",
-        rf"This page describes `kairos` {SEMVER}\.",
-        "the CLI reference's stated version",
-    ),
     (
         "docs/src/content/docs/reference/mcp-tools.md",
         rf"This page describes Kairos {SEMVER}\.",
@@ -209,6 +189,46 @@ VERSION_SITES = [
     ),
 ]
 
+CLI_SITES = [
+    (
+        "crates/kairos-cli/Cargo.toml",
+        rf'^version = "{SEMVER}"$',
+        "the CLI version, which `kairos --version` is compiled from",
+    ),
+    (
+        "crates/kairos-core/src/compat.rs",
+        rf'^pub const CLI_VERSION: &str = "{SEMVER}";$',
+        "the CLI that the server carries",
+    ),
+    (
+        "README.md",
+        rf"releases/download/(?:cli-)?v{SEMVER}/kairos-{SEMVER}-",
+        "the CLI download URLs",
+    ),
+    (
+        "docs/src/content/docs/reference/cli.md",
+        rf"This page describes `kairos` {SEMVER}\.",
+        "the CLI reference's stated version",
+    ),
+]
+
+PLUGIN_SITES = [
+    # The plugin that Claude Code installs from the GitHub marketplace
+    # (KAIROS-T-0464): 0.12.0 bumped these two by hand.
+    (
+        ".claude-plugin/plugin.json",
+        rf'^  "version": "{SEMVER}",$',
+        "the plugin manifest version",
+    ),
+    (
+        ".claude-plugin/marketplace.json",
+        rf'^      "version": "{SEMVER}"$',
+        "the marketplace entry version of the plugin",
+    ),
+]
+
+PARTS = {"server": SERVER_SITES, "cli": CLI_SITES, "plugin": PLUGIN_SITES}
+
 # Apache-2.0 section 4 asks a redistributor to pass these along, and
 # release.yml now hard-fails the tarball step without them rather than
 # silently shipping a build with no terms attached.
@@ -237,6 +257,15 @@ def _workspace_version() -> str:
     return hits[0][1]
 
 
+def _part_version(part: str) -> str:
+    """The version that the first site of the part declares."""
+    rel, pattern, _ = PARTS[part][0]
+    hits = _found(rel, pattern)
+    if len(hits) != 1:
+        raise SystemExit(f"{rel}: expected exactly one version, found {len(hits)}")
+    return hits[0][1]
+
+
 def _git(*args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=str(PROJECT_ROOT),
@@ -253,7 +282,7 @@ def _git(*args: str) -> str:
         Apply release.yml's guards locally. Read-only — touches nothing.
 
         Checks, in order:
-        - every site in VERSION_SITES declares the same version as the
+        - every site in the version sites of each part declares the same version as the
           workspace Cargo.toml
         - LICENSE and NOTICE exist (release.yml fails the tarball without them)
         - no tag already exists for this version
@@ -272,21 +301,23 @@ def _git(*args: str) -> str:
     ),
 )
 def release_check():
-    expected = _workspace_version()
-    print(f"workspace version: {expected}\n")
-
     problems = []
-    for rel, pattern, what in VERSION_SITES:
-        hits = _found(rel, pattern)
-        if not hits:
-            problems.append(f"{rel}: no match for {what} — pattern {pattern!r}")
-            continue
-        bad = [(n, v) for n, v in hits if v != expected]
-        mark = "✗" if bad else "✓"
-        seen = ",".join(sorted({v for _, v in hits}))
-        print(f"  {mark} {rel}: {seen}  ({len(hits)}×) — {what}")
-        for n, v in bad:
-            problems.append(f"{rel}:{n}: {v}, expected {expected} — {what}")
+    for part, sites in PARTS.items():
+        expected = _part_version(part)
+        print(f"{part} version: {expected}")
+        for rel, pattern, what in sites:
+            hits = _found(rel, pattern)
+            if not hits:
+                problems.append(f"{rel}: no match for {what} — pattern {pattern!r}")
+                continue
+            bad = [(n, v) for n, v in hits if v != expected]
+            mark = "✗" if bad else "✓"
+            seen = ",".join(sorted({v for _, v in hits}))
+            print(f"  {mark} {rel}: {seen}  ({len(hits)}×) — {what}")
+            for n, v in bad:
+                problems.append(f"{rel}:{n}: {v}, expected {expected} — {what}")
+    expected = _workspace_version()
+    cli = _part_version("cli")
 
     print()
     for name in REQUIRED_FILES:
@@ -300,6 +331,10 @@ def release_check():
         print(f"  • {tag} already exists locally")
     else:
         print(f"  • {tag} does not exist yet")
+    # The server image takes the tarballs of the CLI from the CLI release.
+    cli_tag = f"cli-v{cli}"
+    if cli_tag not in _git("tag", "--list").splitlines():
+        print(f"  • push {cli_tag} and wait for its release BEFORE the tag {tag}")
 
     # KAIROS-T-0390: the image builds run cargo with --locked. A version
     # bump that left Cargo.lock at the old version built the tarballs (no
@@ -358,7 +393,7 @@ def release_check():
     about="set the release version everywhere it is declared",
     tool=angreal.ToolDescription(
         """
-        Rewrite every site in VERSION_SITES to `--to`, then verify with the
+        Rewrite every site in the version sites of each part to `--to`, then verify with the
         same logic as `angreal release check`.
 
         Edits tracked files and nothing else — no commit, no tag, no push. Run
@@ -387,20 +422,30 @@ def release_check():
     ),
 )
 @angreal.argument(
+    name="part",
+    long="part",
+    takes_value=True,
+    help="server (default), cli or plugin: each has its own version",
+)
+@angreal.argument(
     name="to",
     long="to",
     takes_value=True,
     required=True,
     help="the version to set, e.g. 0.3.0 (no leading v)",
 )
-def release_version(to: str):
+def release_version(to: str, part: str = "server"):
     if not re.fullmatch(SEMVER, to):
         print(f"{to!r} is not a bare semver like 0.3.0", file=sys.stderr)
         return 1
 
+    if part not in PARTS:
+        print(f"{part!r} is not a part: {', '.join(PARTS)}", file=sys.stderr)
+        return 1
+
     changed = {}
     missed = []
-    for rel, pattern, what in VERSION_SITES:
+    for rel, pattern, what in PARTS[part]:
         path = PROJECT_ROOT / rel
         before = path.read_text()
 
@@ -414,6 +459,11 @@ def release_version(to: str):
             return out
 
         after, n = re.subn(pattern, sub, before, flags=re.MULTILINE)
+        # A CLI release after 0.28.0 has the tag `cli-v`.
+        after = after.replace(
+            f"releases/download/v{to}/kairos-{to}-",
+            f"releases/download/cli-v{to}/kairos-{to}-",
+        ) if part == "cli" else after
         if n == 0:
             missed.append(f"{rel}: no match for {what} — pattern {pattern!r}")
             continue
@@ -424,7 +474,7 @@ def release_version(to: str):
     # KAIROS-T-0390: the workspace crates take their version from
     # Cargo.toml; Cargo.lock names it too. Update it, or the --locked image
     # builds refuse the tag.
-    if "Cargo.toml" in changed:
+    if "Cargo.toml" in changed or "crates/kairos-cli/Cargo.toml" in changed:
         upd = subprocess.run(
             ["cargo", "update", "--workspace"], cwd=PROJECT_ROOT, capture_output=True, text=True
         )

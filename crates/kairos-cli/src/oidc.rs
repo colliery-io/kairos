@@ -184,32 +184,53 @@ pub async fn discover_issuer(
              `--issuer <oidc-issuer-url>`."
         )));
     }
-    #[derive(Deserialize)]
-    struct ProtectedResource {
-        #[serde(default)]
-        authorization_servers: Vec<String>,
-    }
     let metadata: ProtectedResource = response.json().await.map_err(|err| {
         CliError::Failure(format!(
             "The CLI cannot read the protected-resource metadata from {metadata_url}: {err}."
         ))
     })?;
-    // An EMPTY list is a meaningful answer and not a broken deployment
+    // No issuer is a meaningful answer and not a broken deployment
     // (KAIROS-T-0208): the server says that it has no identity provider. Such a
     // deployment lets people in with local accounts, and cannot start without
     // them, so the message names the login that works (COLLIERY-T-0213).
-    metadata
-        .authorization_servers
-        .into_iter()
-        .next()
-        .ok_or_else(|| {
-            CliError::Failure(format!(
-                "This deployment has no OIDC issuer. It uses local accounts.\n\
-                 Run `kairos login --url {deployment_url} --email <EMAIL>` to log in with a \
-                 password.\n\
-                 If the deployment has an issuer, give it with `--issuer <URL>`."
-            ))
-        })
+    metadata.issuer().ok_or_else(|| {
+        CliError::Failure(format!(
+            "This deployment has no OIDC issuer. It uses local accounts.\n\
+             Run `kairos login --url {deployment_url} --email <EMAIL>` to log in with a \
+             password.\n\
+             If the deployment has an issuer, give it with `--issuer <URL>`."
+        ))
+    })
+}
+
+/// The protected-resource metadata, as far as a login needs it.
+#[derive(Deserialize)]
+struct ProtectedResource {
+    #[serde(default)]
+    authorization_servers: Vec<String>,
+    /// #459: where Kairos is itself the authorization server of `/mcp`
+    /// (`KAIROS_MCP_OAUTH`), the OIDC issuer is here. The outer `None`: the
+    /// field is absent. The inner: it is `null`, and there is no issuer.
+    #[serde(default, deserialize_with = "present")]
+    kairos_oidc_issuer: Option<Option<String>>,
+}
+
+/// A field that is there, also when it is `null`.
+fn present<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+impl ProtectedResource {
+    /// The OIDC issuer for `kairos login`.
+    fn issuer(self) -> Option<String> {
+        match self.kairos_oidc_issuer {
+            Some(issuer) => issuer,
+            None => self.authorization_servers.into_iter().next(),
+        }
+    }
 }
 
 /// OIDC discovery: the issuer's token + device-authorization endpoints.
@@ -393,6 +414,38 @@ pub async fn refresh_grant(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #459: with `KAIROS_MCP_OAUTH` the first authorization server is Kairos,
+    /// which cannot log the CLI in.
+    #[test]
+    fn the_issuer_field_of_kairos_wins_over_the_authorization_servers() {
+        let issuer = |json: &str| {
+            serde_json::from_str::<ProtectedResource>(json)
+                .expect("metadata")
+                .issuer()
+        };
+        let idp = Some("https://idp.test".to_string());
+        assert_eq!(
+            issuer(
+                r#"{"authorization_servers": ["https://kairos.test"],
+                    "kairos_oidc_issuer": "https://idp.test"}"#
+            ),
+            idp
+        );
+        assert_eq!(
+            issuer(
+                r#"{"authorization_servers": ["https://kairos.test"],
+                    "kairos_oidc_issuer": null}"#
+            ),
+            None
+        );
+        // A server with the setting off, and each older server.
+        assert_eq!(
+            issuer(r#"{"authorization_servers": ["https://idp.test"]}"#),
+            idp
+        );
+        assert_eq!(issuer(r#"{"authorization_servers": []}"#), None);
+    }
 
     /// Every RFC 8628 poll outcome classifies correctly.
     #[test]

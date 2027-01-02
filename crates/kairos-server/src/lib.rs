@@ -37,6 +37,7 @@ pub mod login;
 pub mod metrics;
 pub mod middleware;
 pub mod move_back;
+pub mod oauth;
 pub mod owners;
 pub mod pages;
 pub mod periodic;

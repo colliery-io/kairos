@@ -62,7 +62,7 @@ a deployment, use [`kairos login --email`](../cli/#kairos-login).
 | `KAIROS_BIND_ADDR` | socket address | `127.0.0.1:8080` | Where the HTTP server listens. Rejected at startup if it does not parse as a socket address. Both packaged deployments override it so the container is reachable from outside: the Helm chart to `0.0.0.0:<containerPort>`, the Compose file to `0.0.0.0:8080`. |
 | `KAIROS_LOG_LEVEL` | tracing filter directive | `info` | Passed to the tracing filter; accepts per-target directives, e.g. `info,kairos_server=debug`. |
 | `KAIROS_LOG_FORMAT` | `json` \| `pretty` | `json` | Log encoding. Any other value fails startup. |
-| `KAIROS_PUBLIC_URL` | URL | unset | The deployment's externally reachable base URL. Required to render the webhook delivery URL an operator pastes into a forge. A trailing slash is stripped. Not inferred from the request `Host` header. |
+| `KAIROS_PUBLIC_URL` | URL | unset | The deployment's externally reachable base URL. Required to render the webhook delivery URL an operator pastes into a forge, and for `KAIROS_MCP_OAUTH`. A trailing slash is stripped. Not inferred from the request `Host` header. |
 
 ### Database pools
 
@@ -379,15 +379,51 @@ the only guard is a comment in `deploy/.env.example`.
 | `KAIROS_WEB_CLIENT_SECRET` | string | unset | The OAuth client secret for a confidential GUI client. Unset keeps public-client behaviour, which suits Dex and Keycloak. When set, the server-side token relay presents it on the code and refresh exchanges. Required for Google Workspace. Server-side only: it is never sent to the browser and never appears in `/api/config`. |
 | `KAIROS_DEPLOYMENT_ADMINS` | comma-separated OIDC `sub`s | empty | Principals — human users or service accounts — allowed to call the cross-tenant `/api/admin/tenants` routes. Entries are trimmed and empty entries dropped. Empty or unset means those routes always return 403. |
 
+### OAuth for MCP clients
+
+| Variable | Type | Default | Description |
+|---|---|---|---|
+| `KAIROS_MCP_OAUTH` | bool | `false` | Make Kairos the OAuth authorization server of `/mcp`. An MCP client then registers itself at Kairos, and the person signs in at the OIDC issuer or with a local account. Use it when the issuer has no dynamic client registration, for example Google. Off means that the `/oauth` routes do not exist, and that the metadata of `/mcp` names the OIDC issuer. |
+
+The server does not start with this setting on unless these are correct:
+
+- `KAIROS_PUBLIC_URL` is set. It is an `https` URL, or `http` on `localhost` or a loopback IP.
+- `KAIROS_SINGLE_TENANT` or `KAIROS_BASE_DOMAIN` is set.
+
+With `KAIROS_SINGLE_TENANT`, the address of the authorization server is
+`KAIROS_PUBLIC_URL`. With `KAIROS_BASE_DOMAIN`, each organization has its own:
+`https://<slug>.<base domain>`, with the scheme and the port of
+`KAIROS_PUBLIC_URL`. The `Host` header of a request never gives the address.
+
+Add `<address>/oauth/callback` to the redirect URIs of the GUI client at the
+issuer. See
+[Configure an OIDC issuer](../../how-to/configure-an-oidc-issuer/#let-mcp-clients-log-in).
+
+These values have no setting:
+
+| Value | Limit |
+|---|---|
+| Access token | 1 hour. It works on `/mcp` only, for one person and one organization |
+| Refresh token | 30 days. Each use replaces it |
+| Login | 90 days. Then the person signs in again |
+| Authorization code | 60 seconds, for one use |
+| Registrations of clients | 20 in an hour from one address, and 300 in an hour for the deployment |
+| Client that nobody uses | 24 hours after the registration, or 90 days after its last login or refresh |
+
+A second use of a code ends its login. A second use of a refresh token also
+ends the login, but not in the first 10 seconds: then Kairos only refuses it.
+A login also ends when the person leaves the organization, gets a new password,
+or has their sessions revoked.
+
 ### Forge webhooks
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
 | `KAIROS_WEBHOOK_SIGNING_KEY` | string | unset | The deployment secret every per-connection webhook secret is derived from. When unset, forge connections can be neither created nor verified: the feature is off rather than degraded. |
 
-Neither `KAIROS_WEBHOOK_SIGNING_KEY` nor `KAIROS_PUBLIC_URL` has a dedicated
-Helm value or `.env.example` entry; both are set through the chart's
-`extraEnv` or the container environment directly.
+`KAIROS_WEBHOOK_SIGNING_KEY` has no Helm value: set it through the `extraEnv`
+of the chart. `KAIROS_PUBLIC_URL` has the value `config.publicUrl`. Both are in
+`.env.example`.
 
 The import interval of a repository (KAIROS-T-0670) needs neither variable.
 It reads the open issues with the read token of the repository, so it works
@@ -1852,6 +1888,8 @@ The read-only root filesystem is compatible with a filesystem
 | `config.webClientSecret` | string | `""` | Sets `KAIROS_WEB_CLIENT_SECRET` through a chart-rendered Secret. Never enters the ConfigMap. |
 | `config.webClientSecretExistingSecret` | string | `""` | Name of a pre-existing Secret holding the value. When set, the chart renders none of its own. |
 | `config.webClientSecretExistingSecretKey` | string | `KAIROS_WEB_CLIENT_SECRET` | Key within that Secret. |
+| `config.mcpOauth.enabled` | bool | `false` | Sets `KAIROS_MCP_OAUTH`. Rendering fails when no public URL is known. |
+| `config.publicUrl` | string | `""` | Sets `KAIROS_PUBLIC_URL`. When it is empty and `config.mcpOauth.enabled` is on, the chart uses the URL of the Ingress. |
 | `config.tenancy.baseDomain` | string | `""` | Sets `KAIROS_BASE_DOMAIN`. Emitted only when non-empty. |
 | `config.tenancy.singleTenant` | string | `""` | Sets `KAIROS_SINGLE_TENANT`. Emitted only when non-empty. |
 | `config.tenancy.singleTenantName` | string | `""` | Sets `KAIROS_SINGLE_TENANT_NAME`. Emitted only when non-empty. |

@@ -170,6 +170,29 @@ key. No body.
 | `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller has no key with this id |
 | `409` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The key is revoked, expired, or rotated already |
 
+### `GET /api/me/mcp-logins`
+
+List the live logins of the caller's MCP clients, newest first. The route
+exists only with `KAIROS_MCP_OAUTH`.
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`McpLoginListResponse`](../schemas/#mcploginlistresponse) | The live logins |
+
+### `DELETE /api/me/mcp-logins/{login_id}`
+
+End one login of the caller. The access token and the refresh token of the
+client stop.
+
+| Parameter | In | Required | Type | Description |
+|---|---|---|---|---|
+| `login_id` | path | yes | `string` | Login id (UUID) |
+
+| Response | Body | Meaning |
+|---|---|---|
+| `200` | [`DeletedResponse`](../schemas/#deletedresponse) | The login ended |
+| `404` | [`ErrorEnvelope`](../schemas/#errorenvelope) | The caller has no live login with this id |
+
 ### `GET /api/me/notification-settings`
 
 The caller's notification settings: each kind, and whether it is on.

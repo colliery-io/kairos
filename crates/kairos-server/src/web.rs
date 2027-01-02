@@ -75,9 +75,9 @@ const RESERVED_PREFIXES: &[&str] = &[
 /// Issuer endpoints the SPA flow needs, resolved lazily from OIDC
 /// discovery and cached for the process lifetime.
 #[derive(Clone, Debug, Deserialize)]
-struct IdpEndpoints {
-    authorization_endpoint: String,
-    token_endpoint: String,
+pub(crate) struct IdpEndpoints {
+    pub(crate) authorization_endpoint: String,
+    pub(crate) token_endpoint: String,
     /// Absent from some discovery documents; then nothing is known and
     /// [`login_scope`] asks for `offline_access` as before.
     #[serde(default)]
@@ -103,20 +103,20 @@ fn login_scope(scopes_supported: Option<&[String]>) -> String {
 /// config, one HTTP client, and the discovery cache. Self-contained (an
 /// `Extension`, not part of [`AppState`]) so in-process test routers
 /// built via `state_with` need no live issuer until a route is hit.
-struct WebAuth {
+pub(crate) struct WebAuth {
     /// `None` when this deployment has no issuer (KAIROS-T-0208).
-    issuer: Option<String>,
-    client_id: String,
+    pub(crate) issuer: Option<String>,
+    pub(crate) client_id: String,
     /// Which token the SPA should present as the `/api` bearer (T-0054).
     api_bearer: crate::config::ApiBearer,
     /// OAuth client secret for a confidential GUI client (KAIROS-T-0056).
     /// `None` for public clients (Dex/Keycloak). When set, the relay presents
     /// it on the token exchange — required by Google's "Web application"
     /// clients. Server-side only; never reaches the browser.
-    client_secret: Option<String>,
+    pub(crate) client_secret: Option<String>,
     /// KAIROS-T-0613: a 5 s timeout ([`crate::middleware::auth::IDP_TIMEOUT`])
     /// on the discovery and on the token relay.
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
     endpoints: OnceCell<IdpEndpoints>,
 }
 
@@ -134,6 +134,19 @@ fn boot_endpoints(state: &AppState) -> Option<IdpEndpoints> {
 }
 
 impl WebAuth {
+    /// The web client of this deployment. The sign-in of an MCP client uses it
+    /// too (#459).
+    pub(crate) fn of(state: &AppState) -> Self {
+        Self {
+            issuer: state.config.oidc_issuer_url.clone(),
+            client_id: state.config.web_client_id.clone(),
+            api_bearer: state.config.api_bearer,
+            client_secret: state.config.web_client_secret.clone(),
+            http: crate::middleware::auth::idp_client(),
+            endpoints: OnceCell::new_with(boot_endpoints(state)),
+        }
+    }
+
     /// Discovery document fetch (`{issuer}/.well-known/openid-configuration`),
     /// once per process. Failure maps to 502: the deployment's issuer is
     /// down/misconfigured, not the client's fault and not ours.
@@ -142,7 +155,7 @@ impl WebAuth {
     /// Errors when there is no issuer. Callers that can legitimately be called on a
     /// no-issuer deployment must check first rather than treating this as a
     /// failure — see [`spa_config`].
-    async fn endpoints(&self) -> Result<&IdpEndpoints, ApiError> {
+    pub(crate) async fn endpoints(&self) -> Result<&IdpEndpoints, ApiError> {
         let issuer = self.issuer.clone().ok_or_else(|| {
             idp_unreachable(
                 "This deployment has no OIDC issuer, so it has no authorization endpoint. \
@@ -178,14 +191,7 @@ fn idp_unreachable(message: String) -> ApiError {
 /// The web routes: `/api/config` + `/api/auth/token`. Mounted OUTSIDE the
 /// auth → tenant stack (both are pre-login by nature; see module docs).
 pub fn router(state: &AppState) -> Router<AppState> {
-    let web_auth = Arc::new(WebAuth {
-        issuer: state.config.oidc_issuer_url.clone(),
-        client_id: state.config.web_client_id.clone(),
-        api_bearer: state.config.api_bearer,
-        client_secret: state.config.web_client_secret.clone(),
-        http: crate::middleware::auth::idp_client(),
-        endpoints: OnceCell::new_with(boot_endpoints(state)),
-    });
+    let web_auth = Arc::new(WebAuth::of(state));
     Router::new()
         // COLLIERY-T-0256: `/api/config` has the rule of the inputs. The
         // token relay has not: OAuth gives the inputs of a token endpoint.
@@ -419,7 +425,9 @@ pub async fn spa_fallback(
     headers: HeaderMap,
 ) -> Response {
     let path = uri.path();
-    if is_reserved(path) {
+    // #459: `/oauth` belongs to the OAuth server only when it is on.
+    let oauth = state.config.mcp_oauth && (path == "/oauth" || path.starts_with("/oauth/"));
+    if oauth || is_reserved(path) {
         return ApiError::not_found(format!("The server has no route {path}.")).into_response();
     }
     if method != Method::GET && method != Method::HEAD {

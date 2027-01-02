@@ -271,6 +271,9 @@ pub(crate) fn revoke_membership(
             format!("agent_key_revoke_on_remove:{}", key.name),
         )?;
     }
+    // #459: nor a working MCP login. After the delete of the membership, as
+    // `kairos_db::oauth` says.
+    kairos_db::oauth::revoke_for_member(conn, ctx.org_id, user.id).map_err(ScimError::internal)?;
     // KAIROS-T-0411 (KAIROS-A-0025 decision 7): the strategies and the
     // initiatives of the person have no owner now. KAIROS-T-0531: the
     // claims of the person end.

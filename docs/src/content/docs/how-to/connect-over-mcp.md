@@ -16,6 +16,38 @@ If your client speaks MCP streamable HTTP already, point it at
 [Tenant resolution](#tenant-resolution). The rest of this page is for wiring a
 client by hand.
 
+## Log in with OAuth
+
+A client with OAuth needs no key. It opens the browser, and you sign in. This
+works in two cases:
+
+- The OIDC issuer has dynamic client registration.
+- The deployment has `KAIROS_MCP_OAUTH` on. Then Kairos registers the client. See
+  [Let MCP clients log in](../configure-an-oidc-issuer/#let-mcp-clients-log-in).
+
+With Codex:
+
+```sh
+codex mcp add kairos --url https://<host>/mcp
+codex mcp login --oauth-client-registration dcr kairos
+```
+
+With Claude Code, add the server and then run `/mcp` to log in:
+
+```sh
+claude mcp add --scope user --transport http kairos https://<host>/mcp
+```
+
+With `KAIROS_MCP_OAUTH` on, Kairos shows a page before it connects the client.
+The page has the name of the app, the address that it returns to, your email,
+and the organization. The app gives its own name, and Kairos does not verify it.
+Select **Allow** only if you started the login.
+
+The client gets what you can do through MCP, and nothing on `/api`. To see your
+logins, send `GET /api/me/mcp-logins`. To end one, send
+`DELETE /api/me/mcp-logins/<id>`. See
+[REST API](../../reference/rest/machine-access/).
+
 ## The handshake
 
 Three requests. All are `POST /mcp`; the transport is JSON-RPC over HTTP with
@@ -115,7 +147,7 @@ Two levels, and they are easy to conflate:
 
 | Status | Meaning |
 |---|---|
-| `401` | No token, or an invalid one. The response carries an RFC 9728 `WWW-Authenticate` challenge whose `resource_metadata=` points at `/.well-known/oauth-protected-resource/mcp`, which an OAuth-capable client can follow to discover the issuer. |
+| `401` | No token, or an invalid one. The response carries an RFC 9728 `WWW-Authenticate` challenge whose `resource_metadata=` points at `/.well-known/oauth-protected-resource/mcp`, which an OAuth-capable client can follow to discover the authorization server: the issuer, or Kairos with `KAIROS_MCP_OAUTH` on. |
 | `403` | Authenticated, but not a member of the resolved tenant — `MEMBERSHIP_REQUIRED`. Authenticating is not the same as belonging; add the principal to the organization. |
 
 `/mcp` sits behind the same auth and tenant middleware as `/api`, so these are

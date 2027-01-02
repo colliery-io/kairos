@@ -317,6 +317,7 @@ pub fn base_config(scratch_url: &str) -> AppConfig {
         request_timeout_secs: 30,
         trusted_proxy: false,
         local_auth: false,
+        mcp_oauth: false,
         session_ttl_secs: 14 * 24 * 60 * 60,
         api_key_ttl_days: 90,
         stale_claim_days: 14,

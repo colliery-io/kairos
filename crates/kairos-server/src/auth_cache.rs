@@ -3,13 +3,14 @@
 //!
 //! # Design
 //!
-//! Five maps, one TTL (`KAIROS_AUTH_CACHE_SECS`, 60 s by default, 0 = off):
+//! Six maps, one TTL (`KAIROS_AUTH_CACHE_SECS`, 60 s by default, 0 = off):
 //!
 //! | map | key | value | what it saves |
 //! |---|---|---|---|
 //! | `keys` | SHA-256 of the API key | principal, tenant, key id, expiry | the throttle read, the org, the key and the user reads |
 //! | `subjects` | OIDC `sub` | the user row | the JIT read |
 //! | `sessions` | SHA-256 of the session token | principal, user id, expiry | the session and the user reads |
+//! | `mcp_tokens` | SHA-256 of the access token of an MCP client (#459) | principal, login, org slug, resource, expiry | the token, the login and the user reads |
 //! | `orgs` | tenant slug | org id | the org read |
 //! | `roles` | (org id, user id) | the org role | the membership read |
 //!
@@ -24,6 +25,7 @@
 //! - a member removal, a service-account delete and a revoke of every
 //!   session drop each entry of the user;
 //! - a logout drops the session;
+//! - the end of an MCP login drops its tokens (#459);
 //! - a tenant delete drops the slug.
 //!
 //! The cached role is the role of the tenant layer (`TenantContext::role`).
@@ -165,11 +167,25 @@ pub struct CachedSession {
     pub expires_at: DateTime<Utc>,
 }
 
+/// An access token of an MCP client (#459).
+#[derive(Debug, Clone)]
+pub struct CachedMcpToken {
+    pub auth: AuthContext,
+    /// The login of the token (`oauth_grants.id`).
+    pub grant_id: Uuid,
+    /// The slug of the organization of the login.
+    pub slug: String,
+    /// The resource that the token is for.
+    pub resource: String,
+    pub expires_at: DateTime<Utc>,
+}
+
 /// The cache of the auth and tenant layers. One per [`crate::app::AppState`].
 pub struct AuthCache {
     keys: TtlMap<String, CachedKey>,
     subjects: TtlMap<String, User>,
     sessions: TtlMap<String, CachedSession>,
+    mcp_tokens: TtlMap<String, CachedMcpToken>,
     orgs: TtlMap<String, Uuid>,
     roles: TtlMap<(Uuid, Uuid), OrgRole>,
     ttl: Duration,
@@ -190,6 +206,7 @@ impl AuthCache {
             keys: TtlMap::new(ttl),
             subjects: TtlMap::new(ttl),
             sessions: TtlMap::new(ttl),
+            mcp_tokens: TtlMap::new(ttl),
             orgs: TtlMap::new(ttl),
             roles: TtlMap::new(ttl),
             ttl,
@@ -238,6 +255,27 @@ impl AuthCache {
         self.sessions.insert(hash, session);
     }
 
+    /// The live access token of an MCP client with this hash (#459). An entry
+    /// past its expiry is a miss.
+    pub fn mcp_token(&self, hash: &str) -> Option<CachedMcpToken> {
+        let token = self.mcp_tokens.get(&hash.to_string())?;
+        if token.expires_at <= Utc::now() {
+            self.mcp_tokens.remove(&hash.to_string());
+            return None;
+        }
+        Some(token)
+    }
+
+    pub fn put_mcp_token(&self, hash: String, token: CachedMcpToken) {
+        self.mcp_tokens.insert(hash, token);
+    }
+
+    /// An MCP login ended: drop its tokens (#459).
+    pub fn drop_mcp_login(&self, grant_id: Uuid) {
+        self.mcp_tokens
+            .retain(|_, token| token.grant_id != grant_id);
+    }
+
     /// The org id of this slug.
     pub fn org(&self, slug: &str) -> Option<Uuid> {
         self.orgs.get(&slug.to_string())
@@ -281,6 +319,8 @@ impl AuthCache {
     pub fn drop_sessions(&self, user_id: Uuid) {
         self.sessions
             .retain(|_, session| session.auth.user_id != user_id);
+        self.mcp_tokens
+            .retain(|_, token| token.auth.user_id != user_id);
     }
 
     /// The user left, was deleted, or lost every session: drop each entry
@@ -289,6 +329,8 @@ impl AuthCache {
         self.keys.retain(|_, key| key.auth.user_id != user_id);
         self.sessions
             .retain(|_, session| session.auth.user_id != user_id);
+        self.mcp_tokens
+            .retain(|_, token| token.auth.user_id != user_id);
         self.subjects.retain(|_, user| user.id != user_id);
         self.roles.retain(|(_, user), _| *user != user_id);
     }
@@ -304,6 +346,7 @@ impl AuthCache {
         self.keys.clear();
         self.subjects.clear();
         self.sessions.clear();
+        self.mcp_tokens.clear();
         self.orgs.clear();
         self.roles.clear();
     }

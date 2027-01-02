@@ -220,6 +220,9 @@ pub enum VerifyError {
     /// The token is valid but has no usable `email` claim.
     #[error("The token has no email claim. Ask for the scopes openid and email at the login.")]
     MissingEmail,
+    /// The ID token is not for the sign-in that Kairos started (#459).
+    #[error("The token is not for this sign-in. Start the sign-in again.")]
+    OtherSignIn,
     /// Refreshing the JWKS failed — a server-side problem, mapped to 500
     /// rather than 401.
     #[error("The server cannot get the keys of the issuer: {0}.")]
@@ -618,10 +621,47 @@ impl Authenticator {
 
         Ok(decode::<TokenClaims>(token, &key, &validation)?.claims)
     }
+
+    /// Check the ID token of a sign-in that Kairos itself started (#459), for
+    /// the web client `client_id` and the `nonce` of that sign-in. Stricter
+    /// than [`Self::verify`]: the audience must be the web client, not one of
+    /// the accepted audiences, so the token of another app is refused.
+    pub(crate) async fn verify_id_token(
+        &self,
+        token: &str,
+        client_id: &str,
+        nonce: &str,
+    ) -> Result<TokenClaims, VerifyError> {
+        #[derive(serde::Deserialize)]
+        struct IdClaims {
+            nonce: Option<String>,
+            azp: Option<String>,
+            #[serde(flatten)]
+            person: TokenClaims,
+        }
+        if !self.enabled {
+            return Err(VerifyError::NoIssuer);
+        }
+        let kid = decode_header(token)?.kid.unwrap_or_default();
+        let key = self
+            .key_for(&kid)
+            .await?
+            .ok_or(VerifyError::UnknownKey { kid })?;
+        let mut validation = Validation::new(Algorithm::RS256);
+        validation.set_issuer(&[&self.issuer]);
+        validation.set_audience(&[client_id]);
+        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        let claims = decode::<IdClaims>(token, &key, &validation)?.claims;
+        if claims.nonce.as_deref() != Some(nonce) || claims.azp.is_some_and(|azp| azp != client_id)
+        {
+            return Err(VerifyError::OtherSignIn);
+        }
+        Ok(claims.person)
+    }
 }
 
 /// `Authorization: Bearer <token>` or [`VerifyError::MissingToken`].
-fn bearer_token(req: &Request) -> Result<&str, VerifyError> {
+pub(crate) fn bearer_token(req: &Request) -> Result<&str, VerifyError> {
     req.headers()
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -646,7 +686,10 @@ fn bearer_token(req: &Request) -> Result<&str, VerifyError> {
     skip_all,
     fields(otel.kind = "client", db.system = "postgresql")
 )]
-async fn jit_upsert_user(state: &AppState, claims: &TokenClaims) -> Result<User, ApiError> {
+pub(crate) async fn jit_upsert_user(
+    state: &AppState,
+    claims: &TokenClaims,
+) -> Result<User, ApiError> {
     // KAIROS-T-0609: the row of this subject, read in the last minute. Used
     // only when it matches the claims; the upsert below would write the same
     // row. A changed claim takes the database path, which updates the row.
@@ -932,6 +975,14 @@ pub async fn require_auth(
         return Ok(next.run(req).await);
     }
 
+    // #459: the token of an MCP client works on `/mcp` only, and
+    // `crate::oauth::bearer` takes it there before this layer.
+    if state.config.mcp_oauth && crate::oauth::secret::is_access_token(&token) {
+        return Err(ApiError::unauthorized(
+            "The token of an MCP client works on /mcp only. Log in, or use an API key.",
+        ));
+    }
+
     let claims = state.auth.verify(&token).await?;
     let user = jit_upsert_user(&state, &claims).await?;
 
@@ -1044,6 +1095,59 @@ BWKiTzkt91ge2HS8jjYZyPRxuojSqlQMbhlcJWYXEWjfEcHgo1Z8Iw/4TxU7oDzj
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
             .as_secs()
+    }
+
+    /// #459: the ID token of a sign-in is for the web client and its nonce.
+    #[tokio::test]
+    async fn an_id_token_is_for_one_client_and_one_sign_in() {
+        let key = EncodingKey::from_rsa_pem(TEST_RSA_PRIVATE_PEM.as_bytes()).expect("private pem");
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some(KID.to_string());
+        let mint = |change: fn(&mut serde_json::Value)| {
+            let mut claims = serde_json::json!({
+                "iss": ISSUER, "aud": "kairos-web", "sub": "robin", "exp": future_exp(),
+                "email": "robin@kairos.test", "email_verified": "true", "nonce": "n1",
+            });
+            change(&mut claims);
+            encode(&header, &claims, &key).expect("minting token")
+        };
+        let auth = authenticator();
+        let good = mint(|_| {});
+        let claims = auth
+            .verify_id_token(&good, "kairos-web", "n1")
+            .await
+            .expect("accepted");
+        assert_eq!(claims.sub, "robin");
+        assert!(claims.email_is_verified());
+        auth.verify_id_token(
+            &mint(|c| c["aud"] = serde_json::json!(["other", "kairos-web"])),
+            "kairos-web",
+            "n1",
+        )
+        .await
+        .expect("one of its audiences is the client");
+
+        type Change = fn(&mut serde_json::Value);
+        let bad: [(&str, Change); 7] = [
+            ("nonce", |c| c["nonce"] = "n2".into()),
+            ("no nonce", |c| {
+                c.as_object_mut().expect("claims").remove("nonce");
+            }),
+            // An audience that `verify` accepts for a bearer.
+            ("aud", |c| c["aud"] = AUDIENCE.into()),
+            ("no aud", |c| {
+                c.as_object_mut().expect("claims").remove("aud");
+            }),
+            ("azp", |c| c["azp"] = "other".into()),
+            ("iss", |c| c["iss"] = "http://evil.test".into()),
+            ("exp", |c| c["exp"] = 1.into()),
+        ];
+        for (name, change) in bad {
+            let refused = auth
+                .verify_id_token(&mint(change), "kairos-web", "n1")
+                .await;
+            assert!(refused.is_err(), "{name}");
+        }
     }
 
     #[tokio::test]

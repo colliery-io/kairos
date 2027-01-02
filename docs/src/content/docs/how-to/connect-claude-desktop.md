@@ -22,6 +22,10 @@ authenticate. Which way depends on how the deployment signs people in.
 3. Save, then sign in when Desktop asks. Kairos answers the first request
    with an RFC 9728 challenge, and Desktop follows it to the issuer.
 
+If the issuer has no dynamic client registration (Google), the deployment needs
+`KAIROS_MCP_OAUTH`. See
+[Let MCP clients log in](../configure-an-oidc-issuer/#let-mcp-clients-log-in).
+
 The connector carries your own identity. In the app you can do what you can
 do in the browser.
 

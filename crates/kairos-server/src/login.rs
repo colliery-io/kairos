@@ -175,32 +175,7 @@ pub async fn login(State(state): State<AppState>, req: Request) -> Result<Respon
     let outcome = state
         .blocking
         .run_public(move |conn| {
-            let user = kairos_db::local_auth::find_user_by_email(conn, &email)
-                .map_err(ApiError::internal)?;
-
-            // Both "no such person" and "that person has no password" land here,
-            // and both do the argon2 work anyway. Skipping it would make an
-            // unknown email measurably faster than a known one.
-            let Some((user, stored)) = user.and_then(|u| u.password_hash.clone().map(|h| (u, h)))
-            else {
-                verify_against_dummy(&password);
-                return Err(bad_login());
-            };
-
-            // A malformed stored hash is NOT a wrong password: it means the column
-            // was corrupted or hand-edited. Treating it as a failed login would
-            // lock someone out silently, so it is a 500 that someone can find.
-            if !verify_password(&password, &stored).map_err(ApiError::internal)? {
-                return Err(bad_login());
-            }
-
-            // Service accounts authenticate with API keys and have no business
-            // holding a session. Checked after the password so it costs an
-            // attacker nothing to learn.
-            if user.is_service_account() {
-                return Err(bad_login());
-            }
-
+            let user = check_password(conn, &email, &password)?;
             new_session(
                 conn,
                 ttl,
@@ -229,6 +204,40 @@ pub async fn login(State(state): State<AppState>, req: Request) -> Result<Respon
             Err(e)
         }
     }
+}
+
+/// The person of a correct email and password. Each failure is the same 401,
+/// and costs the same. The sign-in of an MCP client uses it too (#459).
+pub(crate) fn check_password(
+    conn: &mut diesel::PgConnection,
+    email: &str,
+    password: &str,
+) -> Result<kairos_db::models::User, ApiError> {
+    let user =
+        kairos_db::local_auth::find_user_by_email(conn, email).map_err(ApiError::internal)?;
+
+    // Both "no such person" and "that person has no password" land here,
+    // and both do the argon2 work anyway. Skipping it would make an
+    // unknown email measurably faster than a known one.
+    let Some((user, stored)) = user.and_then(|u| u.password_hash.clone().map(|h| (u, h))) else {
+        verify_against_dummy(password);
+        return Err(bad_login());
+    };
+
+    // A malformed stored hash is NOT a wrong password: it means the column
+    // was corrupted or hand-edited. Treating it as a failed login would
+    // lock someone out silently, so it is a 500 that someone can find.
+    if !verify_password(password, &stored).map_err(ApiError::internal)? {
+        return Err(bad_login());
+    }
+
+    // Service accounts authenticate with API keys and have no business
+    // holding a session. Checked after the password so it costs an
+    // attacker nothing to learn.
+    if user.is_service_account() {
+        return Err(bad_login());
+    }
+    Ok(user)
 }
 
 /// Store a new session of `user` and return the response that carries it.

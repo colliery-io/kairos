@@ -286,6 +286,7 @@ async fn cli_login_whoami_refresh_logout_live() {
         request_timeout_secs: 30,
         trusted_proxy: false,
         local_auth: false,
+        mcp_oauth: false,
         session_ttl_secs: 14 * 24 * 60 * 60,
         api_key_ttl_days: 90,
         stale_claim_days: 14,

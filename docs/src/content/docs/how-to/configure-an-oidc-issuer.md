@@ -19,7 +19,7 @@ use different grants.
 |---|---|
 | Client id | `kairos-web`, or any id you then set as `KAIROS_WEB_CLIENT_ID` |
 | Client type | Public, Authorization Code with PKCE |
-| Redirect URI | `https://<host>/callback` |
+| Redirect URI | `https://<host>/callback`. With `KAIROS_MCP_OAUTH` on, also `https://<host>/oauth/callback` |
 | Scopes | `openid email profile` |
 
 Register the redirect URI **exactly**. Most issuers, Dex included, exact-match
@@ -106,6 +106,46 @@ audience matched, and the user was provisioned. If login fails at the issuer,
 the redirect URI is the first thing to re-check; if it fails at Kairos with a
 401, the mismatch is `OIDC_AUDIENCE`.
 
+## Let MCP clients log in
+
+Do this when the issuer has no dynamic client registration. Kairos then is the
+authorization server for MCP clients, and the person still signs in at the
+issuer. Kairos uses the GUI client for that, and gives no token of the issuer
+to the MCP client.
+
+1. At the issuer, add a redirect URI to the **GUI client** of step 1:
+   `https://<host>/oauth/callback`. Keep `https://<host>/callback`.
+   With `KAIROS_BASE_DOMAIN`, add one for the host of each organization, for
+   example `https://acme.kairos.example/oauth/callback`.
+2. Set the variables and restart the server:
+
+   ```sh
+   KAIROS_MCP_OAUTH=true
+   KAIROS_PUBLIC_URL=https://<host>
+   ```
+
+   Under Helm these are `config.mcpOauth.enabled` and `config.publicUrl`.
+3. Make sure that Kairos names itself:
+
+   ```sh
+   curl https://<host>/.well-known/oauth-authorization-server
+   ```
+
+   The `issuer` is `https://<host>`, and there is a `registration_endpoint`.
+4. Log in with a client. See
+   [Connect over MCP](../connect-over-mcp/#log-in-with-oauth).
+
+If the issuer shows an error about the redirect URI, the URI of step 1 is
+missing or not exact.
+
+`kairos login` and the GUI continue to use the issuer. A `kairos` CLI of
+version 0.28.0 or older reads the address of Kairos as the issuer, and its login
+fails. Run `kairos self-update`, or give the issuer with
+`kairos login --url https://<host> --issuer <issuer URL>`.
+
+The limits and the lifetimes are in
+[Configuration](../../reference/configuration/#oauth-for-mcp-clients).
+
 ## Three things that will not work
 
 **Do not plan machine access around a `client_credentials` grant.** Kairos
@@ -119,13 +159,17 @@ it needs Dex, or Keycloak with direct grants enabled. Google Workspace has none
 and is **not supported by that pass** — the deployment itself works; only the
 acceptance journeys cannot be run against it.
 
-**An MCP client cannot use OAuth with an issuer that has no dynamic client
-registration.** Before the browser flow, an MCP client such as Claude Code
-registers itself at the `registration_endpoint` (RFC 7591). Google has none, and the client fails with "Incompatible auth
-server: does not support dynamic client registration". Connect the agent with
-an agent key of the user instead:
-[Give an agent your key](../give-an-agent-your-key/). `/kairos:bootstrap` finds
-this and chooses the agent key.
+**An MCP client cannot register itself at an issuer that has no dynamic client
+registration.** An MCP client such as Codex or Claude Code registers itself
+before the browser flow (RFC 7591). Google has no such registration, and the
+client fails with "Incompatible auth server: does not support dynamic client
+registration". Two ways work:
+
+- Turn on `KAIROS_MCP_OAUTH`. See [Let MCP clients log in](#let-mcp-clients-log-in).
+- Connect the agent with an agent key of the user. See
+  [Give an agent your key](../give-an-agent-your-key/).
+
+`/kairos:bootstrap` finds which one the deployment has.
 
 Dex is the reference issuer, and `.angreal/dex/config.yaml` in the repository
 configures both clients above (plus a confidential one) — copy from it.

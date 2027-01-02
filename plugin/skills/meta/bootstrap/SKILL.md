@@ -27,16 +27,16 @@ Read `issuer` and `local_auth` in the `/api/config` response. They decide the pa
 | `issuer` | `local_auth` | Path |
 |---|---|---|
 | a URL | `false` or absent | **OAuth**, if the authorization server lets the MCP client register (below). Else **agent key**. |
-| `null` | `true` | **Agent key.** OAuth is not available. Tell the user, then do [AGENT-KEY.md](AGENT-KEY.md) in place of step 2. |
+| `null` | `true` | **OAuth**, if Kairos is the authorization server (below). Else **agent key**: tell the user, then do [AGENT-KEY.md](AGENT-KEY.md) in place of step 2. |
 | a URL | `true` | **OAuth** is the default, if the authorization server lets the MCP client register (below). The agent-key path is the alternative for an agent that must run with no browser. |
 
-When `issuer` is a URL, check that the MCP client can register before you choose OAuth:
+Check that the MCP client can register before you choose OAuth:
 
-1. Fetch `<deployment-url>/.well-known/oauth-protected-resource/mcp`. It is the RFC 9728 metadata that names the authorization server, in `authorization_servers`.
+1. Fetch `<deployment-url>/.well-known/oauth-protected-resource/mcp`. It is the RFC 9728 metadata that names the authorization server, in `authorization_servers`. If the list is empty, there is no OAuth. If it names the deployment itself, Kairos is the authorization server (`KAIROS_MCP_OAUTH`): the client registers there, and the user signs in at the issuer or with a local account.
 2. Fetch the metadata of that authorization server: `<server>/.well-known/oauth-authorization-server` (RFC 8414). If that fails, fetch `<server>/.well-known/openid-configuration`.
 3. Look for `registration_endpoint` (RFC 7591 dynamic client registration). The MCP client registers itself there before the browser flow.
 
-If there is no `registration_endpoint`, the MCP client cannot register, and the browser flow fails with "Incompatible auth server: does not support dynamic client registration". Google is such a server. Tell the user, then do [AGENT-KEY.md](AGENT-KEY.md) in place of step 2. Do not write a `kairos` entry with no `Authorization` header, and do not run `claude mcp add` for it.
+If there is no `registration_endpoint`, the MCP client cannot register, and the browser flow fails with "Incompatible auth server: does not support dynamic client registration". Google is such a server. An operator can turn on `KAIROS_MCP_OAUTH`, and then Kairos registers the client. Tell the user, then do [AGENT-KEY.md](AGENT-KEY.md) in place of step 2. Do not write a `kairos` entry with no `Authorization` header, and do not run `claude mcp add` for it.
 
 Before you write any MCP config, look for the `kairos` server of the plugin. It is `plugin:kairos:kairos` in `claude mcp list`, and its tools are `mcp__plugin_kairos_kairos__*`. It reads `KAIROS_URL` and `KAIROS_MCP_KEY` from the environment, and connects in each repository with no file in the repository. If it answers `whoami`, the connection is complete: write no MCP config, and continue with step 3.
 

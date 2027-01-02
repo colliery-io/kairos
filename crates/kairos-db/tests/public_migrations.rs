@@ -29,7 +29,7 @@ static SCRATCH_DB: scratch::ScratchName =
 
 /// The public-schema tables: the 8 defined by KAIROS-S-0004 plus the
 /// KAIROS-T-0078 system metadata scopes.
-const EXPECTED_TABLES: [&str; 13] = [
+const EXPECTED_TABLES: [&str; 17] = [
     // KAIROS-T-0377: the counts of the login throttle, public because the
     // throttle runs before the organization is known.
     "auth_failures",
@@ -42,6 +42,12 @@ const EXPECTED_TABLES: [&str; 13] = [
     // KAIROS-T-0203: public, not tenant-scoped, so that revoking every session a
     // person holds is one statement rather than a sweep across org_* schemas.
     "local_sessions",
+    // #459: the OAuth server of /mcp, public because a client registers and a
+    // browser starts a login before the person is known.
+    "oauth_authorizations",
+    "oauth_clients",
+    "oauth_grants",
+    "oauth_tokens",
     "organization_members",
     "organizations",
     "system_board_defaults",

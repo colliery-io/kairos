@@ -639,6 +639,8 @@ pub fn router(state: AppState) -> Router {
         // KAIROS-T-0039 (A-0015): the SPA's public /api/config + token
         // relay, and the SPA fallback serving the GUI at `/` (reserved
         // API prefixes still 404) — see crate::web module docs.
+        // #459: empty when KAIROS_MCP_OAUTH is off.
+        .merge(crate::oauth::router(&state))
         .merge(crate::web::router(&state))
         // The docs sites (KAIROS-T-0403): `/pages`, with its own tenant (from
         // the path) and its own auth (none for a repository site).

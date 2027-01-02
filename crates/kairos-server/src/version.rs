@@ -12,6 +12,7 @@ use axum::Json;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use kairos_core::compat::{CLI_VERSION, MINIMUM_CLI, MINIMUM_PLUGIN};
 use serde::Serialize;
 
 use crate::app::AppState;
@@ -36,7 +37,12 @@ pub const CLI_TARGETS: [&str; 4] = [
 #[derive(Debug, Serialize)]
 pub struct VersionResponse {
     pub version: &'static str,
-    /// One tarball of the CLI of this version for each target.
+    /// The version of the CLI that the server carries (GitHub issue 461).
+    pub cli_version: &'static str,
+    /// The oldest CLI and the oldest plugin that the server accepts.
+    pub minimum_cli: &'static str,
+    pub minimum_plugin: &'static str,
+    /// One tarball of the CLI of `cli_version` for each target.
     pub cli: Vec<CliDownload>,
 }
 
@@ -61,10 +67,25 @@ pub struct CliSource<'a> {
     pub public_url: Option<&'a str>,
 }
 
-/// The name of the tarball of the CLI of this version for a target.
+/// The name of the tarball of the carried CLI for a target.
 fn tarball(target: &str) -> String {
-    let version = env!("CARGO_PKG_VERSION");
+    let version = CLI_VERSION;
     format!("kairos-{version}-{target}.tar.gz")
+}
+
+/// The tag of the GitHub release of a CLI version. Up to 0.28.0 the CLI was
+/// in the release of the server (`v`); later ones are `cli-v`.
+fn release_tag(version: &str) -> String {
+    let core: Vec<u32> = version
+        .split(['.', '-'])
+        .take(3)
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    if core.as_slice() > [0, 28, 0].as_slice() {
+        format!("cli-v{version}")
+    } else {
+        format!("v{version}")
+    }
 }
 
 /// The response for a source (testable).
@@ -74,12 +95,13 @@ pub fn response(source: CliSource<'_>) -> VersionResponse {
         .iter()
         .map(|target| {
             let file = tarball(target);
+            let tag = release_tag(CLI_VERSION);
             let url = match (source.mirror, source.dir) {
-                (Some(base), _) => format!("{base}/download/v{version}/{file}"),
+                (Some(base), _) => format!("{base}/download/{tag}/{file}"),
                 (None, Some(dir)) if dir.join(&file).is_file() => {
                     format!("{}/cli/{file}", source.public_url.unwrap_or(""))
                 }
-                (None, _) => format!("{DEFAULT_DOWNLOAD_URL}/download/v{version}/{file}"),
+                (None, _) => format!("{DEFAULT_DOWNLOAD_URL}/download/{tag}/{file}"),
             };
             CliDownload {
                 target,
@@ -88,7 +110,13 @@ pub fn response(source: CliSource<'_>) -> VersionResponse {
             }
         })
         .collect();
-    VersionResponse { version, cli }
+    VersionResponse {
+        version,
+        cli_version: CLI_VERSION,
+        minimum_cli: MINIMUM_CLI,
+        minimum_plugin: MINIMUM_PLUGIN,
+        cli,
+    }
 }
 
 pub(crate) async fn version(State(state): State<AppState>) -> Json<VersionResponse> {
@@ -126,7 +154,7 @@ pub(crate) async fn cli_file(
             format!(
                 "This server has no CLI file `{file}`. It serves the CLI {} only: \
                  `GET /version` names the files.",
-                env!("CARGO_PKG_VERSION")
+                CLI_VERSION
             ),
         )
         .with_details(serde_json::json!({"field": "file"}))
@@ -148,7 +176,7 @@ mod tests {
     #[test]
     fn each_target_has_a_tarball_and_a_checksum() {
         let body = response(CliSource::default());
-        let version = env!("CARGO_PKG_VERSION");
+        let version = CLI_VERSION;
         assert_eq!(body.cli.len(), 4);
         let mac = body
             .cli
@@ -162,6 +190,13 @@ mod tests {
             )
         );
         assert_eq!(mac.sha256_url, format!("{}.sha256", mac.url));
+    }
+
+    #[test]
+    fn a_later_cli_is_in_a_release_of_its_own() {
+        assert_eq!(release_tag("0.28.0"), "v0.28.0");
+        assert_eq!(release_tag("0.28.1"), "cli-v0.28.1");
+        assert_eq!(release_tag("1.0.0"), "cli-v1.0.0");
     }
 
     #[test]

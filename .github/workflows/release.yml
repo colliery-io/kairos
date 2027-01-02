@@ -27,7 +27,10 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    # `v*` releases the server (image, chart); `cli-v*` releases the CLI
+    # (GitHub issue 461). Push the CLI tag first: the image of the server
+    # holds the tarballs of the CLI release.
+    tags: ["v*", "cli-v*"]
 
 # `contents: write` lets the release job create/update the GitHub release
 # for the tag and upload the tarballs as release assets.
@@ -37,6 +40,7 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.target }})
+    if: startsWith(github.ref_name, 'cli-v')
     strategy:
       fail-fast: false
       matrix:
@@ -58,16 +62,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Derive version from tag and check it matches Cargo.toml
-        # Tag `v0.1.0` -> version `0.1.0`. Guard: the workspace version
-        # ([workspace.package] in Cargo.toml) must match the tag, so a
-        # mis-tagged release fails fast instead of shipping a binary whose
-        # `--version` disagrees with its artifact name.
+      - name: Derive version from tag and check it matches the CLI
+        # Tag `cli-v0.29.0` -> version `0.29.0`. Guard: the CLI version must
+        # match the tag, so a mis-tagged release fails fast instead of
+        # shipping a binary whose `--version` disagrees with its name.
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          cargo_version="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          version="${GITHUB_REF_NAME#cli-v}"
+          cargo_version="$(grep -m1 '^version = ' crates/kairos-cli/Cargo.toml | cut -d'"' -f2)"
           if [ "${version}" != "${cargo_version}" ]; then
-            echo "Tag version ${version} != workspace Cargo.toml version ${cargo_version}" >&2
+            echo "Tag version ${version} != CLI version ${cargo_version}" >&2
             exit 1
           fi
           echo "VERSION=${version}" >> "$GITHUB_ENV"
@@ -124,9 +127,56 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
 
+  # The release of the CLI. It is not the "latest" release of the
+  # repository: that is the server.
+  release-cli:
+    name: release the CLI
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download the CLI tarballs
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+          pattern: kairos-*
+          merge-multiple: true
+      - name: Create the release of the CLI
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.sha256
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          make_latest: "false"
+
+  # The server release does not build the CLI: it takes the published
+  # tarballs of the CLI version of this tree.
+  fetch-cli:
+    name: fetch the released CLI
+    if: "!startsWith(github.ref_name, 'cli-v')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Download the tarballs of the CLI release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cli="$(grep -m1 '^version = ' crates/kairos-cli/Cargo.toml | cut -d'"' -f2)"
+          gh release download "cli-v${cli}" --dir dist --pattern "kairos-${cli}-*"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: kairos-cli-tarballs
+          path: dist
+          if-no-files-found: error
+
   release:
     name: attach binaries to release
-    needs: build
+    needs: fetch-cli
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -175,8 +225,8 @@ jobs:
   # a hosted provider. The hosted variant is tagged `<version>-hosted`.
   image:
     name: build image (${{ matrix.variant }}, ${{ matrix.platform }})
-    # KAIROS-T-0745: the image holds the CLI tarballs of the build job.
-    needs: build
+    # KAIROS-T-0745: the image holds the CLI tarballs of the CLI release.
+    needs: fetch-cli
     strategy:
       fail-fast: false
       matrix:
@@ -232,8 +282,9 @@ jobs:
 
       - name: Check the CLI tarballs
         run: |
-          count="$(find cli-context/cli -name "kairos-${VERSION}-*.tar.gz" | wc -l)"
-          sums="$(find cli-context/cli -name "kairos-${VERSION}-*.tar.gz.sha256" | wc -l)"
+          cli="$(grep -m1 '^version = ' crates/kairos-cli/Cargo.toml | cut -d'"' -f2)"
+          count="$(find cli-context/cli -name "kairos-${cli}-*.tar.gz" | wc -l)"
+          sums="$(find cli-context/cli -name "kairos-${cli}-*.tar.gz.sha256" | wc -l)"
           if [ "${count}" != "4" ] || [ "${sums}" != "4" ]; then
             echo "expected 4 CLI tarballs and 4 checksums, got ${count} and ${sums}" >&2
             ls -l cli-context/cli >&2
@@ -384,6 +435,7 @@ jobs:
   # `oci://ghcr.io/colliery-io/charts/kairos` (helm appends the chart name).
   chart:
     name: publish helm chart
+    if: "!startsWith(github.ref_name, 'cli-v')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

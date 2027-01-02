@@ -60,7 +60,7 @@ def old_cli(cli, plugin):
     return (
         f"The code tools of Kairos are off: the kairos CLI is {cli} and the "
         f"plugin is {plugin}. A CLI before {MIN_CLI} cannot read the index. Run "
-        "`kairos self-update` (it installs the version of the server), then "
+        "`kairos self-update` (it installs the CLI that the server offers), then "
         f"restart the session to get {TOOLS}. {RESTART}"
     )
 

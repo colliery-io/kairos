@@ -35,6 +35,12 @@ use crate::error::{CliError, EXIT_FAILURE, EXIT_OUTDATED};
 /// The version of this CLI.
 pub const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The oldest server that this CLI works with (GitHub issue 461).
+///
+/// 0.27.0: the CLI sends no `board` for a document, and an older server
+/// needs one.
+pub const MINIMUM_SERVER: &str = "0.27.0";
+
 /// Where the release assets are. `KAIROS_RELEASES_URL` overrides it (tests,
 /// a mirror).
 const RELEASES_URL: &str = "https://github.com/colliery-io/kairos/releases";
@@ -42,8 +48,8 @@ const RELEASES_URL: &str = "https://github.com/colliery-io/kairos/releases";
 /// The variable that replaces [`RELEASES_URL`].
 const RELEASES_URL_VAR: &str = "KAIROS_RELEASES_URL";
 
-/// The latest release, for `--latest`.
-const LATEST_API: &str = "https://api.github.com/repos/colliery-io/kairos/releases/latest";
+/// The releases, for `--latest`.
+const RELEASES_API: &str = "https://api.github.com/repos/colliery-io/kairos/releases?per_page=100";
 
 /// The variable that turns the daily check into an update without asking.
 const AUTO_UPDATE_VAR: &str = "KAIROS_AUTO_UPDATE";
@@ -60,21 +66,21 @@ const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 /// `kairos self-update`.
 #[derive(clap::Args, Debug, Default)]
 pub struct SelfUpdateArgs {
-    /// Deployment base URL whose version to install (defaults to KAIROS_URL,
+    /// Deployment base URL whose CLI to install (defaults to KAIROS_URL,
     /// then the only cached deployment)
     #[arg(long)]
     pub url: Option<String>,
-    /// Install this version instead of the version of the server (e.g. 0.12.0). It can be older than this CLI
+    /// Install this version instead of the CLI that the server offers (e.g. 0.12.0). It can be older than this CLI
     #[arg(long, conflicts_with = "latest")]
     pub version: Option<String>,
-    /// Install the latest release instead of the version of the server
+    /// Install the latest release of the CLI instead of the CLI that the server offers
     #[arg(long)]
     pub latest: bool,
     /// Only say which version the server has and which this CLI has. The exit
-    /// code is 3 when the server is newer, else 0
+    /// code is 3 when the server offers a newer CLI, else 0
     #[arg(long, conflicts_with_all = ["version", "latest", "allow_downgrade"])]
     pub check: bool,
-    /// Install the version of the server, or of --latest, also when it is older than this CLI
+    /// Install the offered CLI, or that of --latest, also when it is older than this CLI
     #[arg(long)]
     pub allow_downgrade: bool,
     /// Print one JSON object: the versions and the action that the command took or refused
@@ -105,6 +111,8 @@ pub struct Outcome {
     pub cli_version: String,
     /// The version of the server, when the command asked the server.
     pub server_version: Option<String>,
+    /// The CLI that the server offers, after `--check`.
+    pub offered: Option<String>,
     /// The deployment, when the command asked the server.
     pub deployment: Option<String>,
     /// The version that the command installs, or refuses to install.
@@ -122,6 +130,7 @@ impl Outcome {
         Self {
             cli_version: CLI_VERSION.to_string(),
             server_version: None,
+            offered: None,
             deployment: None,
             version: None,
             action,
@@ -131,13 +140,13 @@ impl Outcome {
         }
     }
 
-    /// 3 for `--check` when the server is newer (KAIROS-T-0588), 1 for a
-    /// refusal, else 0.
+    /// 3 for `--check` when the server offers a newer CLI (KAIROS-T-0588),
+    /// 1 for a refusal, else 0.
     fn exit_code(&self) -> ExitCode {
         let newer = || {
-            self.server_version
+            self.offered
                 .as_deref()
-                .is_some_and(|server| compare(CLI_VERSION, server).is_lt())
+                .is_some_and(|offered| compare(CLI_VERSION, offered).is_lt())
         };
         match self.action {
             Action::Checked if newer() => ExitCode::from(EXIT_OUTDATED),
@@ -172,9 +181,10 @@ impl SelfUpdateArgs {
     async fn outcome(self, http: &reqwest::Client) -> Result<Outcome, CliError> {
         if self.check {
             let deployment = deployment(self.url.as_deref())?;
-            let server = server_version(http, &deployment).await?.version;
+            let server = server_version(http, &deployment).await?;
             let mut outcome = Outcome::new(Action::Checked, check_line(&deployment, &server));
-            outcome.server_version = Some(server);
+            outcome.offered = Some(server.offered().to_string());
+            outcome.server_version = Some(server.version);
             outcome.deployment = Some(deployment);
             return Ok(outcome);
         }
@@ -223,17 +233,38 @@ fn downgrade_refusal(version: &str, explicit: bool, allowed: bool) -> Option<Str
     ))
 }
 
-/// The line of `--check` and its exit code: 3 when the server is newer than
-/// this CLI, else 0 (KAIROS-T-0588).
-fn check_line(deployment: &str, server: &str) -> String {
-    if compare(CLI_VERSION, server).is_lt() {
-        format!(
-            "The CLI is {CLI_VERSION}; the server {deployment} is {server}. \
-             Run `kairos self-update`."
-        )
-    } else {
-        format!("The CLI is {CLI_VERSION}; the server {deployment} is {server}.")
+/// The line of `--check` (KAIROS-T-0588): the versions, and what to do.
+fn check_line(deployment: &str, server: &ServerVersion) -> String {
+    let what = advice(CLI_VERSION, server).unwrap_or_default();
+    format!(
+        "The CLI is {CLI_VERSION}; the server {deployment} is {}.{what}",
+        server.version
+    )
+}
+
+/// What a CLI of `cli` must or can do with this server (GitHub issue 461),
+/// or None when there is nothing to do. The versions do not have to be
+/// equal.
+fn advice(cli: &str, server: &ServerVersion) -> Option<String> {
+    if let Some(minimum) = server.minimum_cli.as_deref()
+        && compare(cli, minimum).is_lt()
+    {
+        return Some(format!(
+            " The server does not accept a CLI older than {minimum}. Run `kairos self-update`."
+        ));
     }
+    if compare(&server.version, MINIMUM_SERVER).is_lt() {
+        return Some(format!(
+            " This CLI needs a server of {MINIMUM_SERVER} or newer. Update the server, or \
+             install an older CLI with `kairos self-update --version`."
+        ));
+    }
+    compare(cli, server.offered()).is_lt().then(|| {
+        format!(
+            " CLI {} is available. Run `kairos self-update` when it suits you.",
+            server.offered()
+        )
+    })
 }
 
 /// Download, check and install a release. The same version is no change.
@@ -303,14 +334,25 @@ impl Release {
             .unwrap_or_else(|| RELEASES_URL.to_string());
         let target = target_triple()?;
         let url = format!(
-            "{}/download/v{version}/kairos-{version}-{target}.tar.gz",
-            base.trim_end_matches('/')
+            "{}/download/{}/kairos-{version}-{target}.tar.gz",
+            base.trim_end_matches('/'),
+            release_tag(version)
         );
         Ok(Self {
             version: version.to_string(),
             sha256_url: format!("{url}.sha256"),
             url,
         })
+    }
+}
+
+/// The tag of the GitHub release of a CLI version. Up to 0.28.0 the CLI was
+/// in the release of the server (`v`); later ones are `cli-v`.
+fn release_tag(version: &str) -> String {
+    if compare(version, "0.28.0").is_gt() {
+        format!("cli-v{version}")
+    } else {
+        format!("v{version}")
     }
 }
 
@@ -340,6 +382,13 @@ fn is_release_version(version: &str) -> bool {
 #[derive(Debug, Deserialize)]
 struct ServerVersion {
     version: String,
+    /// The CLI that the server carries. A server before 0.29.0 sends none:
+    /// its CLI has the version of the server.
+    #[serde(default)]
+    cli_version: Option<String>,
+    /// The oldest CLI that the server accepts.
+    #[serde(default)]
+    minimum_cli: Option<String>,
     #[serde(default)]
     cli: Vec<CliDownload>,
 }
@@ -372,6 +421,11 @@ fn resolve(deployment: &str, link: &str) -> Result<String, CliError> {
 }
 
 impl ServerVersion {
+    /// The version of the CLI that the server offers.
+    fn offered(&self) -> &str {
+        self.cli_version.as_deref().unwrap_or(&self.version)
+    }
+
     /// The tarball for this platform that the server names, and its
     /// checksum (KAIROS-A-0080).
     fn release(self, deployment: &str) -> Result<Release, CliError> {
@@ -387,7 +441,7 @@ impl ServerVersion {
     /// a reason to go to GitHub.
     fn release_with(self, deployment: &str, own_source: bool) -> Result<Release, CliError> {
         let target = target_triple()?;
-        let published = Release::published(&self.version)?;
+        let published = Release::published(self.offered())?;
         if self.cli.is_empty() {
             return Ok(published);
         }
@@ -413,9 +467,9 @@ impl ServerVersion {
             None => Err(CliError::Failure(format!(
                 "The server lists the CLI {} for {}, not for this platform ({target}). \
                  Use --version {} or --latest for the published release.",
-                self.version,
+                published.version,
                 listed.join(", "),
-                self.version
+                published.version
             ))),
         }
     }
@@ -470,16 +524,18 @@ async fn check_once(dir: &Path, deployment: &str, now: u64, auto: bool) -> Optio
     let version = server.version.clone();
     state.record(deployment, now, &version);
     state.save(dir, &path);
-    if !compare(CLI_VERSION, &version).is_lt() {
-        return None;
-    }
-    if !auto {
-        return Some(newer_line(deployment, &version));
+    let what = advice(CLI_VERSION, &server)?;
+    let line = format!(
+        "warning: the CLI is {CLI_VERSION} and the server {deployment} is {version}.{what} \
+         `kairos self-update --check` compares the versions."
+    );
+    // Only a newer CLI can be installed.
+    if !auto || !compare(CLI_VERSION, server.offered()).is_lt() {
+        return Some(line);
     }
     if is_plain_http(deployment) {
         return Some(format!(
-            "{} {AUTO_UPDATE_VAR} does not update from an http:// deployment.",
-            newer_line(deployment, &version)
+            "{line} {AUTO_UPDATE_VAR} does not update from an http:// deployment."
         ));
     }
     let result = match (http(), server.release(deployment)) {
@@ -492,15 +548,6 @@ async fn check_once(dir: &Path, deployment: &str, now: u64, auto: bool) -> Optio
     })
 }
 
-/// The warning of the daily check. It names `--check` and the update.
-fn newer_line(deployment: &str, server: &str) -> String {
-    format!(
-        "warning: the CLI is {CLI_VERSION} and the server {deployment} is {server}. \
-         Run `kairos self-update` to install {server}, or `kairos self-update --check` \
-         to compare the versions."
-    )
-}
-
 /// The deployment has the scheme `http`: no TLS.
 fn is_plain_http(deployment: &str) -> bool {
     deployment
@@ -508,8 +555,8 @@ fn is_plain_http(deployment: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
 }
 
-/// The line for a code tools server older than its deployment
-/// (KAIROS-T-0526), or None: no deployment, no answer in 2 s, or the
+/// The line for a code tools server older than the CLI that its deployment
+/// offers (KAIROS-T-0526), or None: no deployment, no answer in 2 s, or the
 /// CLI is not older. The MCP server `kairos-code` is this binary, started
 /// once per session: a `kairos self-update` does not change the running
 /// server, so the line says to restart the session.
@@ -517,7 +564,7 @@ pub async fn behind_server_line() -> Option<String> {
     let deployment = deployment(None).ok()?;
     let probe = http_with_timeout(Duration::from_secs(2)).ok()?;
     let server = server_version(&probe, &deployment).await.ok()?;
-    behind_line(CLI_VERSION, &server.version)
+    behind_line(CLI_VERSION, server.offered())
 }
 
 /// The text of [`behind_server_line`] (pure; testable).
@@ -526,7 +573,7 @@ fn behind_line(cli: &str, server: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "The kairos CLI is {cli} and the server is {server}. `kairos-code` runs this old \
+        "The kairos CLI is {cli} and {server} is available. `kairos-code` runs this old \
          binary: after `kairos self-update`, restart the session."
     ))
 }
@@ -622,27 +669,51 @@ async fn server_version(
 }
 
 async fn latest_version(http: &reqwest::Client) -> Result<String, CliError> {
-    #[derive(Deserialize)]
-    struct Release {
-        tag_name: String,
-    }
     let response = http
-        .get(LATEST_API)
+        .get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
         .map_err(|err| CliError::Failure(format!("The CLI cannot reach GitHub: {err}.")))?;
     if !response.status().is_success() {
         return Err(CliError::Failure(format!(
-            "GitHub answered {} for the latest release.",
+            "GitHub answered {} for the releases.",
             response.status()
         )));
     }
-    let release: Release = response
+    let releases: Vec<PublishedRelease> = response
         .json()
         .await
-        .map_err(|err| CliError::Failure(format!("GitHub sent no release: {err}.")))?;
-    Ok(release.tag_name.trim_start_matches('v').to_string())
+        .map_err(|err| CliError::Failure(format!("GitHub sent no releases: {err}.")))?;
+    newest_cli(&releases)
+        .ok_or_else(|| CliError::Failure("GitHub lists no release of the CLI.".to_string()))
+}
+
+#[derive(Deserialize)]
+struct PublishedRelease {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+}
+
+/// The newest CLI version of the releases: a `cli-v` tag, or a `v` tag up
+/// to 0.28.0 (GitHub issue 461). A later `v` tag is a server.
+fn newest_cli(releases: &[PublishedRelease]) -> Option<String> {
+    releases
+        .iter()
+        .filter(|release| !release.draft && !release.prerelease)
+        .filter_map(|release| {
+            let tag = release.tag_name.as_str();
+            tag.strip_prefix("cli-v").or_else(|| {
+                tag.strip_prefix('v')
+                    .filter(|version| !compare(version, "0.28.0").is_gt())
+            })
+        })
+        .filter(|version| is_release_version(version))
+        .max_by(|a, b| compare(a, b))
+        .map(str::to_string)
 }
 
 async fn download(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, CliError> {
@@ -828,23 +899,62 @@ mod tests {
         url
     }
 
-    /// KAIROS-T-0588: `--check` exits 3 when the server is newer, 0 when
-    /// the CLI is the same version or newer.
-    #[test]
-    fn check_exits_3_when_the_server_is_newer() {
-        let line = check_line("https://k.test", "999.0.0");
-        assert!(line.contains("Run `kairos self-update`"), "{line}");
-        let line = check_line("https://k.test", CLI_VERSION);
-        assert!(!line.contains("self-update"), "{line}");
+    fn server(version: &str, offered: Option<&str>, minimum: Option<&str>) -> ServerVersion {
+        ServerVersion {
+            version: version.to_string(),
+            cli_version: offered.map(str::to_string),
+            minimum_cli: minimum.map(str::to_string),
+            cli: Vec::new(),
+        }
+    }
 
-        let checked = |server: &str| {
+    /// GitHub issue 461: the versions do not have to be equal. A CLI below
+    /// the minimum must update, one below the offered CLI can, and a newer
+    /// server by itself asks for nothing.
+    #[test]
+    fn the_advice_follows_the_minimum_not_the_server_version() {
+        let must = advice("0.27.0", &server("0.40.0", Some("0.30.0"), Some("0.28.0")))
+            .expect("below the minimum");
+        assert!(
+            must.contains("does not accept") && must.contains("0.28.0"),
+            "{must}"
+        );
+        let can = advice("0.29.0", &server("0.40.0", Some("0.30.0"), Some("0.28.0")))
+            .expect("a newer CLI");
+        assert!(can.contains("0.30.0 is available"), "{can}");
+        assert_eq!(
+            advice("0.30.0", &server("0.40.0", Some("0.30.0"), Some("0.28.0"))),
+            None
+        );
+        let old = advice("0.30.0", &server("0.26.0", None, None)).expect("an old server");
+        assert!(old.contains("needs a server"), "{old}");
+    }
+
+    /// KAIROS-T-0588: `--check` exits 3 when the server offers a newer CLI.
+    #[test]
+    fn check_exits_3_when_a_newer_cli_is_offered() {
+        let checked = |offered: &str| {
             let mut outcome = Outcome::new(Action::Checked, String::new());
-            outcome.server_version = Some(server.to_string());
+            outcome.offered = Some(offered.to_string());
             outcome.exit_code()
         };
         assert_eq!(checked("999.0.0"), ExitCode::from(EXIT_OUTDATED));
         assert_eq!(checked(CLI_VERSION), ExitCode::SUCCESS);
         assert_eq!(checked("0.0.1"), ExitCode::SUCCESS);
+    }
+
+    #[test]
+    fn the_latest_cli_is_not_the_latest_server() {
+        let releases: Vec<PublishedRelease> = serde_json::from_value(serde_json::json!([
+            {"tag_name": "v0.31.0"},
+            {"tag_name": "cli-v0.30.0", "draft": true},
+            {"tag_name": "cli-v0.29.1"},
+            {"tag_name": "v0.28.0"},
+        ]))
+        .expect("releases");
+        assert_eq!(newest_cli(&releases).as_deref(), Some("0.29.1"));
+        assert_eq!(newest_cli(&releases[3..]).as_deref(), Some("0.28.0"));
+        assert_eq!(newest_cli(&releases[..1]), None);
     }
 
     /// KAIROS-T-0595: an older version needs `--version` or
@@ -1047,7 +1157,7 @@ mod tests {
         assert_eq!(release.sha256_url, published.sha256_url);
         assert!(
             release.sha256_url.ends_with(&format!(
-                "/download/v9.9.9/kairos-9.9.9-{target}.tar.gz.sha256"
+                "/download/cli-v9.9.9/kairos-9.9.9-{target}.tar.gz.sha256"
             )),
             "{release:?}"
         );
@@ -1075,7 +1185,7 @@ mod tests {
             .release_with("https://kairos.example.com", false)
             .unwrap();
         assert!(
-            release.url.contains("/download/v9.9.9/kairos-9.9.9-"),
+            release.url.contains("/download/cli-v9.9.9/kairos-9.9.9-"),
             "{release:?}"
         );
         assert_eq!(release.sha256_url, format!("{}.sha256", release.url));

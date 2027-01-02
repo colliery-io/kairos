@@ -434,9 +434,14 @@ def server_version(url, timeout=3):
     """The version of the server (`GET /version`, open), or None."""
     try:
         with urllib.request.urlopen(url + "/version", timeout=timeout) as response:
-            return json.load(response).get("version")
+            return json.load(response)
     except Exception:
         return None
+
+
+# The oldest server that this plugin works with (GitHub issue 461). 0.27.0:
+# its skills send no `board` for a document.
+MINIMUM_SERVER = "0.27.0"
 
 
 def cli_version(timeout=3):
@@ -477,33 +482,56 @@ def plugin_version():
     return version if isinstance(version, str) and version else None
 
 
+def older(version, than):
+    """True when both versions are known and `version` is older."""
+    if not version or not than or not any(c.isdigit() for c in version):
+        return False
+    return version_tuple(version) < version_tuple(than)
+
+
 def cli_note(cli, server, plugin=None, session=None):
-    """One line when the CLI is older than the server (KAIROS-T-0432) or
-    than the plugin (KAIROS-T-0513), else None (pure; testable). The tools
-    stay on (KAIROS-T-0768): the line warns and gives a safe restart, with
-    the session id when the hook has it."""
-    if not cli or not any(c.isdigit() for c in cli):
-        return None
-    behind = []
-    if server and version_tuple(cli) < version_tuple(server):
-        behind.append(f"the server is {server}")
-    if plugin and version_tuple(cli) < version_tuple(plugin):
-        behind.append(f"the plugin is {plugin}")
-    if not behind:
+    """One line when a part must or can update (GitHub issue 461), else None
+    (pure; testable). `server` is the body of `GET /version`. The versions
+    do not have to be equal: a minimum says what must update. The tools stay
+    on (KAIROS-T-0768)."""
+    server = server or {}
+    version = server.get("version")
+    offered = server.get("cli_version") or version
+    must, can = [], []
+    if older(cli, server.get("minimum_cli")):
+        must.append(
+            f"the kairos CLI is {cli} and the server accepts {server['minimum_cli']} or newer"
+        )
+    elif older(cli, offered):
+        can.append(f"CLI {offered} is available (this one is {cli})")
+    if older(plugin, server.get("minimum_plugin")):
+        must.append(
+            f"the plugin is {plugin} and the server accepts {server['minimum_plugin']} or newer. "
+            "Update it with `claude plugin update kairos@kairos`"
+        )
+    if older(version, MINIMUM_SERVER):
+        must.append(f"this plugin needs a server of {MINIMUM_SERVER} or newer, not {version}")
+    if not must and not can:
         return None
     resume = (
         f"`claude --resume {session}`"
         if isinstance(session, str) and SESSION_ID.match(session)
         else "`claude --resume` (pick this session)"
     )
-    return (
-        f"- cli: the kairos CLI is {cli}; {' and '.join(behind)}. "
-        "Tell the user. The tools stay on, but the code tools can refuse a newer "
-        "index until the update. Update the CLI: `kairos self-update` installs "
-        "the version of the server. `kairos-code` runs the old binary until the "
-        "session starts again (KAIROS-T-0526). A safe restart: end this session, "
+    restart = (
+        "`kairos-code` runs the old binary until the session starts again "
+        "(KAIROS-T-0526). A safe restart: end this session, "
         f"then run {resume} in the same folder. The conversation and the work in "
         "progress stay."
+    )
+    if must:
+        return (
+            f"- cli: {'; '.join(must + can)}. Tell the user that an update is necessary. "
+            f"Update the CLI with `kairos self-update`. {restart}"
+        )
+    return (
+        f"- cli: {'; '.join(can)}. No update is necessary. To get it: "
+        f"`kairos self-update`. {restart}"
     )
 
 

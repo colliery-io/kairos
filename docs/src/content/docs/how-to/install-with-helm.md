@@ -835,6 +835,22 @@ show after the upgrade. They apply to Compose too.
 - A due reminder puts its item on the **For me** page, with a **Done** button.
 - The work profile of MCP has 59 tools. 5 of them are new.
 
+### Which CLI and plugin work with a server
+
+The server and the web GUI have one version. The CLI and the plugin have
+their own. The server states the oldest CLI and the oldest plugin that it
+accepts, on `GET /version`. The CLI and the plugin state the oldest server
+that they work with.
+
+| Part | Oldest that works |
+|---|---|
+| CLI | 0.27.0 |
+| Plugin | 0.27.0 |
+| Server, for a CLI or a plugin | 0.27.0 |
+
+A part below a minimum must update. A part above it does not. A minimum goes
+up only for a change that breaks the part.
+
 ## Trying it out without a database
 
 `helm install` with nothing but the two OIDC values works, because the chart

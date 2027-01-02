@@ -1,6 +1,8 @@
 [package]
 name = "kairos-cli"
-version.workspace = true
+# The CLI has its own version (GitHub issue 461): it changes only when the
+# CLI gets a release.
+version = "0.28.0"
 edition.workspace = true
 license.workspace = true
 

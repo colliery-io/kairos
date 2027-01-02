@@ -48,7 +48,7 @@ Command groups, each detailed below:
 | 0 | Success. |
 | 1 | API or validation error: not found, forbidden, conflict, invalid transition, bad input. A transport failure: the deployment or the OIDC issuer gave no answer, also during a token refresh. Also the case of several cached deployments with no `--url`. `adrs check`: a citation fails (the report is on stdout). `plain check`: the text has a finding (the report is on stdout). |
 | 2 | Authentication error: no cached credentials, expired or rejected credentials, a token refresh that the issuer refused, an expired local session, a rejected email and password, HTTP 401, a corrupted credential cache. |
-| 3 | `self-update --check`: the server is newer than the CLI. |
+| 3 | `self-update --check`: the server offers a newer CLI. |
 | 64 | Usage error: an argument or a command that this CLI does not know, a missing argument, two options that exclude each other. The message is the one of the argument parser. An older CLI exits with this code for a new option. |
 
 `--help` and `--version` exit with 0.
@@ -156,7 +156,7 @@ A command can also use a key in place of the login.
 | `KAIROS_QUIET` | `1` stops the warning of a key that hides a login. |
 | `KAIROS_TIMEOUT` | The time in seconds that a command waits for an answer. The default is 60. A connection gets 5 seconds. The download and the upload of a code index do not use it: each gets 600 seconds. A value that is not a positive integer stops the command with exit code 1. |
 | `KAIROS_UPDATE_CHECK` | `0` turns off the daily version check (see [`kairos self-update`](#kairos-self-update)). |
-| `KAIROS_AUTO_UPDATE` | `1` makes the daily check install the newer version of the server instead of printing a line. It does not install from an `http://` deployment. |
+| `KAIROS_AUTO_UPDATE` | `1` makes the daily check install the newer CLI that the server offers instead of printing a line. It does not install from an `http://` deployment. |
 | `KAIROS_RELEASES_URL` | The base URL of the published releases, for a mirror. When you set it, `self-update` takes each checksum from it. It gives the tarballs of `--version` and `--latest`. The default is the GitHub releases. |
 
 A key carries its tenant, so it needs no `--tenant`. A 401 for a key names the
@@ -3551,17 +3551,19 @@ kairos self-update [--url <URL>] [--version <VERSION> | --latest | --check] [--a
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `--url <URL>` | string | `KAIROS_URL`, then the only cached deployment | The deployment whose version to install. |
-| `--version <VERSION>` | string | the version of the server | Install this version (e.g. `0.12.0`). It can be older than the CLI. |
-| `--latest` | flag | off | Install the latest release on GitHub. |
-| `--check` | flag | off | Print the version of the CLI and of the server, and change nothing. The exit code is 3 when the server is newer, else 0. |
-| `--allow-downgrade` | flag | off | Install the version of the server or of `--latest` also when it is older than the CLI. |
+| `--url <URL>` | string | `KAIROS_URL`, then the only cached deployment | The deployment whose CLI to install. |
+| `--version <VERSION>` | string | the CLI that the server offers | Install this version (e.g. `0.12.0`). It can be older than the CLI. |
+| `--latest` | flag | off | Install the latest release of the CLI on GitHub. |
+| `--check` | flag | off | Print the version of the CLI and of the server, and change nothing. The exit code is 3 when the server offers a newer CLI, else 0. |
+| `--allow-downgrade` | flag | off | Install the offered CLI or that of `--latest` also when it is older than the CLI. |
 | `--json` | flag | off | Print one JSON object: the versions and the action. |
 
-Installs the version of the server in place of the running binary. The server
-tells its version at `GET /version` (open). It also gives the link of the
+Installs the CLI that the server offers in place of the running binary. The
+CLI has its own version.
+
+The server names that version at `GET /version` (open). It also gives the link of the
 tarball of the CLI for each platform, and the link of its `.sha256`. The
-server image holds the tarballs of its version. The server serves them at
+server image holds the tarballs of that CLI. The server serves them at
 `/cli/<file>`, so the CLI needs no access to github.com. A link that is a path
 goes to the deployment.
 
@@ -3577,12 +3579,12 @@ the old binary as `kairos.bak` and renames the new file over the old path. A
 failed download or a bad checksum changes nothing.
 
 A version older than the CLI is a downgrade. The command refuses the version
-of the server or of `--latest` when it is older. The refusal names
+that the server offers, or that of `--latest`, when it is older. The refusal names
 `--allow-downgrade` and `--version`, and nothing changes. The exit code is 1.
 `--version` installs the version that it names, older or newer.
 
 `--check` is for a script: `kairos self-update --check || kairos self-update`
-updates the CLI only when the server is newer.
+updates the CLI only when a newer one is available.
 
 With `--json`, the command prints one object on stdout:
 
@@ -3637,8 +3639,13 @@ The commands `login`, `logout`,
 `index mcp` and `self-update` make no check. The other `index` commands make
 the check. `KAIROS_UPDATE_CHECK=0` turns the check off, for a script or CI.
 
-When the server is newer, the CLI prints one line on stderr. The line names
-`kairos self-update` and `kairos self-update --check`. With
+The CLI prints one line on stderr in these cases:
+
+- The server does not accept the CLI.
+- A newer CLI is available.
+- The server is too old for the CLI.
+
+The line names the case and `kairos self-update --check`. With
 `KAIROS_AUTO_UPDATE=1`, the CLI updates itself instead of printing the line.
 It says so on stderr, and the output of the command stays what it is.
 `KAIROS_AUTO_UPDATE` does not update from an `http://` deployment: the CLI

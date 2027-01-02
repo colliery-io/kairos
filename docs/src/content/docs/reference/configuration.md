@@ -1157,14 +1157,15 @@ token.
 
 ### The CLI downloads
 
-`GET /version` (open) gives the version of the server. For each platform, it
-also gives the tarball of the CLI of that version and its `.sha256`. `kairos self-update`
+`GET /version` (open) gives the version of the server and of the CLI that it
+offers. It gives the oldest CLI and plugin that it accepts. For each platform,
+it gives the tarball of that CLI and its `.sha256`. `kairos self-update`
 installs from these links.
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `KAIROS_CLI_DIR` | path | `/usr/share/kairos/cli` | The folder of the CLI tarballs of this version and their `.sha256` files. The image holds the four tarballs there. The server serves them at `GET /cli/<file>` (open), and `/version` names them: `<KAIROS_PUBLIC_URL>/cli/<file>`, or the path `/cli/<file>` when `KAIROS_PUBLIC_URL` is not set. For a platform with no tarball in the folder, `/version` names the GitHub release. |
-| `KAIROS_CLI_DOWNLOAD_URL` | URL | not set | A mirror of the GitHub releases for the tarballs of the CLI. When set, `/version` names the mirror, not the tarballs of the server. A mirror has the layout of the GitHub releases: `<url>/download/v<version>/kairos-<version>-<target>.tar.gz`, with the `.sha256` beside each. |
+| `KAIROS_CLI_DIR` | path | `/usr/share/kairos/cli` | The folder of the CLI tarballs that the server offers and their `.sha256` files. The image holds the four tarballs there. The server serves them at `GET /cli/<file>` (open), and `/version` names them: `<KAIROS_PUBLIC_URL>/cli/<file>`, or the path `/cli/<file>` when `KAIROS_PUBLIC_URL` is not set. For a platform with no tarball in the folder, `/version` names the GitHub release. |
+| `KAIROS_CLI_DOWNLOAD_URL` | URL | not set | A mirror of the GitHub releases for the tarballs of the CLI. When set, `/version` names the mirror, not the tarballs of the server. A mirror has the layout of the GitHub releases: `<url>/download/cli-v<version>/kairos-<version>-<target>.tar.gz` (up to 0.28.0, `v<version>`), with the `.sha256` beside each. |
 
 ### Images of item content
 
@@ -1247,7 +1248,7 @@ cached credentials, the daily version check, and the settings of
 | `KAIROS_INDEX_DIR` | The folder of the code indexes, taken verbatim. See [The place of the code index](#the-place-of-the-code-index). |
 | `XDG_CACHE_HOME` | Used as `$XDG_CACHE_HOME/kairos/index` for the code indexes when `KAIROS_INDEX_DIR` is unset or empty. Else the CLI uses `$HOME/.cache/kairos/index`. |
 | `KAIROS_UPDATE_CHECK` | `0` turns off the daily version check of the CLI. |
-| `KAIROS_AUTO_UPDATE` | `1` makes the daily check install the newer version of the server. It does not install from an `http://` deployment. |
+| `KAIROS_AUTO_UPDATE` | `1` makes the daily check install the newer CLI that the server offers. It does not install from an `http://` deployment. |
 | `KAIROS_RELEASES_URL` | The base URL of the published releases, for a mirror. `kairos self-update` takes each checksum from it, and the tarballs of `--version` and `--latest`. The default is the GitHub releases. |
 
 With none of the three set, any command that reaches the API fails with exit 1

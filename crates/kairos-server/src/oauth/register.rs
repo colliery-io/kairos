@@ -116,7 +116,7 @@ fn check(metadata: &ClientMetadata) -> Result<(), (&'static str, &'static str)> 
 
 pub(super) async fn register(State(state): State<AppState>, req: Request) -> Response {
     if let Err(refused) = site_of(&state, req.headers()) {
-        return refused;
+        return *refused;
     }
     let source = crate::rate_limit::client_addr(&req, state.config.trusted_proxy)
         .map(|addr| secret::hash(&source_of(addr)));

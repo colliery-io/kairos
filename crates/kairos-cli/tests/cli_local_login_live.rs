@@ -151,7 +151,6 @@ struct Shape {
 const LOCAL_ONLY: Shape = Shape {
     issuer: false,
     local_auth: true,
-    mcp_oauth: false,
     max_failures: 100,
 };
 
@@ -222,6 +221,7 @@ impl Deployment {
             single_tenant: None,
             single_tenant_name: None,
             auto_join_domains: vec![],
+            mcp_oauth: false,
             // The first-boot admin of a deployment is a deployment admin
             // under this name (`local:<email>`); the fixture does the same.
             deployment_admins: vec![kairos_db::local_auth::local_external_id(EMAIL)],
@@ -823,7 +823,6 @@ async fn login_with_email_on_a_deployment_with_local_accounts_off() {
         Shape {
             issuer: true,
             local_auth: false,
-            mcp_oauth: false,
             max_failures: 100,
         },
     )
@@ -861,7 +860,6 @@ async fn a_deployment_with_both_offers_both() {
         Shape {
             issuer: true,
             local_auth: true,
-            mcp_oauth: false,
             max_failures: 100,
         },
     )

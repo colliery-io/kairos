@@ -1127,7 +1127,8 @@ BWKiTzkt91ge2HS8jjYZyPRxuojSqlQMbhlcJWYXEWjfEcHgo1Z8Iw/4TxU7oDzj
         .await
         .expect("one of its audiences is the client");
 
-        let bad: [(&str, fn(&mut serde_json::Value)); 7] = [
+        type Change = fn(&mut serde_json::Value);
+        let bad: [(&str, Change); 7] = [
             ("nonce", |c| c["nonce"] = "n2".into()),
             ("no nonce", |c| {
                 c.as_object_mut().expect("claims").remove("nonce");

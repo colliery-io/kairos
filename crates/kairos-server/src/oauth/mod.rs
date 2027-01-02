@@ -14,7 +14,7 @@
 //!   code.
 //! - [`token`]: `POST /oauth/token` and `POST /oauth/revoke` (RFC 7009).
 //! - [`bearer`]: the access token on `/mcp`.
-//! - [`logins`]: `/api/me/mcp-logins`.
+//! - [`logins`][]: `/api/me/mcp-logins`.
 //!
 //! The rows and the lifetimes are in [`kairos_db::oauth`].
 
@@ -95,12 +95,13 @@ fn oauth_error(status: StatusCode, error: &str, description: &str) -> Response {
 
 /// The site of a request to a JSON endpoint, or the 404 of a host with no
 /// organization.
-fn site_of(state: &AppState, headers: &HeaderMap) -> Result<Site, Response> {
+fn site_of(state: &AppState, headers: &HeaderMap) -> Result<Site, Box<Response>> {
     Site::of(&state.config, headers).ok_or_else(|| {
         ApiError::tenant_not_found(
             "The host of the request names no organization. Use the host of your organization.",
         )
         .into_response()
+        .into()
     })
 }
 
@@ -109,7 +110,7 @@ async fn metadata(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, Response> {
-    let site = site_of(&state, &headers)?;
+    let site = site_of(&state, &headers).map_err(|refused| *refused)?;
     Ok(Json(json!({
         "issuer": site.issuer,
         "authorization_endpoint": site.url("/oauth/authorize"),

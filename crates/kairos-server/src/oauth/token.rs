@@ -55,21 +55,21 @@ enum Proof {
 }
 
 /// Read the proof. The error is the answer.
-fn proof_of(form: TokenForm) -> Result<Proof, Response> {
+fn proof_of(form: TokenForm) -> Result<Proof, Box<Response>> {
     match form.grant_type.as_deref() {
         Some("authorization_code") => {
             let (Some(code), Some(redirect_uri), Some(verifier)) =
                 (form.code, form.redirect_uri, form.code_verifier)
             else {
-                return Err(invalid_request(
+                return Err(Box::new(invalid_request(
                     "Send code, redirect_uri and code_verifier. Kairos requires PKCE.",
-                ));
+                )));
             };
             if !secret::is_verifier(&verifier) {
-                return Err(invalid_request(
+                return Err(Box::new(invalid_request(
                     "The code_verifier must have 43 to 128 characters: letters, digits, \
                      and the characters - . _ ~",
-                ));
+                )));
             }
             Ok(Proof::Code {
                 hash: secret::hash(&code),
@@ -81,14 +81,14 @@ fn proof_of(form: TokenForm) -> Result<Proof, Response> {
             Some(token) => Ok(Proof::Refresh {
                 hash: secret::hash(&token),
             }),
-            None => Err(invalid_request("Send refresh_token.")),
+            None => Err(Box::new(invalid_request("Send refresh_token."))),
         },
-        Some(_) => Err(oauth_error(
+        Some(_) => Err(Box::new(oauth_error(
             StatusCode::BAD_REQUEST,
             "unsupported_grant_type",
             "Send the grant_type authorization_code or refresh_token.",
-        )),
-        None => Err(invalid_request("Send grant_type.")),
+        ))),
+        None => Err(Box::new(invalid_request("Send grant_type."))),
     }
 }
 
@@ -99,7 +99,7 @@ pub(super) async fn token(
 ) -> Response {
     let site = match site_of(&state, &headers) {
         Ok(site) => site,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
     let Ok(Form(form)) = form else {
         return invalid_request("Send a form with each parameter once.");
@@ -135,7 +135,7 @@ pub(super) async fn token(
     }
     let proof = match proof_of(form) {
         Ok(proof) => proof,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
 
     let access = secret::generate(secret::ACCESS_PREFIX);
@@ -237,7 +237,7 @@ pub(super) async fn revoke(
     form: Result<Form<RevokeForm>, axum::extract::rejection::FormRejection>,
 ) -> Response {
     if let Err(refused) = site_of(&state, &headers) {
-        return refused;
+        return *refused;
     }
     let Ok(Form(RevokeForm {
         token: Some(token),

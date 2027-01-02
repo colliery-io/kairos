@@ -13,7 +13,10 @@
 //! # Where the browser can go
 //!
 //! Until the client and its redirect URI are checked, each fault is a page of
-//! Kairos, never a redirect.
+//! Kairos, never a redirect. After that, an error goes to the app only on this
+//! computer, until the person answered the consent page: each caller can
+//! register a client, and Kairos must not be a way to send a browser to any
+//! address (RFC 9700 4.11.2).
 
 use std::sync::Arc;
 
@@ -103,6 +106,29 @@ fn back_to_client(
         query.append_pair("iss", &site.issuer);
     }
     go(status, url.as_str())
+}
+
+/// An error before the person answered: to an app on this computer, or else a
+/// page.
+fn refuse(
+    site: &Site,
+    redirect_uri: &str,
+    client_state: Option<&str>,
+    (error, description): (&str, &str),
+    status: StatusCode,
+) -> Response {
+    let on_this_computer =
+        Url::parse(redirect_uri).is_ok_and(|url| url.host().is_some_and(|host| is_loopback(&host)));
+    if !on_this_computer {
+        return stop(status, description);
+    }
+    back_to_client(
+        StatusCode::FOUND,
+        site,
+        redirect_uri,
+        client_state,
+        &[("error", error), ("error_description", description)],
+    )
 }
 
 // --- the cookie of a request -----------------------------------------------
@@ -288,13 +314,13 @@ pub(super) async fn authorize(
     if client_state.is_some_and(|s| s.len() > MAX_STATE) {
         return stop(StatusCode::BAD_REQUEST, "The state of the app is too long.");
     }
-    if let Some((error, description)) = fault(&query, &site) {
-        return back_to_client(
-            StatusCode::FOUND,
+    if let Some(fault) = fault(&query, &site) {
+        return refuse(
             &site,
             &redirect_uri,
             client_state,
-            &[("error", error), ("error_description", description)],
+            fault,
+            StatusCode::BAD_REQUEST,
         );
     }
 
@@ -525,9 +551,15 @@ pub(super) async fn callback(
     }
     let Some(code) = code.filter(|_| error.is_none()) else {
         tracing::info!(error, "oauth: the identity provider refused the sign-in");
-        return stop(
+        return refuse(
+            &site,
+            &request.redirect_uri,
+            request.client_state.as_deref(),
+            (
+                "access_denied",
+                "The identity provider did not sign you in.",
+            ),
             StatusCode::FORBIDDEN,
-            "The identity provider did not sign you in.",
         );
     };
     match person_of(&state, &web, &site, &request, &code).await {

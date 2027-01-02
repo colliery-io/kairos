@@ -731,6 +731,20 @@ async fn a_bad_authorization_request_never_reaches_a_wrong_address() {
     }
     assert!(browser.cookies.is_empty(), "no request started");
 
+    // Each caller can register a client, so a fault does not send the browser
+    // to an address of the web (RFC 9700 4.11.2): a page in place of it.
+    let web = "https://app.example/callback";
+    let answer = register_with(router, json!({"redirect_uris": [web]})).await;
+    let web_client = answer.json()["client_id"].as_str().expect("id").to_string();
+    let url = authorize_url(
+        &web_client,
+        &[("redirect_uri", Some(web)), ("code_challenge", None)],
+    );
+    browser
+        .get(router, &url)
+        .await
+        .is_error_page(StatusCode::BAD_REQUEST, "requires PKCE");
+
     // No `resource` means `/mcp`, the only one.
     let answer = browser
         .get(router, &authorize_url(&client, &[("resource", None)]))
@@ -1085,6 +1099,54 @@ async fn a_person_who_is_no_member_gets_a_page_and_the_app_no_code() {
         .get(router, &back)
         .await
         .is_error_page(StatusCode::BAD_REQUEST, "different browser");
+}
+
+#[tokio::test]
+async fn the_app_hears_that_the_issuer_refused_the_sign_in() {
+    let stack = stack("kairos_mcp_oauth_refused_test", |_| {}).await;
+    let router = &stack.router;
+    let client = register(router).await;
+    let mut browser = Browser::default();
+    let start = browser.get(router, &authorize_url(&client, &[])).await;
+    let dex = Url::parse(start.location()).expect("a URL");
+    let (_, state) = dex
+        .query_pairs()
+        .find(|(name, _)| name == "state")
+        .expect("state");
+    let back = |issuer: &str| {
+        let query = encode(&[
+            ("error", "access_denied"),
+            ("state", state.as_ref()),
+            ("iss", issuer),
+        ]);
+        format!("/oauth/callback?{query}")
+    };
+    // Not in a different browser, and the state still works after that.
+    Browser::default()
+        .get(router, &back(ISSUER))
+        .await
+        .is_error_page(StatusCode::BAD_REQUEST, "different browser");
+    let query = browser.get(router, &back(ISSUER)).await.to_client();
+    assert_eq!(query["error"], "access_denied");
+    assert_eq!(query["state"], "client state&1");
+    assert!(!query.contains_key("code"));
+
+    // An answer of a different issuer.
+    let start = browser.get(router, &authorize_url(&client, &[])).await;
+    let dex = Url::parse(start.location()).expect("a URL");
+    let (_, state) = dex
+        .query_pairs()
+        .find(|(name, _)| name == "state")
+        .expect("state");
+    let query = encode(&[
+        ("code", "x"),
+        ("state", state.as_ref()),
+        ("iss", "https://other.test"),
+    ]);
+    browser
+        .get(router, &format!("/oauth/callback?{query}"))
+        .await
+        .is_error_page(StatusCode::BAD_REQUEST, "does not come from");
 }
 
 #[tokio::test]

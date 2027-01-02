@@ -72,7 +72,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 use crate::app::AppState;
-use crate::middleware::{auth, tenant};
+use crate::middleware::tenant;
+use crate::oauth::site::Site;
 
 pub use service::KairosMcp;
 
@@ -123,11 +124,15 @@ pub fn router(state: AppState) -> Router<AppState> {
             state.clone(),
             tenant::require_tenant,
         ))
+        // #459: the token of an MCP client first, then each bearer of `/api`.
+        .route_layer(axum_middleware::from_fn_with_state(
+            state.clone(),
+            crate::oauth::bearer::require_mcp_auth,
+        ))
         .route_layer(axum_middleware::from_fn_with_state(
             state,
-            auth::require_auth,
+            advertise_resource_metadata,
         ))
-        .route_layer(axum_middleware::from_fn(advertise_resource_metadata))
         // RFC 9728: metadata is served unauthenticated (clients fetch it
         // BEFORE they have a token) at both the root and the
         // path-suffixed well-known locations.
@@ -152,8 +157,15 @@ fn request_origin(headers: &HeaderMap) -> Option<String> {
 
 /// Attach the RFC 9728 `WWW-Authenticate` challenge to 401 responses from
 /// `/mcp`, pointing clients at the protected-resource metadata document.
-async fn advertise_resource_metadata(req: Request, next: Next) -> Response {
-    let origin = request_origin(req.headers());
+async fn advertise_resource_metadata(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    // #459: with the OAuth server on, the origin comes from the settings.
+    let origin = Site::of(&state.config, req.headers())
+        .map(|site| site.issuer)
+        .or_else(|| request_origin(req.headers()));
     let mut response = next.run(req).await;
     if response.status() == StatusCode::UNAUTHORIZED
         && let Some(origin) = origin
@@ -169,10 +181,23 @@ async fn advertise_resource_metadata(req: Request, next: Next) -> Response {
 /// RFC 9728 protected-resource metadata: the `/mcp` resource identifier
 /// (derived from the request host, like tenant resolution) and the
 /// deployment's OIDC issuer as its authorization server (A-0010/A-0011).
+///
+/// #459: with `KAIROS_MCP_OAUTH` on, Kairos is the authorization server.
+/// `kairos_oidc_issuer` then names the OIDC issuer for `kairos login`, and is
+/// `null` when there is none.
 async fn protected_resource_metadata(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Json<Value> {
+    if let Some(site) = Site::of(&state.config, &headers) {
+        return Json(json!({
+            "resource": site.resource(),
+            "authorization_servers": [site.issuer],
+            "bearer_methods_supported": ["header"],
+            "scopes_supported": [crate::oauth::SCOPE],
+            "kairos_oidc_issuer": state.config.oidc_issuer_url,
+        }));
+    }
     let origin = request_origin(&headers).unwrap_or_else(|| "http://localhost".to_string());
     Json(json!({
         "resource": format!("{origin}/mcp"),

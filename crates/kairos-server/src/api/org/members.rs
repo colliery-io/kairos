@@ -474,6 +474,10 @@ pub(crate) async fn remove_member(
                         .execute(conn)
                         .map_err(ApiError::internal)?;
                 }
+                // #459: nor a working MCP login. After the delete of the
+                // membership, as `kairos_db::oauth` says.
+                kairos_db::oauth::revoke_for_member(conn, org_id, target)
+                    .map_err(ApiError::internal)?;
                 // KAIROS-T-0411 (KAIROS-A-0025 decision 7): the strategies
                 // and the initiatives of the person have no owner now.
                 // KAIROS-T-0531: the claims of the person end.

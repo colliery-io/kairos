@@ -310,6 +310,9 @@ use crate::app::AppState;
         crate::service_accounts::agent_keys::list_agent_keys,
         crate::service_accounts::agent_keys::revoke_agent_key,
         crate::service_accounts::agent_keys::rotate_agent_key,
+        // #459: the logins of the MCP clients of a person
+        crate::oauth::logins::list_mcp_logins,
+        crate::oauth::logins::end_mcp_login,
         // The agent keys of each person, for an org admin (KAIROS-T-0388).
         crate::service_accounts::org_agent_keys::list_org_agent_keys,
         crate::service_accounts::org_agent_keys::revoke_org_agent_key,

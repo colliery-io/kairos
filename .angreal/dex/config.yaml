@@ -115,6 +115,27 @@ staticClients:
       - http://localhost:41097/callback
       - http://localhost:41098/callback
       - http://localhost:41099/callback
+      # The sign-in of an MCP client (KAIROS_MCP_OAUTH, #459).
+      - http://localhost:41080/oauth/callback
+      - http://localhost:41081/oauth/callback
+      - http://localhost:41082/oauth/callback
+      - http://localhost:41083/oauth/callback
+      - http://localhost:41084/oauth/callback
+      - http://localhost:41085/oauth/callback
+      - http://localhost:41086/oauth/callback
+      - http://localhost:41087/oauth/callback
+      - http://localhost:41088/oauth/callback
+      - http://localhost:41089/oauth/callback
+      - http://localhost:41090/oauth/callback
+      - http://localhost:41091/oauth/callback
+      - http://localhost:41092/oauth/callback
+      - http://localhost:41093/oauth/callback
+      - http://localhost:41094/oauth/callback
+      - http://localhost:41095/oauth/callback
+      - http://localhost:41096/oauth/callback
+      - http://localhost:41097/oauth/callback
+      - http://localhost:41098/oauth/callback
+      - http://localhost:41099/oauth/callback
 
   # kairos CLI: Device Authorization Grant (public client).
   - id: kairos-cli

@@ -87,6 +87,8 @@ impl Stack {
         // The routes of the local accounts are there only with local auth.
         let mut config = base_config(&scratch_url);
         config.local_auth = true;
+        // #459: and the routes of the MCP logins.
+        config.mcp_oauth = true;
         let router = app::router(app::state_with(config, pool.clone(), auth));
 
         // JIT-provision svc, then make it the org admin.

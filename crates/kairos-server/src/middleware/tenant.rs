@@ -301,6 +301,57 @@ async fn org_and_membership(
     }
 }
 
+/// The organization of `slug` and the role of the caller in it, by the rules
+/// of the tenant layer: the pinned tenant that the first login of a
+/// deployment admin makes, the membership, and the auto-join. 403
+/// `MEMBERSHIP_REQUIRED` when the caller is no member. The sign-in of an MCP
+/// client uses it too (#459). `org_id`: the org, when the caller knows it.
+///
+/// KAIROS-T-0609: the org and the role come from the auth cache when it has
+/// them. On a miss both are one LEFT JOIN. A missing membership is not
+/// cached: an added member works at once.
+pub(crate) async fn enter(
+    state: &AppState,
+    auth: &AuthContext,
+    slug: &str,
+    org_id: Option<Uuid>,
+) -> Result<(Uuid, OrgRole), ApiError> {
+    let cache = &state.auth_cache;
+    let known_org = org_id.or_else(|| cache.org(slug));
+    let known_role = known_org.and_then(|org_id| cache.role(org_id, auth.user_id));
+    let (org_id, role) = match (known_org, known_role) {
+        (Some(org_id), Some(role)) => (org_id, Some(role)),
+        (Some(org_id), None) => (org_id, membership(state, org_id, auth.user_id).await?),
+        (None, _) => {
+            let (org_id, role) = org_and_membership(state, auth, slug).await?;
+            cache.put_org(slug.to_string(), org_id);
+            (org_id, role)
+        }
+    };
+    let role = match role {
+        Some(role) => role,
+        None if auto_join_domain(&state.config, auth, slug).is_some() => {
+            auto_join(state, auth, slug, org_id)
+                .await?
+                .ok_or_else(|| ApiError::membership_required(slug))?
+        }
+        None => {
+            // KAIROS-T-0784: the cause of the refusal is in the log.
+            if let Some(reason) = auto_join_refusal(&state.config, auth, slug) {
+                tracing::info!(
+                    tenant = %slug,
+                    user_id = %auth.user_id,
+                    reason,
+                    "auto-join refused"
+                );
+            }
+            return Err(ApiError::membership_required(slug));
+        }
+    };
+    cache.put_role(org_id, auth.user_id, role);
+    Ok((org_id, role))
+}
+
 /// The tenant layer: resolve the slug, load the organization, require
 /// membership, and hand the request its [`TenantContext`] + [`TenantDb`].
 pub async fn require_tenant(
@@ -343,48 +394,12 @@ pub async fn require_tenant(
         db.system = "postgresql",
         kairos.tenant = %slug,
     );
-    // KAIROS-T-0609: the org and the role come from the auth cache when it
-    // has them. On a miss both are one LEFT JOIN. A missing membership is
-    // not cached: an added member works at once.
-    let (org_id, role) = async {
-        let cache = &state.auth_cache;
-        let known_org = pinned
-            .as_ref()
-            .map(|pinned| pinned.org_id)
-            .or_else(|| cache.org(&slug));
-        let known_role = known_org.and_then(|org_id| cache.role(org_id, auth.user_id));
-        let (org_id, role) = match (known_org, known_role) {
-            (Some(org_id), Some(role)) => (org_id, Some(role)),
-            (Some(org_id), None) => (org_id, membership(&state, org_id, auth.user_id).await?),
-            (None, _) => {
-                let (org_id, role) = org_and_membership(&state, &auth, &slug).await?;
-                cache.put_org(slug.clone(), org_id);
-                (org_id, role)
-            }
-        };
-        let role = match role {
-            Some(role) => role,
-            None if auto_join_domain(&state.config, &auth, &slug).is_some() => {
-                auto_join(&state, &auth, &slug, org_id)
-                    .await?
-                    .ok_or_else(|| ApiError::membership_required(&slug))?
-            }
-            None => {
-                // KAIROS-T-0784: the cause of the refusal is in the log.
-                if let Some(reason) = auto_join_refusal(&state.config, &auth, &slug) {
-                    tracing::info!(
-                        tenant = %slug,
-                        user_id = %auth.user_id,
-                        reason,
-                        "auto-join refused"
-                    );
-                }
-                return Err(ApiError::membership_required(&slug));
-            }
-        };
-        cache.put_role(org_id, auth.user_id, role);
-        Ok::<_, ApiError>((org_id, role))
-    }
+    let (org_id, role) = enter(
+        &state,
+        &auth,
+        &slug,
+        pinned.as_ref().map(|pinned| pinned.org_id),
+    )
     .instrument(tenant_span)
     .await?;
 

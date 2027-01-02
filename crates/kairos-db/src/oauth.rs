@@ -164,7 +164,6 @@ fn touch_client(conn: &mut PgConnection, id: Uuid, now: DateTime<Utc>) -> QueryR
 pub struct NewAuthorization {
     pub id: Uuid,
     pub client_id: Uuid,
-    pub organization_id: Uuid,
     pub redirect_uri: String,
     pub client_state: Option<String>,
     pub code_challenge: String,
@@ -183,7 +182,6 @@ pub struct NewAuthorization {
 pub struct Authorization {
     pub id: Uuid,
     pub client_id: Uuid,
-    pub organization_id: Uuid,
     pub redirect_uri: String,
     pub client_state: Option<String>,
     pub code_challenge: String,
@@ -192,6 +190,7 @@ pub struct Authorization {
     pub upstream_nonce: Option<String>,
     pub upstream_verifier: Option<String>,
     pub user_id: Option<Uuid>,
+    pub organization_id: Option<Uuid>,
     pub expires_at: DateTime<Utc>,
     pub used_at: Option<DateTime<Utc>>,
     pub grant_id: Option<Uuid>,
@@ -261,10 +260,12 @@ pub fn take_upstream(
     .optional()
 }
 
-/// The person signed in. False: the request ended, or has a person already.
+/// The person signed in, as a member of the organization. False: the request
+/// ended, or has a person already.
 pub fn sign_in(
     conn: &mut PgConnection,
     id: Uuid,
+    organization_id: Uuid,
     user_id: Uuid,
     now: DateTime<Utc>,
 ) -> QueryResult<bool> {
@@ -277,6 +278,7 @@ pub fn sign_in(
     )
     .set((
         authorizations::user_id.eq(user_id),
+        authorizations::organization_id.eq(organization_id),
         authorizations::upstream_state_hash.eq(None::<String>),
         authorizations::upstream_nonce.eq(None::<String>),
         authorizations::upstream_verifier.eq(None::<String>),
@@ -438,11 +440,11 @@ pub fn exchange_code(
                 ended: row.grant_id,
             });
         }
-        let Some(user_id) = row.user_id else {
+        let (Some(user_id), Some(organization_id)) = (row.user_id, row.organization_id) else {
             return Ok(Exchange::refused(Refusal::Grant));
         };
         let slug: String = organizations::table
-            .filter(organizations::id.eq(row.organization_id))
+            .filter(organizations::id.eq(organization_id))
             .select(organizations::slug)
             .first(conn)?;
         let good = row.expires_at > now
@@ -450,7 +452,7 @@ pub fn exchange_code(
             && row.redirect_uri == code.redirect_uri
             && row.code_challenge == code.code_challenge
             && slug == code.slug
-            && is_member(conn, row.organization_id, user_id)?;
+            && is_member(conn, organization_id, user_id)?;
         if !good {
             return Ok(Exchange::refused(Refusal::Grant));
         }
@@ -462,7 +464,7 @@ pub fn exchange_code(
             .values((
                 grants::client_id.eq(row.client_id),
                 grants::user_id.eq(user_id),
-                grants::organization_id.eq(row.organization_id),
+                grants::organization_id.eq(organization_id),
                 grants::resource.eq(&row.resource),
                 grants::created_at.eq(now),
                 grants::expires_at.eq(expires_at),
@@ -755,4 +757,44 @@ pub fn delete_expired(conn: &mut PgConnection, now: DateTime<Utc>) -> QueryResul
     .execute(conn)?;
     deleted += diesel::delete(clients::table.filter(clients::expires_at.le(now))).execute(conn)?;
     Ok(deleted)
+}
+
+/// What the consent page shows of a request: the client, the person and the
+/// organization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsentView {
+    pub client: String,
+    pub email: String,
+    pub organization: String,
+}
+
+/// The [`ConsentView`] of a request after its sign-in. `None`: a row of it is
+/// gone, or the person is no member any more.
+pub fn consent_view(
+    conn: &mut PgConnection,
+    request: &Authorization,
+) -> QueryResult<Option<ConsentView>> {
+    let (Some(user_id), Some(organization_id)) = (request.user_id, request.organization_id) else {
+        return Ok(None);
+    };
+    let person: Option<(String, String)> = organization_members::table
+        .inner_join(users::table)
+        .inner_join(organizations::table)
+        .filter(organization_members::user_id.eq(user_id))
+        .filter(organization_members::organization_id.eq(organization_id))
+        .select((users::email, organizations::name))
+        .first(conn)
+        .optional()?;
+    let client: Option<String> = clients::table
+        .filter(clients::id.eq(request.client_id))
+        .select(clients::name)
+        .first(conn)
+        .optional()?;
+    Ok(person
+        .zip(client)
+        .map(|((email, organization), client)| ConsentView {
+            client,
+            email,
+            organization,
+        }))
 }

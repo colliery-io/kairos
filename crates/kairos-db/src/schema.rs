@@ -986,7 +986,6 @@ diesel::table! {
     public.oauth_authorizations (id) {
         id -> Uuid,
         client_id -> Uuid,
-        organization_id -> Uuid,
         redirect_uri -> Text,
         client_state -> Nullable<Text>,
         code_challenge -> Text,
@@ -996,6 +995,7 @@ diesel::table! {
         upstream_nonce -> Nullable<Text>,
         upstream_verifier -> Nullable<Text>,
         user_id -> Nullable<Uuid>,
+        organization_id -> Nullable<Uuid>,
         form_hash -> Nullable<Text>,
         code_hash -> Nullable<Text>,
         created_at -> Timestamptz,

@@ -45,7 +45,6 @@ CREATE INDEX IF NOT EXISTS oauth_grants_expires ON oauth_grants (expires_at);
 CREATE TABLE IF NOT EXISTS oauth_authorizations (
     id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     client_id            UUID NOT NULL REFERENCES oauth_clients (id) ON DELETE CASCADE,
-    organization_id      UUID NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
     redirect_uri         TEXT NOT NULL,
     client_state         TEXT,
     code_challenge       TEXT NOT NULL,
@@ -55,8 +54,10 @@ CREATE TABLE IF NOT EXISTS oauth_authorizations (
     upstream_state_hash  TEXT UNIQUE,
     upstream_nonce       TEXT,
     upstream_verifier    TEXT,
-    -- The person, after the sign-in.
+    -- The person and the organization, after the sign-in: the first sign-in
+    -- of a deployment can make the organization.
     user_id              UUID REFERENCES users (id) ON DELETE CASCADE,
+    organization_id      UUID REFERENCES organizations (id) ON DELETE CASCADE,
     form_hash            TEXT,
     code_hash            TEXT UNIQUE,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),

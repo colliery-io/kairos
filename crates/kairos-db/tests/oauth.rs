@@ -121,7 +121,6 @@ impl World {
             &NewAuthorization {
                 id,
                 client_id: self.client,
-                organization_id: self.org,
                 redirect_uri: REDIRECT.into(),
                 client_state: Some("s".into()),
                 code_challenge: "challenge".into(),
@@ -134,7 +133,9 @@ impl World {
             },
         )
         .expect("start");
-        assert!(oauth::sign_in(&mut self.conn, id, self.user, self.now).expect("sign in"));
+        assert!(
+            oauth::sign_in(&mut self.conn, id, self.org, self.user, self.now).expect("sign in")
+        );
         oauth::set_form(&mut self.conn, id, "form").expect("form");
         oauth::answer(&mut self.conn, id, "browser", "form", Some(code), self.now)
             .expect("answer")
@@ -488,7 +489,6 @@ fn a_browser_step_works_once_and_only_in_its_browser() {
     let new = NewAuthorization {
         id,
         client_id: w.client,
-        organization_id: w.org,
         redirect_uri: REDIRECT.into(),
         client_state: None,
         code_challenge: "challenge".into(),
@@ -499,7 +499,7 @@ fn a_browser_step_works_once_and_only_in_its_browser() {
         upstream_verifier: Some("verifier".into()),
         expires_at: now + Duration::minutes(oauth::AUTHORIZATION_MINUTES),
     };
-    let user = w.user;
+    let (org, user) = (w.org, w.user);
     let conn = &mut w.conn;
     oauth::start_authorization(conn, &new).expect("start");
     let found = oauth::authorization_of_upstream_state(conn, "state").expect("find");
@@ -539,8 +539,8 @@ fn a_browser_step_works_once_and_only_in_its_browser() {
             .unwrap()
             .is_none()
     );
-    assert!(oauth::sign_in(conn, id, user, now).unwrap());
-    assert!(!oauth::sign_in(conn, id, user, now).unwrap());
+    assert!(oauth::sign_in(conn, id, org, user, now).unwrap());
+    assert!(!oauth::sign_in(conn, id, org, user, now).unwrap());
 
     assert!(
         oauth::find_open_authorization(conn, id, "other", now)

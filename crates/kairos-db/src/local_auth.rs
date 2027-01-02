@@ -97,7 +97,12 @@ pub fn revoke_session_by_hash(conn: &mut PgConnection, token_hash: &str) -> Quer
 }
 
 /// Revoke every live session a user holds, and report how many.
+///
+/// #459: the MCP logins of the person end too, in each organization. A person
+/// who ends each session does not expect that an app stays connected. They are
+/// not in the count.
 pub fn revoke_all_sessions_for_user(conn: &mut PgConnection, user_id: Uuid) -> QueryResult<usize> {
+    crate::oauth::revoke_for_user(conn, user_id)?;
     diesel::update(
         local_sessions::table
             .filter(local_sessions::user_id.eq(user_id))

@@ -324,6 +324,7 @@ fn retention_run(
         tenants = pass.tenants.len(),
         expired_sessions_deleted = pass.expired_sessions_deleted,
         expired_auth_failures_deleted = pass.expired_auth_failures_deleted,
+        expired_oauth_rows_deleted = pass.expired_oauth_rows_deleted,
         read_notifications_deleted = pass.read_notifications_deleted,
         unread_notifications_deleted = pass.unread_notifications_deleted,
         code_indexes_deleted = pass.code_indexes_deleted,

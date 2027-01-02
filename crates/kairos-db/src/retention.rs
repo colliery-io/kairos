@@ -1270,6 +1270,9 @@ pub struct RetentionPass {
     /// The rows of the login throttle (`public.auth_failures`) that can
     /// change no decision, which the pass deleted (KAIROS-T-0377).
     pub expired_auth_failures_deleted: u64,
+    /// The clients, logins, tokens and authorization requests of MCP clients
+    /// that ended, which the pass deleted (#459).
+    pub expired_oauth_rows_deleted: u64,
     /// The read notifications that the pass deleted in all the tenants
     /// (KAIROS-T-0381).
     pub read_notifications_deleted: u64,
@@ -1371,6 +1374,7 @@ pub fn run_retention_pass_with(
     }
     let expired = crate::local_auth::delete_expired_sessions(conn, now)?;
     let throttle = crate::auth_failures::delete_expired(conn, now)?;
+    let oauth = crate::oauth::delete_expired(conn, now)?;
     let read = delete_read_notifications_with(conn, config, now, paging)?;
     progress();
     let unread = delete_unread_notifications(conn, config, now, paging)?;
@@ -1392,6 +1396,7 @@ pub fn run_retention_pass_with(
         tenants,
         expired_sessions_deleted: expired as u64,
         expired_auth_failures_deleted: throttle as u64,
+        expired_oauth_rows_deleted: oauth as u64,
         read_notifications_deleted: read,
         unread_notifications_deleted: unread,
         code_indexes_deleted: indexes,

@@ -983,6 +983,67 @@ diesel::table! {
 }
 
 diesel::table! {
+    public.oauth_authorizations (id) {
+        id -> Uuid,
+        client_id -> Uuid,
+        organization_id -> Uuid,
+        redirect_uri -> Text,
+        client_state -> Nullable<Text>,
+        code_challenge -> Text,
+        resource -> Text,
+        browser_hash -> Text,
+        upstream_state_hash -> Nullable<Text>,
+        upstream_nonce -> Nullable<Text>,
+        upstream_verifier -> Nullable<Text>,
+        user_id -> Nullable<Uuid>,
+        form_hash -> Nullable<Text>,
+        code_hash -> Nullable<Text>,
+        created_at -> Timestamptz,
+        expires_at -> Timestamptz,
+        used_at -> Nullable<Timestamptz>,
+        grant_id -> Nullable<Uuid>,
+    }
+}
+
+diesel::table! {
+    public.oauth_clients (id) {
+        id -> Uuid,
+        name -> Text,
+        redirect_uris -> Array<Nullable<Text>>,
+        source_hash -> Nullable<Text>,
+        created_at -> Timestamptz,
+        last_used_at -> Nullable<Timestamptz>,
+        expires_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    public.oauth_grants (id) {
+        id -> Uuid,
+        client_id -> Uuid,
+        user_id -> Uuid,
+        organization_id -> Uuid,
+        resource -> Text,
+        created_at -> Timestamptz,
+        expires_at -> Timestamptz,
+        last_used_at -> Nullable<Timestamptz>,
+        revoked_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    public.oauth_tokens (id) {
+        id -> Uuid,
+        grant_id -> Uuid,
+        kind -> Text,
+        token_hash -> Text,
+        created_at -> Timestamptz,
+        expires_at -> Timestamptz,
+        replaced_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
     public.organization_members (organization_id, user_id) {
         organization_id -> Uuid,
         user_id -> Uuid,
@@ -1077,6 +1138,10 @@ diesel::table! {
 }
 
 diesel::joinable!(local_sessions -> users (user_id));
+diesel::joinable!(oauth_grants -> oauth_clients (client_id));
+diesel::joinable!(oauth_grants -> organizations (organization_id));
+diesel::joinable!(oauth_grants -> users (user_id));
+diesel::joinable!(oauth_tokens -> oauth_grants (grant_id));
 diesel::joinable!(organization_members -> organizations (organization_id));
 diesel::joinable!(organization_members -> users (user_id));
 diesel::joinable!(system_metadata_definition_scopes -> system_metadata_definitions (metadata_definition_id));
@@ -1086,6 +1151,10 @@ diesel::joinable!(system_template_metadata -> system_templates (template_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     local_sessions,
+    oauth_authorizations,
+    oauth_clients,
+    oauth_grants,
+    oauth_tokens,
     organization_members,
     organizations,
     system_board_defaults,

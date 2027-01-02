@@ -230,6 +230,18 @@ config:
     audience: ""
   # -- KAIROS_WEB_CLIENT_ID — the public OAuth client id the GUI uses for PKCE.
   webClientId: kairos-web
+  # -- KAIROS_PUBLIC_URL — the base URL that people reach the deployment at, for
+  # webhook URLs and for mcpOauth below. Emitted only when set, or when mcpOauth
+  # is on: then empty means the URL of the Ingress.
+  publicUrl: ""
+  # -- OAuth for MCP clients (#459).
+  mcpOauth:
+    # -- KAIROS_MCP_OAUTH — make Kairos the OAuth authorization server of /mcp,
+    # for an issuer that has no dynamic client registration (Google). At the
+    # issuer, add the redirect URI https://<host>/oauth/callback to the GUI
+    # client, for each host that has /callback. The bundled Dex gets it from
+    # the chart in single-tenant mode.
+    enabled: false
   # -- KAIROS_API_BEARER — which OIDC token the GUI/CLI send as the API bearer
   # (KAIROS-T-0054): "access_token" (default; Dex, Keycloak, and any issuer that
   # mints JWT access tokens) or "id_token" (issuers whose access token is opaque

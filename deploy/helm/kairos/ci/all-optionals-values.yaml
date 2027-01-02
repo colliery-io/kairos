@@ -9,6 +9,9 @@ config:
     audience: "kairos"
   tenancy:
     singleTenant: "acme"
+  publicUrl: "https://kairos.acme.example.com"
+  mcpOauth:
+    enabled: true
   deploymentAdmins: "oidc-sub-abc123,oidc-sub-def456"
   log:
     level: debug

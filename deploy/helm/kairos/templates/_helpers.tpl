@@ -286,6 +286,34 @@ was on https. Read the value, not its size.
 {{- printf "%s://%s" $scheme $host -}}
 {{- end }}
 
+{{/*
+KAIROS_PUBLIC_URL: the value of the operator, or the URL of the Ingress when
+mcpOauth needs one (#459). Empty: not set, as before.
+*/}}
+{{- define "kairos.publicUrl" -}}
+{{- if .Values.config.publicUrl -}}
+{{- .Values.config.publicUrl -}}
+{{- else if and .Values.config.mcpOauth.enabled .Values.ingress.enabled -}}
+{{- include "kairos.publicBaseUrl" . -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Refuse mcpOauth with no public URL (#459): the server refuses to start so. An
+operator can also set KAIROS_PUBLIC_URL in extraEnv.
+*/}}
+{{- define "kairos.validateMcpOauth" -}}
+{{- if and .Values.config.mcpOauth.enabled (not (include "kairos.publicUrl" .)) }}
+{{- $given := false }}
+{{- range .Values.extraEnv }}
+{{- if eq .name "KAIROS_PUBLIC_URL" }}{{- $given = true }}{{- end }}
+{{- end }}
+{{- if not $given }}
+{{- fail "config.mcpOauth.enabled needs the public URL of the deployment. Set config.publicUrl, or enable the ingress." }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{- define "kairos.dexIssuerUrl" -}}
 {{- printf "%s/dex" (include "kairos.publicBaseUrl" .) -}}
 {{- end }}

@@ -62,6 +62,9 @@ data:
         public: true
         redirectURIs:
           - {{ printf "%s/callback" (include "kairos.publicBaseUrl" .) | quote }}
+          {{- if .Values.config.mcpOauth.enabled }}
+          - {{ printf "%s/oauth/callback" (include "kairos.publicBaseUrl" .) | quote }}
+          {{- end }}
       # The CLI: device grant, public. No redirect URI — the device flow has none.
       - id: kairos-cli
         name: Kairos CLI

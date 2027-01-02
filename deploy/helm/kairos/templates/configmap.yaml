@@ -1,4 +1,5 @@
 {{- include "kairos.validateTenancy" . -}}
+{{- include "kairos.validateMcpOauth" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -102,6 +103,11 @@ data:
   {{- with .Values.config.localAuth.bootstrapAdmin }}
   KAIROS_BOOTSTRAP_ADMIN: {{ . | quote }}
   {{- end }}
+  {{- with include "kairos.publicUrl" . }}
+  KAIROS_PUBLIC_URL: {{ . | quote }}
+  {{- end }}
+  # Kairos as the OAuth authorization server of /mcp (#459).
+  KAIROS_MCP_OAUTH: {{ .Values.config.mcpOauth.enabled | quote }}
   # Retention (KAIROS-A-0004): only overrides are emitted; unset keys fall back
   # to the server's built-in defaults.
   {{- with .Values.config.retention.historyHotDays }}

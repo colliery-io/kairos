@@ -98,6 +98,10 @@ services:
       # off.
       KAIROS_PUBLIC_URL: ${KAIROS_PUBLIC_URL:-}
       KAIROS_WEBHOOK_SIGNING_KEY: ${KAIROS_WEBHOOK_SIGNING_KEY:-}
+      # OAuth for MCP clients (#459). Off by default. On: Kairos is the
+      # authorization server of /mcp. It needs KAIROS_PUBLIC_URL, and the
+      # redirect URI https://<host>/oauth/callback at the issuer.
+      KAIROS_MCP_OAUTH: ${KAIROS_MCP_OAUTH:-}
       # API keys and agent keys: the default life of a new key, and how long
       # the old secret of a rotated key works.
       KAIROS_API_KEY_TTL_DAYS: ${KAIROS_API_KEY_TTL_DAYS:-}
